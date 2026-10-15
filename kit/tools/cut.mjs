@@ -7,9 +7,9 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { fileURLToPath } from 'node:url';
-import { run, probe, writeFilterScript, loudness } from './lib/ffmpeg.mjs';
-import { planSegments, remapWords, cutContext, DEFAULTS } from './lib/words.mjs';
+import { isMain } from '../graphics/engine/args.mjs';
+import { run, probe, writeFilterScript, loudness, audioDuration } from './lib/ffmpeg.mjs';
+import { planSegments, remapWords, droppedWords, cutContext, DEFAULTS } from './lib/words.mjs';
 
 export const USAGE = [
   'Usage: node cut.mjs plan <clip> --words <words.json> --out <cutlist.json> [--min-pause 0.5 --pre 0.15 --post 0.25]',
@@ -37,8 +37,11 @@ export async function detectSilences(clip, { minPause = DEFAULTS.minPause, noise
   return out;
 }
 
+// Cuts shorter than 0.15 s are not made (planSegments joins the stretches back together).
 export async function plan(clip, wordsFile, outFile, opts = {}) {
-  const words = readJson(wordsFile);
+  // After a render, words.json holds cut-time words; the untouched copy sits beside it.
+  const sourceCopy = join(dirname(resolve(wordsFile)), 'words.source.json');
+  const words = readJson(existsSync(sourceCopy) ? sourceCopy : wordsFile);
   const info = await probe(clip);
   const silences = info.hasAudio ? (await detectSilences(clip, opts)).map(([a, b]) => [a, Math.min(b, info.duration)]) : undefined;
   const segments = planSegments(words, info.duration, { ...opts, fps: info.fps, silences });
@@ -46,7 +49,8 @@ export async function plan(clip, wordsFile, outFile, opts = {}) {
   for (let i = 1; i < segments.length; i++) {
     const from = segments[i - 1][1];
     const to = segments[i][0];
-    removed.push({ from, to, reason: 'pause', context: cutContext(words, from, to) });
+    const droppedWords = words.filter((w) => { const m = (w.start + w.end) / 2; return m >= from && m < to; });
+    removed.push({ from, to, reason: 'pause', context: cutContext(words, from, to), droppedWords });
   }
   const cutlist = { source: basename(clip), segments, removed };
   mkdirSync(dirname(resolve(outFile)), { recursive: true });
@@ -79,16 +83,22 @@ export async function render(clip, cutlistFile) {
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+  const expected = cutlist.segments.reduce((t, [a, b]) => t + b - a, 0);
+  const actual = await audioDuration(join(dir, 'cut_audio.wav'));
+  if (Math.abs(actual - expected) > 0.05) {
+    throw new Error(`cut_audio.wav is ${actual.toFixed(3)}s but the segments add up to ${expected.toFixed(3)}s`);
+  }
   // words.source.json is the untouched original; words.json is always rebuilt from it.
   const wordsFile = join(dir, 'words.json');
   const sourceFile = join(dir, 'words.source.json');
   if (!existsSync(sourceFile)) {
-    if (!existsSync(wordsFile)) return { words: null };
+    if (!existsSync(wordsFile)) return { words: null, dropped: [] };
     copyFileSync(wordsFile, sourceFile);
   }
-  const words = remapWords(readJson(sourceFile), cutlist.segments);
+  const source = readJson(sourceFile);
+  const words = remapWords(source, cutlist.segments);
   writeFileSync(wordsFile, JSON.stringify(words, null, 1));
-  return { words };
+  return { words, dropped: droppedWords(source, cutlist.segments) };
 }
 
 export function show(cutlist) {
@@ -128,7 +138,8 @@ export async function main(argv) {
     }
     if (sub === 'render' && p.length === 1) {
       if (!v.cutlist) { console.error(USAGE); return 1; }
-      const { words } = await render(p[0], v.cutlist);
+      const { words, dropped } = await render(p[0], v.cutlist);
+      if (dropped?.length) console.warn(`WARNING: ${dropped.length} word(s) sat inside a cut and were snapped to the nearest kept edge: ${dropped.map((w) => w.w).join(' ')}`);
       console.log(`cut_audio.wav written${words ? `, ${words.length} words remapped` : ' (no words.json beside the cutlist)'}`);
       return 0;
     }
@@ -138,4 +149,4 @@ export async function main(argv) {
   return 1;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

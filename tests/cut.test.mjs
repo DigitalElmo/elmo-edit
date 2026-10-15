@@ -2,9 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { planSegments, remapWords, isTight, cutContext } from '../kit/tools/lib/words.mjs';
+import { planSegments, remapWords, droppedWords, isTight, cutContext } from '../kit/tools/lib/words.mjs';
 import { applyWordFixes } from '../kit/tools/transcribe.mjs';
 import { tmpdir } from './helpers/fixtures.mjs';
+import { cutGraph } from '../kit/tools/cut.mjs';
 import { dispatch } from '../kit/tools/elmo.mjs';
 
 const W = (w, start, end) => ({ w, start, end });
@@ -59,9 +60,26 @@ test('remap shifts words after a 1 s cut by the removed time, padding included',
   assert.deepEqual(out.map((w) => w.w), ['one', 'two']);
 });
 
-test('remap drops words that fall outside every segment', () => {
-  const out = remapWords([W('keep', 0, 1), W('gone', 5, 6)], [[0, 1.2]]);
-  assert.deepEqual(out.map((w) => w.w), ['keep']);
+test('remap snaps words inside a cut to the nearest kept edge and droppedWords lists them', () => {
+  const words = [W('keep', 0, 1), W('lost', 1.5, 1.9), W('next', 3, 3.5)];
+  const segs = [[0, 1.2], [2.8, 4]];
+  const out = remapWords(words, segs);
+  assert.equal(out.length, 3);
+  close(out[1].start, 1.2); close(out[1].end, 1.2);
+  close(out[2].start, 1.4);
+  assert.deepEqual(droppedWords(words, segs).map((w) => w.w), ['lost']);
+});
+
+test('a cut under 0.15 s is not made', () => {
+  const segs = planSegments([], 10, { silences: [[2, 2.6]], pre: 0.3, post: 0.25, minPause: 0.5 });
+  assert.equal(segs.length, 1); // the 0.6 s silence would remove only 0.05 s after padding
+});
+
+test('cutGraph fades each join 12 ms, joins, highpasses at 75 Hz', () => {
+  const g = cutGraph([[0, 1], [2, 3.5]]);
+  assert.equal(g.length, 3);
+  assert.match(g[0], /atrim=start=0:end=1,asetpts=PTS-STARTPTS,afade=t=in:d=0.012,afade=t=out:st=0.988:d=0.012\[a0\]/);
+  assert.equal(g[2], '[a0][a1]concat=n=2:v=0:a=1,aresample=48000,highpass=f=75[c]');
 });
 
 test('isTight is true when no gap exceeds the pause threshold', () => {

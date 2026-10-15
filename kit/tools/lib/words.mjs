@@ -1,5 +1,7 @@
 // Pure helpers for pause removal. Times are seconds; words are {w,start,end}.
 export const DEFAULTS = { minPause: 0.5, pre: 0.15, post: 0.25 };
+// A cut that would remove less than this is not worth a splice, so the two stretches stay joined.
+export const MIN_CUT = 0.15;
 const r3 = (n) => Math.round(n * 1000) / 1000;
 
 // Gaps between consecutive words longer than minPause become cuts. Each kept stretch runs from
@@ -41,27 +43,43 @@ export function planSegments(words, duration, opts = {}) {
     if (Number.isFinite(duration)) b = Math.min(duration, b);
     a = Math.round(a * 1e6) / 1e6; b = Math.round(b * 1e6) / 1e6;
     const last = segs[segs.length - 1];
-    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+    if (last && a - last[1] < MIN_CUT) last[1] = Math.max(last[1], b);
     else segs.push([a, b]);
   }
   return segs;
 }
 
-// Drops words outside every segment (by midpoint) and shifts the rest into cut time.
+const inSeg = (w, [a, b]) => { const m = (w.start + w.end) / 2; return m >= a && m < b; };
+
+// Words whose midpoint falls inside a cut (they are snapped, not lost; see remapWords).
+export function droppedWords(words, segments) {
+  return words.filter((w) => !segments.some((s) => inSeg(w, s)));
+}
+
+// Shifts words into cut time. A word whose midpoint falls in a cut is not discarded: it is
+// snapped (zero length) to the nearest kept edge so captions never lose a word silently.
 export function remapWords(words, segments) {
-  const out = [];
+  const edges = []; // [sourceTime, cutTime]
   let offset = 0;
   for (const [a, b] of segments) {
-    for (const w of words) {
-      const mid = (w.start + w.end) / 2;
-      if (mid < a || mid >= b) continue;
-      const s = Math.max(a, w.start);
-      const e = Math.min(b, w.end);
-      out.push({ ...w, start: r3(s - a + offset), end: r3(e - a + offset) });
-    }
+    edges.push([a, offset], [b, offset + (b - a)]);
     offset += b - a;
   }
-  return out;
+  return words.map((w) => {
+    const mid = (w.start + w.end) / 2;
+    let off = 0;
+    for (const seg of segments) {
+      if (inSeg(w, seg)) {
+        const s = Math.max(seg[0], w.start);
+        const e = Math.min(seg[1], w.end);
+        return { ...w, start: r3(s - seg[0] + off), end: r3(e - seg[0] + off) };
+      }
+      off += seg[1] - seg[0];
+    }
+    if (!edges.length) return { ...w };
+    const [, t] = edges.reduce((best, e) => (Math.abs(e[0] - mid) < Math.abs(best[0] - mid) ? e : best));
+    return { ...w, start: r3(t), end: r3(t) };
+  });
 }
 
 export function isTight(words, minPause = DEFAULTS.minPause) {

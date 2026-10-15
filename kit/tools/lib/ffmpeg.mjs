@@ -81,3 +81,8 @@ export async function loudness(file) {
     offset: Number(j.target_offset),
   };
 }
+
+export async function audioDuration(file) {
+  const { stdout } = await exec('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', resolve(file)]);
+  return Number(JSON.parse(stdout).format.duration);
+}

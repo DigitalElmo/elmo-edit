@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Word-level transcript through HyperFrames' whisper/parakeet.
 //   node transcribe.mjs <clip> [--out cut/words.json] [--brand <id|path>] [--engine auto|whisper|parakeet]
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../graphics/engine/args.mjs';
 import { hf } from './lib/hf.mjs';
 import { loadBrand } from './lib/brand.mjs';
 
@@ -73,9 +73,12 @@ export async function main(argv) {
     const out = resolve(values.out ?? join('cut', 'words.json'));
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, JSON.stringify(words, null, 1));
+    // A fresh transcript makes any earlier source-time copy stale.
+    const stale = join(dirname(out), 'words.source.json');
+    if (existsSync(stale)) unlinkSync(stale);
     console.log(`${words.length} words -> ${out}`);
     return 0;
   } catch (e) { console.error(e.message); return 1; }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
