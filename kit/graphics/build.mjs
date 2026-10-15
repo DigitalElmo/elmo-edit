@@ -27,6 +27,12 @@ import { COMPONENTS } from './components/index.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BG_KEYWORDS = new Set(['transparent', 'key', 'magenta', 'grey', 'gray']);
 
+// Words file the build uses: the --words flag (relative to cwd), else the timeline's "words"
+// (relative to the timeline). Returns an absolute path or null.
+export function resolveWordsPath(wordsArg, T, tlDir) {
+  return wordsArg ? resolve(wordsArg) : T.words ? resolve(tlDir, T.words) : null;
+}
+
 export function resolveBrand(argBrand, raw, tlDir) {
   if (argBrand) return loadBrand(argBrand);
   if (raw.brand) {
@@ -92,7 +98,7 @@ export async function build({ timeline, words, brand: brandArg, bg, out, only, c
 
   const errors = validateTimeline(T, COMPONENTS, { baseDir: tlDir });
   if (!BG_KEYWORDS.has(BG) && !existsSync(BG)) errors.push(`background video not found: ${BG}`);
-  const wordsPath = words ? resolve(words) : T.words ? resolve(tlDir, T.words) : null;
+  const wordsPath = resolveWordsPath(words, T, tlDir);
   if (wordsPath && !existsSync(wordsPath)) errors.push(`words file not found: ${wordsPath}`);
   if (!errors.length) errors.push(...await validateMedia(T, COMPONENTS, { baseDir: tlDir }));
   if (only != null && !T.items.some((it) => it.idx === only)) errors.push(`--only ${only}: the timeline has no item ${only} (0 to ${T.items.length - 1})`);

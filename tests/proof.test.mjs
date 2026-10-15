@@ -90,7 +90,8 @@ test('cutToSourceTime maps cut time through the segments', () => {
   assert.equal(cutToSourceTime(1.5, segs), 2.5);
   assert.equal(cutToSourceTime(2, segs), 5);
   assert.equal(cutToSourceTime(4, segs), 7);
-  assert.equal(cutToSourceTime(99, segs), 9); // past the end: last frame
+  assert.equal(cutToSourceTime(99, segs, 30), 9 - 1 / 30); // past the end: last frame, not past the file
+  assert.equal(cutToSourceTime(99, [[0, 0.01]], 30), 0); // never before the segment start
   assert.equal(cutToSourceTime(2.5, null), 2.5); // no cutlist: identity
 });
 

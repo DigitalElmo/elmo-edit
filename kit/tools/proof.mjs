@@ -14,7 +14,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs as nodeParseArgs } from 'node:util';
-import { build, resolveBrand } from '../graphics/build.mjs';
+import { build, resolveBrand, resolveWordsPath } from '../graphics/build.mjs';
 import { readJson, normalizeTimeline } from '../graphics/engine/timeline.mjs';
 import { isMain } from '../graphics/engine/args.mjs';
 import { COMPONENTS } from '../graphics/components/index.mjs';
@@ -46,7 +46,8 @@ function parseArgs(argv) {
 async function snapshots(dir, times, outName) {
   const out = join(dir, outName);
   await hf(['snapshot', dir, '--at', times.join(','), '--no-end', '--describe', 'false', '-o', out]);
-  const files = readdirSync(out).filter((f) => /^frame-\d+.*\.png$/.test(f)).sort();
+  const frameNo = (f) => Number(f.match(/^frame-(\d+)/)[1]);
+  const files = readdirSync(out).filter((f) => /^frame-\d+.*\.png$/.test(f)).sort((a, b) => frameNo(a) - frameNo(b));
   if (files.length !== times.length) throw new Error(`expected ${times.length} snapshots in ${out}, found ${files.length}`);
   return new Map(times.map((t, i) => [t, join(out, files[i])]));
 }
@@ -56,7 +57,7 @@ async function buildVariant(base, dir, extra) {
   if (r.errors.length) throw new Error(`build failed:\n- ${r.errors.join('\n- ')}`);
 }
 
-async function contactSheet({ times, itemShots, capShots, source, segments, outFile, workDir }) {
+async function contactSheet({ fps, times, itemShots, capShots, source, segments, outFile, workDir }) {
   const inputs = [];
   const graph = [];
   let n = 0;
@@ -64,7 +65,7 @@ async function contactSheet({ times, itemShots, capShots, source, segments, outF
   const tiles = [];
   times.forEach((t, i) => {
     const b = source
-      ? next('-ss', String(r3(cutToSourceTime(t, segments))), '-i', source)
+      ? next('-ss', String(r3(cutToSourceTime(t, segments, fps))), '-i', source)
       : next('-f', 'lavfi', '-i', `color=c=gray:s=${TILE.w}x${TILE.h}:d=1`);
     graph.push(`[${b}:v]scale=${TILE.w}:${TILE.h}:force_original_aspect_ratio=increase,crop=${TILE.w}:${TILE.h},setsar=1,format=rgba[b${i}]`);
     let cur = `b${i}`;
@@ -105,13 +106,23 @@ export async function main(argv) {
     const T = normalizeTimeline(raw, brand);
     const W = T.width;
     const faceZone = brand.layout.faceZone.map((y) => y * (W / 1080));
-    const wordsFile = raw.words ? resolve(project, raw.words) : join(project, '..', 'cut', 'words.json');
-    const words = existsSync(wordsFile) ? wordsFile : undefined;
+    const fallbackWords = join(project, '..', 'cut', 'words.json');
+    const words = resolveWordsPath(undefined, T, project) ?? (existsSync(fallbackWords) ? fallbackWords : undefined);
     const cutlistFile = args.cutlist ? resolve(args.cutlist) : join(project, '..', 'cut', 'cutlist.json');
     const segments = existsSync(cutlistFile) ? readJson(cutlistFile, 'cutlist').segments : null;
     const source = args.source ? resolve(args.source) : null;
     if (source && !existsSync(source)) throw new Error(`source file not found: ${source}`);
     const base = { timeline, brand: args.brand, words };
+
+    // Media lengths first: build() refuses a timeline with short b-roll, so report it here and stop.
+    const mediaChecks = (await checkMediaLengths(T, { COMPONENTS, baseDir: project }))
+      .map((c) => ({ id: 'media', item: c.item, component: c.component, t: null, ok: c.ok, message: c.message }));
+    if (mediaChecks.some((c) => !c.ok)) {
+      writeFileSync(join(proofDir, 'report.json'), JSON.stringify({ ok: false, checks: mediaChecks.filter((c) => !c.ok), contact: null }, null, 2));
+      for (const c of mediaChecks.filter((x) => !x.ok)) console.error(`FAIL media${c.item != null ? ` item ${c.item} (${c.component})` : ''}: ${c.message}`);
+      console.error('proof FAILED: b-roll too short; snapshots skipped');
+      return 1;
+    }
 
     const mids = new Map(T.items.map((it) => [it.idx, r3(Math.min((it.start + it.end) / 2, T.duration - 0.05))]));
     const atZero = (it) => it.start <= 0.05;
@@ -157,12 +168,10 @@ export async function main(argv) {
     }
     const zeroItems = T.items.filter(atZero);
     add('frame0', null, 0, checkFrame0(zeroItems.map((it) => itemBox.get(`${it.idx}@0`) ?? null), W));
-    for (const c of await checkMediaLengths(T, { COMPONENTS, baseDir: project })) {
-      checks.push({ id: 'media', item: c.item, component: c.component, t: null, ok: c.ok, message: c.message });
-    }
+    checks.push(...mediaChecks);
 
     const contactFile = join(proofDir, 'contact.jpg');
-    await contactSheet({ times, itemShots, capShots, source, segments, outFile: contactFile, workDir });
+    await contactSheet({ fps: T.fps, times, itemShots, capShots, source, segments, outFile: contactFile, workDir });
 
     const ok = checks.every((c) => c.ok);
     writeFileSync(join(proofDir, 'report.json'), JSON.stringify({ ok, checks, contact: 'proof/contact.jpg' }, null, 2));

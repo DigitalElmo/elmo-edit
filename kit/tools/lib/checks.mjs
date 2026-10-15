@@ -70,8 +70,9 @@ export async function checkMediaLengths(T, opts = {}) {
   });
 }
 
-// Cut time -> source time through cutlist segments [[a,b], ...]. Past the end: last frame.
-export function cutToSourceTime(t, segments) {
+// Cut time -> source time through cutlist segments [[a,b], ...]. Past the end: the last frame
+// (end of the last segment minus one frame at `fps`).
+export function cutToSourceTime(t, segments, fps = 30) {
   if (!Array.isArray(segments) || !segments.length) return t;
   let left = t;
   for (const [a, b] of segments) {
@@ -79,5 +80,5 @@ export function cutToSourceTime(t, segments) {
     if (left < len) return a + left;
     left -= len;
   }
-  return segments[segments.length - 1][1];
+  return Math.max(segments[segments.length - 1][0], segments[segments.length - 1][1] - 1 / fps);
 }

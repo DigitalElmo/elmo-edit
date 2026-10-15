@@ -72,3 +72,36 @@ test('nothing on screen at frame 0 fails with exit 1 and a message', { timeout: 
   assert.equal(rep.ok, false);
   assert.equal(rep.checks.find((c) => c.id === 'frame0').ok, false);
 });
+
+const failingIds = (rep) => rep.checks.filter((c) => !c.ok).map((c) => `${c.id}:${c.item ?? '-'}`).sort();
+
+test('a b-roll clip shorter than its slot writes a failing media check to report.json and exits 1', { timeout: 300_000 }, () => {
+  const dir = reel([
+    { component: 'hook', start: 0, end: 2, props: { line1: 'Your phone', line2: 'is listening', instant: true } },
+    { component: 'cutaway', start: 0.5, end: 2, broll: 'short clip.mp4' },
+  ]);
+  makeClip(join(dir, 'graphics'), { seconds: 1, name: 'short clip.mp4' });
+  const r = proof(dir);
+  assert.equal(r.status, 1, r.stderr + r.stdout);
+  assert.match(r.stderr, /FAIL media item 1 \(cutaway\)/);
+  const rep = report(dir);
+  assert.equal(rep.ok, false);
+  assert.deepEqual(failingIds(rep), ['media:1']);
+  assert.match(rep.checks[0].message, /1\.00s long/);
+});
+
+test('an off-centre item and a big non-split item over the face fail with the specific check ids', { timeout: 300_000 }, () => {
+  // Item 0: one over-long word overflows the safe width, so the box is off centre.
+  // Item 1: a large headline at y 650 covers most of the face zone and runs into the captions.
+  const dir = reel([
+    { component: 'toptitle', start: 0, end: 2, props: { text: 'Supercalifragilisticexpialidocious Supercalifragilisticexpialidocious', size: 200, y: 300 } },
+    { component: 'toptitle', start: 0, end: 2, props: { text: 'big face cover words here for lines', size: 160, y: 650 } },
+  ]);
+  const r = proof(dir);
+  assert.equal(r.status, 1, r.stderr);
+  const rep = report(dir);
+  const ids = failingIds(rep);
+  assert.ok(ids.includes('symmetry:0'), ids.join(', '));
+  assert.ok(ids.includes('face:1'), ids.join(', '));
+  assert.ok(!ids.includes('face:0') && !ids.includes('symmetry:1'), ids.join(', '));
+});
