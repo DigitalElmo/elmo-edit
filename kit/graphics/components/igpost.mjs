@@ -21,20 +21,21 @@ export default {
     (p.steps ?? []).forEach((s, i) => {
       if (!Number.isFinite(s?.at)) errs.push(`steps[${i}].at must be a number of seconds`);
       if (!Number.isInteger(s?.slide) || s.slide < 0 || s.slide >= p.slides.length) errs.push(`steps[${i}].slide must be a slide index from 0 to ${p.slides.length - 1}`);
+      if (s?.zoom != null && !(Number.isFinite(Number(s.zoom)) && Number(s.zoom) > 0)) errs.push(`steps[${i}].zoom must be a number above 0`);
+      if (s?.zoomDur != null && !(Number.isFinite(Number(s.zoomDur)) && Number(s.zoomDur) > 0)) errs.push(`steps[${i}].zoomDur must be a number of seconds above 0`);
     });
     return errs;
   },
   render(item, ctx) {
     const { props: p, start, end } = item;
-    const { u, q, esc, sel, zones, W, SAFE_L, SAFE_W, T, jsLiteral } = ctx;
+    const { u, q, esc, sel, zones, SAFE_L, SAFE_W, T, jsLiteral } = ctx;
     const y = p.y ?? zones.top;
     const Wd = u(p.width);
     const boxW = Wd + 2 * u(BORDER);
-    // The card box plus its hard shadow is centred in the safe area (which is itself centred on the
-    // canvas once the shadow is counted); a split panel spans the full width, so it centres on the canvas.
-    const left = p.split
-      ? Math.round((W - boxW - u(SHADOW)) / 2)
-      : SAFE_L + Math.round((SAFE_W - boxW) / 2);
+    // One formula for split and non-split: the card box plus its hard shadow is centred in the safe
+    // area, and the safe area is itself centred on the canvas once the shadow is counted, so the
+    // result is symmetric on the canvas (the split panel spans the full width and is centred too).
+    const left = SAFE_L + Math.round((SAFE_W - boxW) / 2);
     const warnings = [];
     if (boxW > SAFE_W) warnings.push(`item ${item.idx} (igpost): width ${p.width} is wider than the safe area; the card will overhang`);
     const n = p.slides.length;
@@ -56,7 +57,7 @@ export default {
         js.push(`tl.to("${sel} .ig-strip", {x:${-st.slide * Wd}, duration:0.36, ease:"power3.inOut"}, ${q(st.at)});`);
         dotOn(st.slide, st.at + 0.18);
       }
-      if (st.zoom) js.push(`tl.fromTo("${sel} .ig-img-${st.slide} img", {scale:1}, {scale:${Number(st.zoom)}, transformOrigin:${jsLiteral(String(st.origin ?? '50% 50%'))}, duration:${st.zoomDur ?? 2.4}, ease:"power2.inOut", immediateRender:false}, ${q(st.at + (k > 0 ? 0.3 : 0))});`);
+      if (st.zoom) js.push(`tl.fromTo("${sel} .ig-img-${st.slide} img", {scale:1}, {scale:${Number(st.zoom)}, transformOrigin:${jsLiteral(String(st.origin ?? '50% 50%'))}, duration:${Number(st.zoomDur ?? 2.4)}, ease:"power2.inOut", immediateRender:false}, ${q(st.at + (k > 0 ? 0.3 : 0))});`);
     });
     js.push(`tl.to("${sel} .ig", {opacity:0, y:${u(-40)}, scale:0.96, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
     const imgs = p.slides.map((s, i) => {

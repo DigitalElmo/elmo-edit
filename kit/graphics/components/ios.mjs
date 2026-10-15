@@ -28,7 +28,11 @@ export default {
         if (type === 'value' && (r.from == null || r.to == null)) errs.push(`rows[${i}] (value) needs from and to`);
       }
     });
-    (p.path ?? []).forEach((c, i) => { if (!c || c.text == null || c.text === '') errs.push(`path[${i}] needs text`); });
+    (p.path ?? []).forEach((c, i) => {
+      if (!c || c.text == null || c.text === '') errs.push(`path[${i}] needs text`);
+      else if (c.at != null && !Number.isFinite(c.at)) errs.push(`path[${i}].at must be a number of seconds`);
+    });
+    if (p.rowsIn != null && !Number.isFinite(p.rowsIn)) errs.push('"rowsIn" must be a number of seconds');
     if (p.note && (p.note.text == null || !Number.isFinite(p.note.at))) errs.push('"note" needs text and a numeric at');
     return errs;
   },

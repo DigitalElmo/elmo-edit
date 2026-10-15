@@ -11,6 +11,7 @@ export default {
     const b = p.box;
     if (!Array.isArray(b) || b.length !== 4 || !b.every((v) => Number.isFinite(v))) return ['"box" must be [x, y, width, height] in canvas pixels'];
     const errs = b[2] > 0 && b[3] > 0 ? [] : ['"box" width and height must be above 0'];
+    for (const k of ['pad', 'radius']) if (!Number.isFinite(Number(p[k])) || p[k] === null || p[k] === '' || Number(p[k]) < 0) errs.push(`"${k}" must be a number, 0 or more`);
     if (p.tap != null && !Number.isFinite(p.tap)) errs.push('"tap" must be a number of seconds');
     return errs;
   },

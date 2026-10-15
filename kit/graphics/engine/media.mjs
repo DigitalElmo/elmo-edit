@@ -24,7 +24,8 @@ export async function stageMedia(src, { baseDir, outDir, W, H, fps, keepAudio = 
     return { rel: webPath(relative(outDir, out)), kind: 'image' };
   }
   const base = `${basename(abs, ext).replace(/[^\w.-]+/g, '_')}-${hash}`;
-  const tag = keepAudio ? '' : `-${fitPortrait ? `${W}x${H}` : 'win'}-silent`;
+  // The name carries everything that changes the proxy: crop (canvas size or window), frame rate, audio.
+  const tag = `-${fitPortrait ? `${W}x${H}` : 'win'}-${fps}fps${keepAudio ? '' : '-silent'}`;
   const dir = join(outDir, 'assets', 'media');
   mkdirSync(dir, { recursive: true });
   const out = join(dir, `${base}${tag}.mp4`);

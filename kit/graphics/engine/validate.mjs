@@ -62,6 +62,7 @@ export async function validateMedia(T, COMPONENTS, { baseDir = process.cwd(), pr
     }
     const dur = await seen.get(abs);
     if (dur instanceof Error) { errs.push(`${label}: cannot read b-roll ${it.broll}: ${dur.message}`); continue; }
+    if (!Number.isFinite(dur)) { errs.push(`${label}: cannot read duration of ${it.broll}`); continue; }
     const slot = Number(it.end) - Number(it.start);
     const need = slot + Number(it.brollStart || 0);
     if (dur < need - 1e-3) {

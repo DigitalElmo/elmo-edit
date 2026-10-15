@@ -438,3 +438,56 @@ test('the example timeline validates; its only committed asset is one small PNG'
   assert.deepEqual(assets, ['test-card.png']);
   assert.ok(statSync(join(EXAMPLES, 'assets', 'test-card.png')).size <= 50 * 1024);
 });
+
+test('igpost validates step zoom, zoomDur and slide; hostile values never reach the js', () => {
+  const mk = (steps) => validate([{ component: 'igpost', props: { handle: 'h', slides: ['assets/test-card.png'], steps } }]);
+  const all = mk([{ at: 1, slide: 0, zoom: NaN }, { at: 1, slide: 0, zoom: 1.2, zoomDur: '1);alert(1);//' }, { at: 1, slide: 0, zoom: 0 }, { at: 1, slide: 0, zoom: 1.1, zoomDur: -2 }, { at: 1, slide: 1.5 }]);
+  assert.match(all, /item 0 \(igpost\).*steps\[0\]\.zoom/);
+  assert.match(all, /steps\[1\]\.zoomDur/);
+  assert.match(all, /steps\[2\]\.zoom/);
+  assert.match(all, /steps\[3\]\.zoomDur/);
+  assert.match(all, /steps\[4\]\.slide/);
+  assert.equal(mk([{ at: 1, slide: 0, zoom: 1.2, zoomDur: 2 }]), '');
+  const { js } = run('igpost', { handle: 'h', slides: ['a.png'], steps: [{ at: 0, slide: 0, zoom: '1.5', zoomDur: '3' }] });
+  assert.match(js, /scale:1\.5, transformOrigin:"50% 50%", duration:3,/);
+});
+
+test('tap pad/radius and ios rowsIn/path.at/note.at must be finite numbers', () => {
+  const all = validate([
+    { component: 'tap', props: { box: [1, 1, 5, 5], pad: 'x', radius: NaN } },
+    { component: 'ios', props: { rowsIn: 'soon', path: [{ text: 'a', at: 'x' }], rows: [{ label: 'r', at: 1 }] } },
+  ]);
+  assert.match(all, /item 0 \(tap\).*"pad"/);
+  assert.match(all, /item 0 \(tap\).*"radius"/);
+  assert.match(all, /item 1 \(ios\).*"rowsIn"/);
+  assert.match(all, /item 1 \(ios\).*path\[0\]\.at/);
+});
+
+test('validateMedia: a non-finite probed duration is an error naming the file', async () => {
+  const dir = tmpdir();
+  makeClip(dir, { seconds: 1, width: 160, height: 90, name: 'odd.mp4', tone: false });
+  const T = normalizeTimeline({ duration: 9, items: [{ component: 'cutaway', start: 0, end: 1, broll: 'odd.mp4' }] }, brand());
+  for (const duration of [NaN, undefined, Infinity]) {
+    const errs = await validateMedia(T, COMPONENTS, { baseDir: dir, probeFn: async () => ({ duration }) });
+    assert.equal(errs.length, 1);
+    assert.match(errs[0], /item 0 \(cutaway\): cannot read duration of odd\.mp4/);
+  }
+});
+
+test('stageAssets stages each image once with a hashed name; asset-missing is caught by validateTimeline', async () => {
+  const { stageAssets } = await import('../kit/graphics/engine/media.mjs');
+  const src = tmpdir();
+  const out = join(tmpdir(), 'out dir');
+  writeFileSync(join(src, 'shot.png'), readFileSync(join(EXAMPLES, 'assets', 'test-card.png')));
+  const items = [
+    { component: 'receipt', props: { image: 'shot.png' } },
+    { component: 'igpost', props: { handle: 'h', slides: ['shot.png', 'shot.png'] } },
+    { component: 'hook', props: { line1: 'x' } },
+  ];
+  const staged = await stageAssets(items, COMPONENTS, { baseDir: src, outDir: out, W: 1080, H: 1920, fps: 30 });
+  assert.equal(staged.size, 1);
+  assert.match(staged.get('shot.png'), /^assets\/img\/shot-[0-9a-f]{8}\.png$/);
+  assert.equal(readdirSync(join(out, 'assets', 'img')).length, 1);
+  const T = normalizeTimeline({ duration: 9, items: [{ component: 'igpost', start: 0, end: 1, props: { handle: 'h', slides: ['nope.png'] } }] }, brand());
+  assert.match(validateTimeline(T, COMPONENTS, { baseDir: src }).join('\n'), /item 0 \(igpost\): file not found: nope\.png/);
+});

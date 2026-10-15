@@ -62,7 +62,7 @@ test('stageMedia makes a seekable silent proxy and copies images, paths with spa
   const opts = { baseDir: src, outDir: out, W: 1080, H: 1920, fps: 30 };
   const win = await stageMedia('clip with space.mp4', opts);
   assert.equal(win.kind, 'video');
-  assert.match(win.rel, /^assets\/media\/clip_with_space-[0-9a-f]{8}-win-silent\.mp4$/);
+  assert.match(win.rel, /^assets\/media\/clip_with_space-[0-9a-f]{8}-win-30fps-silent\.mp4$/);
   const p = await probe(join(out, ...win.rel.split('/')));
   assert.equal(p.hasAudio, false);
   assert.equal(p.width, 640);
