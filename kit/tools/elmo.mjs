@@ -2,7 +2,9 @@
 import { fileURLToPath } from 'node:url';
 
 // Commands register here as {name: () => import('./x.mjs')}; each module exports main(argv).
-export const commands = {};
+export const commands = {
+  proof: () => import('./proof.mjs'),
+};
 
 export async function dispatch(argv) {
   const [cmd, ...rest] = argv;
@@ -12,8 +14,8 @@ export async function dispatch(argv) {
     return 1;
   }
   const mod = await commands[cmd]();
-  await mod.main(rest);
-  return 0;
+  const code = await mod.main(rest);
+  return typeof code === 'number' ? code : 0;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

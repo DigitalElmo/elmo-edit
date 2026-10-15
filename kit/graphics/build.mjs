@@ -27,7 +27,7 @@ import { COMPONENTS } from './components/index.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BG_KEYWORDS = new Set(['transparent', 'key', 'magenta', 'grey', 'gray']);
 
-function resolveBrand(argBrand, raw, tlDir) {
+export function resolveBrand(argBrand, raw, tlDir) {
   if (argBrand) return loadBrand(argBrand);
   if (raw.brand) {
     const looksLikePath = /[\\/]/.test(raw.brand) || String(raw.brand).toLowerCase().endsWith('.json');
@@ -77,7 +77,10 @@ export function componentCss(used) {
   return parts.join('\n');
 }
 
-export async function build({ timeline, words, brand: brandArg, bg, out }) {
+// Proof helpers: `only` renders just that item (captions off); `captionsOnly` renders just the
+// captions; `noCaptions` renders every item without captions. They exist so proof.mjs can
+// snapshot each layer on its own and measure it.
+export async function build({ timeline, words, brand: brandArg, bg, out, only, captionsOnly, noCaptions }) {
   const timelinePath = resolve(timeline);
   const tlDir = dirname(timelinePath);
   const raw = readJson(timelinePath, 'timeline');
@@ -92,6 +95,7 @@ export async function build({ timeline, words, brand: brandArg, bg, out }) {
   const wordsPath = words ? resolve(words) : T.words ? resolve(tlDir, T.words) : null;
   if (wordsPath && !existsSync(wordsPath)) errors.push(`words file not found: ${wordsPath}`);
   if (!errors.length) errors.push(...await validateMedia(T, COMPONENTS, { baseDir: tlDir }));
+  if (only != null && !T.items.some((it) => it.idx === only)) errors.push(`--only ${only}: the timeline has no item ${only} (0 to ${T.items.length - 1})`);
   if (errors.length) return { errors };
 
   const W = T.width;
@@ -103,15 +107,16 @@ export async function build({ timeline, words, brand: brandArg, bg, out }) {
   copyAssets(outDir, brand);
 
   const stageOpts = { baseDir: tlDir, outDir, W, H, fps: T.fps };
-  const staged = await stageItems(T.items, COMPONENTS, stageOpts);
-  const assets = await stageAssets(T.items, COMPONENTS, stageOpts);
+  const drawn = captionsOnly ? [] : only != null ? T.items.filter((it) => it.idx === only) : T.items;
+  const staged = await stageItems(drawn, COMPONENTS, stageOpts);
+  const assets = await stageAssets(drawn, COMPONENTS, stageOpts);
   const bgParts = await background(BG, stageOpts, q, T.duration);
   const icons = makeIcons(u);
   const base = { K, u, q, T, brand, W, H, SAFE_L: u(safeLeft(brand)), SAFE_W: u(brand.layout.safeWidth), zones: T.zones, esc, icons, colorVar, jsLiteral };
 
   const htmlParts = [];
   const jsParts = [];
-  for (const it of T.items) {
+  for (const it of drawn) {
     const comp = COMPONENTS[it.component];
     const item = { ...it, props: { ...comp.defaults, ...(it.props ?? {}) } };
     const media = staged.get(it.idx);
@@ -134,18 +139,19 @@ export async function build({ timeline, words, brand: brandArg, bg, out }) {
   }
 
   const wordList = wordsPath ? wordsFrom(readJson(wordsPath, 'words')) : [];
-  const caps = buildCaptions(wordList, T, { q, u, esc });
+  const noCaps = only != null || noCaptions;
+  const caps = noCaps ? { html: '', js: '' } : buildCaptions(wordList, T, { q, u, esc });
   if (caps.html) htmlParts.push(caps.html);
   if (caps.js) jsParts.push(caps.js);
 
-  const used = [...new Set(T.items.map((it) => it.component))];
+  const used = [...new Set(drawn.map((it) => it.component))];
   const css = `${brandCss(brand, { K })}${scaleCss(componentCss(used), u)}`;
   const page = renderPage({
     W, H, fps: T.fps, duration: q(T.duration), css, background: bgParts,
     body: htmlParts.join('\n'), js: jsParts.join('\n'), source: basename(timelinePath),
   });
   writeFileSync(outPath, page);
-  return { errors: [], outPath, summary: `${W}x${H} (x${K.toFixed(4)}), ${T.items.length} items, ${caps.html ? caps.html.split('\n').length : 0} caption chunks, ${T.duration}s, bg=${BG}` };
+  return { errors: [], outPath, summary: `${W}x${H} (x${K.toFixed(4)}), ${drawn.length} items, ${caps.html ? caps.html.split('\n').length : 0} caption chunks, ${T.duration}s, bg=${BG}` };
 }
 
 async function main(argv) {
