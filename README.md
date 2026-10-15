@@ -82,11 +82,16 @@ Desktop editors (Premiere, Final Cut, DaVinci) can use the transparent `.mov` di
 
 ## Requirements
 
-- A Mac. Windows support is in testing.
+- A Mac. macOS is the tested platform. Windows is in testing: it runs in automated tests, and we call it supported once
+  those are green. On Windows the transcription engine is a manual step (setup walks you through it, see below).
 - [Claude Code](https://claude.com/claude-code).
 - About 2 GB of free disk space for the renderer's browser and the transcription model.
-- Node 22 or newer and ffmpeg 7 or newer. You do not need to install these yourself: `/elmo-edit:setup` installs them
-  (with your OK) using Homebrew on a Mac or winget on Windows.
+- Node 22 or newer, ffmpeg 7 or newer and a transcription engine (whisper.cpp). `/elmo-edit:setup` checks all three and,
+  with your OK, installs them on a Mac with Homebrew (`brew install node ffmpeg whisper-cpp`). On Windows it installs Node
+  and ffmpeg with winget, but whisper.cpp is a manual download: grab `whisper-bin-x64.zip` from the
+  [whisper.cpp releases](https://github.com/ggml-org/whisper.cpp/releases/latest), unzip it to
+  `%LOCALAPPDATA%\elmo-edit\whisper` and set `HYPERFRAMES_WHISPER_PATH` to the `whisper-cli.exe` inside it. Setup
+  guides you through it.
 
 ## Privacy
 
@@ -106,14 +111,9 @@ Desktop editors (Premiere, Final Cut, DaVinci) can use the transparent `.mov` di
 
 ## Troubleshooting
 
-If something fails, ask Claude to "check my setup", or run:
-
-```
-node "<plugin folder>/kit/tools/elmo.mjs" doctor
-```
-
-It lists every piece Elmo Edit needs (Node, ffmpeg, the HyperFrames renderer and its browser, transcription, HDR support,
-telemetry), says what is missing and prints the command to fix it. Then run `/elmo-edit:setup` again.
+If something fails, ask Claude: **"check my Elmo Edit setup"**. Claude runs `/elmo-edit:setup`, which runs the doctor check.
+It lists every piece Elmo Edit needs (Node, ffmpeg, the HyperFrames renderer and its browser, the kit packages,
+transcription, HDR support, telemetry), says what is missing and fixes it with your OK.
 
 Common ones:
 
@@ -121,6 +121,11 @@ Common ones:
 - **HDR clips from an iPhone look a little off**: doctor's `hdr` line says `fallback`. Your ffmpeg lacks zscale; the
   edit still works, the colours are approximated.
 - **A new install is not found** after setup installs Node or ffmpeg on Windows: restart Claude Code.
+
+## Contributing
+
+Run the tests from a clone with `cd kit && npm ci` first (the tests use the kit's fonts and animation library; `npm test`
+stops and tells you so if they are missing), then `npm test`, `npm run test:render` and `npm run scrub` from the repo root.
 
 ## Licence
 
