@@ -24,6 +24,9 @@ First version.
 Known gaps:
 
 - Windows support is in testing: the CI workflow is written but has not run yet.
-- On Windows, HyperFrames cannot yet find a whisper.cpp it builds itself. Until it can, transcription needs the prebuilt
-  `whisper-cli.exe` from the whisper.cpp releases with `HYPERFRAMES_WHISPER_PATH` pointing at it (the CI workflow does
-  this).
+- Plugin validation also runs headless in CI (`npx --yes @anthropic-ai/claude-code plugin validate . --strict` needs no
+  login; checked locally with an empty home folder).
+- Likely Windows gap (from reading HyperFrames 0.8.159, not yet run): when it builds whisper.cpp itself it looks for
+  `build/bin/whisper-cli` without `.exe` or the `Release` folder that Windows builds use, so it may not find it. The CI
+  workflow uses the prebuilt `whisper-cli.exe` from the whisper.cpp releases with `HYPERFRAMES_WHISPER_PATH` pointing at
+  it.
