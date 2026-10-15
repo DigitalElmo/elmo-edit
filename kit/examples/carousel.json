@@ -1,0 +1,28 @@
+{
+  "width": 1080,
+  "height": 1350,
+  "background": "paper",
+  "duration": 6,
+  "slides": [
+    {
+      "title": "Cover",
+      "items": [
+        { "component": "hook", "props": { "line1": "Three quick", "line2": "things to know", "tag": "Swipe", "y": 330 } },
+        { "component": "stamp", "props": { "line1": "Slide one", "line2": "is complete on frame 0", "tag": "Cover", "y": 760 } }
+      ]
+    },
+    {
+      "title": "The proof",
+      "items": [
+        { "component": "toptitle", "props": { "text": "The proof", "y": 110 } },
+        { "component": "receipt", "props": { "image": "assets/test-card.png", "title": "Receipt with a band", "band": [100, 500], "imageHeight": 560, "source": "Example source", "sourceLabel": "From:", "y": 300 } }
+      ]
+    },
+    {
+      "title": "The takeaway",
+      "items": [
+        { "component": "quote", "props": { "text": "Fit the rows you want, never crop the rest", "highlight": "never crop", "attribution": "Example author", "tag": "Takeaway", "y": 360 } }
+      ]
+    }
+  ]
+}

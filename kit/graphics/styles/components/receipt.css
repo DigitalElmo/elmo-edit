@@ -4,9 +4,10 @@
   box-shadow: 14px 14px 0 var(--ink); color: var(--ink); }
 .rc-head { text-wrap: balance; text-align: center; background: var(--ink); color: var(--text); font-family: var(--f-display); font-weight: 800; font-size: 54px;
   line-height: 1.02; letter-spacing: -0.02em; padding: 24px 30px 26px; }
-.rc-img { position: relative; background: var(--paper); }
+.rc-img { position: relative; overflow: hidden; background: var(--paper); }
 .rc-head + .rc-img { border-top: 6px solid var(--ink); }
 .rc-img + .rc-src { border-top: 6px solid var(--ink); }
 .rc-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .rc-src { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 18px 26px 20px; color: var(--ink);
   font-family: var(--f-mono); font-weight: 700; font-size: 24px; line-height: 1; letter-spacing: 0.1em; text-transform: uppercase; }
+.rc-img img.rc-band { inset: auto; left: 50%; width: auto; max-width: none; object-fit: fill; transform: translateX(-50%); }

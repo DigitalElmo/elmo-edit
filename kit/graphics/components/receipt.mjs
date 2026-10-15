@@ -1,8 +1,34 @@
 // Screenshot card: optional title bar, the image, optional source line.
 // props: image (required, image file path relative to the timeline), title, imageHeight (design px, 520),
 // imagePosition (CSS object-position, "50% 0%"), source, sourceLabel (text shown before the source;
-// default empty = none), y (default zones.center).
+// default empty = none), y (default zones.center),
+// band: [y0, y1] = source-image rows (px of the image file) that fill the card height. The image is scaled
+// uniformly so rows y0..y1 span the image area exactly, centred sideways: a fit, never a cover crop
+// (imagePosition is ignored). If that scale would make the image wider than the card, it is scaled to the
+// card width instead (more rows show) and a warning says so.
 import { isImage } from '../engine/media.mjs';
+
+const BORDER = 6; // design px, matches styles/components/receipt.css
+
+// Pure layout maths (px in the same unit throughout). Returns the scale k, the scaled image size and
+// its top offset inside the image area; widthLimited when the band is wider than the card allows.
+export function bandFit({ natW, natH, band, cardW, cardH }) {
+  const [y0, y1] = band;
+  const kBand = cardH / (y1 - y0);
+  const widthLimited = natW * kBand > cardW + 1e-9;
+  const k = widthLimited ? cardW / natW : kBand;
+  const width = natW * k;
+  const height = natH * k;
+  let top = cardH / 2 - ((y0 + y1) / 2) * k;
+  if (widthLimited && height >= cardH) top = Math.min(0, Math.max(cardH - height, top)); // no empty strip when the image can cover
+  return { k, width, height, top, widthLimited };
+}
+
+const bandProblem = (b) => {
+  if (!Array.isArray(b) || b.length !== 2 || !b.every((n) => typeof n === 'number' && Number.isFinite(n))) return '"band" must be two numbers [y0, y1] (source image rows)';
+  if (b[0] < 0 || b[1] <= b[0]) return `"band" must satisfy 0 <= y0 < y1, got [${b.join(', ')}]`;
+  return null;
+};
 
 export default {
   name: 'receipt',
@@ -11,7 +37,9 @@ export default {
   defaults: { imageHeight: 520, imagePosition: '50% 0%', sourceLabel: '' },
   assets: (p) => [p.image].filter(Boolean),
   validate(p) {
-    return p.image && !isImage(p.image) ? [`"image" must be a .png, .jpg, .jpeg or .webp file, got ${p.image}`] : [];
+    const errs = p.image && !isImage(p.image) ? [`"image" must be a .png, .jpg, .jpeg or .webp file, got ${p.image}`] : [];
+    if (p.band != null) { const m = bandProblem(p.band); if (m) errs.push(m); }
+    return errs;
   },
   render(item, ctx) {
     const { props: p, start, end } = item;
@@ -23,16 +51,37 @@ export default {
     ];
     if (p.source) js.push(`tl.fromTo("${sel} .rc-src", {opacity:0, x:${u(-20)}}, {opacity:1, x:0, duration:0.18, ease:"power2.out"}, ${q(start + 0.22)});`);
     js.push(`tl.to("${sel} .rc", {opacity:0, y:${u(-30)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
-    const img = rel
-      ? `<img src="${esc(rel)}" alt="" style="object-position:${esc(p.imagePosition)}" />`
-      : ctx.placeholder('IMAGE');
+    const warnings = [];
+    const cardH = u(p.imageHeight);
+    let img;
+    if (rel && p.band) {
+      const size = ctx.assetSize?.(p.image);
+      let [y0, y1] = p.band;
+      if (size && y1 > size.height) {
+        warnings.push(`item ${item.idx} (receipt): band [${y0}, ${y1}] runs past the image end (${size.height} rows); using [${y0}, ${size.height}]`);
+        y1 = size.height;
+      }
+      if (size && y1 > y0) {
+        const cardW = u(ctx.brand.layout.safeWidth) - 2 * u(BORDER);
+        const f = bandFit({ natW: size.width, natH: size.height, band: [y0, y1], cardW, cardH });
+        if (f.widthLimited) warnings.push(`item ${item.idx} (receipt): band [${y0}, ${y1}] is wider than the card allows, so the image is fitted to the card width and shows more rows`);
+        img = `<img class="rc-band" src="${esc(rel)}" alt="" style="height:${(f.height / cardH * 100).toFixed(4)}%;top:${(f.top / cardH * 100).toFixed(4)}%" />`;
+      } else {
+        img = `<img src="${esc(rel)}" alt="" style="object-position:${esc(p.imagePosition)}" />`;
+        if (!size) warnings.push(`item ${item.idx} (receipt): image size unknown, band ignored`);
+      }
+    } else {
+      img = rel
+        ? `<img src="${esc(rel)}" alt="" style="object-position:${esc(p.imagePosition)}" />`
+        : ctx.placeholder('IMAGE');
+    }
     const html = `<div class="rc-wrap" style="top:${y}px">
   <div class="rc">
     ${p.title ? `<div class="rc-head">${esc(p.title)}</div>` : ''}
-    <div class="rc-img" style="height:${u(p.imageHeight)}px">${img}</div>
+    <div class="rc-img" style="height:${cardH}px">${img}</div>
     ${p.source ? `<div class="rc-src">${icons.arrowReturn}<span>${p.sourceLabel ? `${esc(p.sourceLabel)} ` : ''}${esc(p.source)}</span></div>` : ''}
   </div>
 </div>`;
-    return { html, js: js.join('\n') };
+    return { html, js: js.join('\n'), warnings };
   },
 };

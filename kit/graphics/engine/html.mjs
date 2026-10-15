@@ -22,6 +22,10 @@ export function makeIcons(u) {
   };
 }
 
+// Item js run against a stand-in timeline (see __instantTl in the page): everything before the exit
+// tween lands on frame 0 already finished. `end` = the item's end time.
+export const instantWrap = (js, end) => `(function(tl){\n${js}\n})(__instantTl(tl, ${end}));`;
+
 export const placeholderBox = (label) => `<div class="ph"><span>${esc(label)}</span></div>`;
 
 // The b-roll element for an item that has been staged (see media.mjs). A <video> owns its
@@ -63,6 +67,17 @@ ${body}
 <script>
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const tl = gsap.timeline({ paused: true });
+// Stand-in timeline for "instant" items: a tween placed before the exit (end - 0.25 s) and not looping
+// becomes a set of its end state at time 0; exit tweens and repeating tweens are added unchanged.
+const __instantTl = (real, end) => {
+  const still = (to) => { const { duration, delay, ease, stagger, yoyo, repeat, repeatDelay, ...rest } = to; return rest; };
+  const early = (to, pos) => !to.repeat && Number(pos) < end - 0.25;
+  return {
+    fromTo: (t, from, to, pos) => (early(to, pos) ? real.set(t, still(to), 0) : real.fromTo(t, from, to, pos)),
+    to: (t, to, pos) => (early(to, pos) ? real.set(t, still(to), 0) : real.to(t, to, pos)),
+    set: (t, vars, pos) => real.set(t, vars, pos),
+  };
+};
 ${js}
 window.__timelines["main"] = tl;
 </script>

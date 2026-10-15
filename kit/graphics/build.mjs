@@ -20,12 +20,14 @@ import { readJson, normalizeTimeline } from './engine/timeline.mjs';
 import { validateTimeline, validateMedia } from './engine/validate.mjs';
 import { buildCaptions, wordsFrom } from './engine/captions.mjs';
 import { stageMedia, stageItems, stageAssets } from './engine/media.mjs';
-import { esc, jsLiteral, makeIcons, placeholderBox, mediaHtml, wrapItem, renderPage } from './engine/html.mjs';
+import { probe } from '../tools/lib/ffmpeg.mjs';
+import { esc, jsLiteral, makeIcons, placeholderBox, mediaHtml, wrapItem, renderPage, instantWrap } from './engine/html.mjs';
 import { colorVar } from './engine/colors.mjs';
 import { COMPONENTS } from './components/index.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const BG_KEYWORDS = new Set(['transparent', 'key', 'magenta', 'grey', 'gray']);
+const SOLID_BG = ['paper', 'primary', 'ink']; // solid brand colours (carousels)
+const BG_KEYWORDS = new Set(['transparent', 'key', 'magenta', 'grey', 'gray', ...SOLID_BG]);
 
 // Words file the build uses: the --words flag (relative to cwd), else the timeline's "words"
 // (relative to the timeline). Returns an absolute path or null.
@@ -63,6 +65,7 @@ async function background(bg, opts, q, duration) {
   if (bg === 'transparent') return { css: 'transparent', html: '' };
   if (bg === 'key' || bg === 'magenta') return { css: 'var(--key)', html: '<div class="bg-fill bg-key"></div>' };
   if (bg === 'grey' || bg === 'gray') return { css: 'var(--preview-grey)', html: '<div class="bg-fill bg-grey"></div>' };
+  if (SOLID_BG.includes(bg)) return { css: `var(--${bg})`, html: `<div class="bg-fill bg-${bg}"></div>` };
   const { rel } = await stageMedia(bg, { ...opts, keepAudio: true });
   return {
     css: 'var(--ink)',
@@ -85,8 +88,9 @@ export function componentCss(used) {
 
 // Proof helpers: `only` renders just that item (captions off); `captionsOnly` renders just the
 // captions; `noCaptions` renders every item without captions. They exist so proof.mjs can
-// snapshot each layer on its own and measure it.
-export async function build({ timeline, words, brand: brandArg, bg, out, only, captionsOnly, noCaptions }) {
+// snapshot each layer on its own and measure it. `instantAll` draws every item fully on frame 0
+// (entry tweens become end-state sets at 0; exits and endless loops are kept): carousel cover slides.
+export async function build({ timeline, words, brand: brandArg, bg, out, only, captionsOnly, noCaptions, instantAll }) {
   const timelinePath = resolve(timeline);
   const tlDir = dirname(timelinePath);
   const raw = readJson(timelinePath, 'timeline');
@@ -116,6 +120,10 @@ export async function build({ timeline, words, brand: brandArg, bg, out, only, c
   const drawn = captionsOnly ? [] : only != null ? T.items.filter((it) => it.idx === only) : T.items;
   const staged = await stageItems(drawn, COMPONENTS, stageOpts);
   const assets = await stageAssets(drawn, COMPONENTS, stageOpts);
+  const sizes = new Map();
+  for (const src of assets.keys()) {
+    try { const { width, height } = await probe(resolve(tlDir, src)); sizes.set(src, { width, height }); } catch { /* size stays unknown */ }
+  }
   const bgParts = await background(BG, stageOpts, q, T.duration);
   const icons = makeIcons(u);
   const base = { K, u, q, T, brand, W, H, SAFE_L: u(safeLeft(brand)), SAFE_W: u(brand.layout.safeWidth), zones: T.zones, esc, icons, colorVar, jsLiteral };
@@ -135,13 +143,14 @@ export async function build({ timeline, words, brand: brandArg, bg, out, only, c
       credit: () => (item.credit ? `<div class="credit">${esc(item.credit)}</div>` : ''),
       placeholder: placeholderBox,
       asset: (src) => assets.get(src),
+      assetSize: (src) => sizes.get(src),
     };
     const { html, js, warnings } = comp.render(item, ctx);
     for (const w of warnings ?? []) console.warn(`  ! ${w}`);
     // Only a wrapper whose component actually placed the timed <video> gives up its own timing.
     const ownsVideo = media?.kind === 'video' && html.includes(`id="it${it.idx}-v"`);
     htmlParts.push(wrapItem(item, comp.track, html, { ownsVideo, q }));
-    if (js) jsParts.push(js);
+    if (js) jsParts.push(instantAll ? instantWrap(js, q(it.end)) : js);
   }
 
   const wordList = wordsPath ? wordsFrom(readJson(wordsPath, 'words')) : [];
