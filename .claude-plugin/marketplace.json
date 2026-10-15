@@ -1,0 +1,7 @@
+{
+  "name": "elmo-edit",
+  "owner": { "name": "Digital Elmo" },
+  "plugins": [
+    { "name": "elmo-edit", "source": "./", "description": "Edit short-form reels, write scripts and build carousels in one brand look, from Claude Code." }
+  ]
+}
