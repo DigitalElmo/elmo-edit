@@ -42,6 +42,8 @@ export function generate(components = COMPONENTS) {
     '',
     'Every timeline item is `{ "component": "<name>", "start": s, "end": s, "props": { ... } }`.',
     'Item-level fields (not inside props): `broll`, `brollStart`, `credit` (components that take b-roll), `hideCaptions`.',
+    'Any item can take `split: true` (and `panel`: "brand" default or "sunset") in its props: the kit draws a panel across the top under it and,',
+    'when `y` is left out, centres the card in that panel (receipt and beat know their height). See timeline.md.',
     'SIZE props (size, font sizes) are 1080-grid design px. POSITION props (x, y, box) are canvas px used exactly as written:',
     'on a clip wider than 1080, multiply a 1080-grid position by width / 1080.',
     'Brand colour names for colour props: ink, primary, highlight, alert, good, paper, key, text.',

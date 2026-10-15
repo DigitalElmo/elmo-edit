@@ -15,6 +15,7 @@ export default {
   summary: 'Instagram carousel post card that slides between images; set split:true when it would cover the face.',
   track: 4,
   pack: 'accent',
+  ownsSplitPanel: true, // draws its own split panel; the engine adds none
   requires: ['slides', 'handle'],
   defaults: { width: 800, split: false, panel: 'brand' },
   assets: (p) => (Array.isArray(p.slides) ? p.slides.filter((s) => typeof s === 'string') : []),

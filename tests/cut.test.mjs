@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { planSegments, remapWords, droppedWords, isTight, cutContext } from '../kit/tools/lib/words.mjs';
+import { planSegments, trimSegment, remapWords, droppedWords, isTight, cutContext } from '../kit/tools/lib/words.mjs';
 import { applyWordFixes } from '../kit/tools/transcribe.mjs';
 import { tmpdir } from './helpers/fixtures.mjs';
 import { cutGraph } from '../kit/tools/cut.mjs';
@@ -119,4 +119,18 @@ test('cut plan and show work end to end on a words file', async () => {
   assert.equal(plan.removed[0].reason, 'pause');
   assert.equal(plan.removed[0].context, 'one two | three');
   assert.equal(await dispatch(['cut', 'show', out]), 0);
+});
+
+test('trimSegment keeps every inner pause and trims only head and tail (words)', () => {
+  const words = [W('one', 1.0, 1.4), W('two', 3.0, 3.5)];
+  assert.deepEqual(trimSegment(words, 6, { fps: 30 }), [[0.833333, 3.766667]]);
+  assert.deepEqual(trimSegment(words, 6), [[0.85, 3.75]]);
+  assert.deepEqual(trimSegment([], 6), [[0, 6]], 'no words: keep everything');
+});
+
+test('trimSegment uses measured silences touching the clip edges, and only those', () => {
+  const sil = [[0, 1.2], [2.5, 4.0], [5.5, 7]];
+  assert.deepEqual(trimSegment([W('a', 0.9, 2.4), W('b', 4.1, 5.4)], 7, { silences: sil }), [[1.05, 5.75]]);
+  assert.deepEqual(trimSegment([], 7, { silences: [[2.5, 4.0]] }), [[0, 7]], 'no edge silence: nothing trimmed');
+  assert.deepEqual(trimSegment([], 7, { silences: [[0, 0.3]] }), [[0.15, 7]]);
 });

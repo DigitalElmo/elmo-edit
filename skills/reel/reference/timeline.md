@@ -37,9 +37,12 @@ fills what is missing. `zones` move the captions for a time range (explicit zone
 | `faceCropY` | `band` layout: the source row (canvas px) where the face crop starts. |
 | `color` | `band` layout: background colour, a brand colour name (`ink`) or `#RRGGBB`. |
 
-For `narrow` and `full`, every item with `"split": true` turns the split on for its time range, the captions move to
-`captions.splitY` (the seam), and the face check allows that item. `igpost` draws its own opaque panel; for other components
-(receipt, chart ...) the area behind them is the panel the encode makes, so keep the item inside `panelH`.
+For `narrow` and `full`, every item with `"split": true` turns the split on for its time range: the kit draws an opaque brand
+panel `panelH` tall across the top under the item (`"panel": "sunset"` in the item's props uses the accent palette instead),
+the encode puts the footage below it, the captions move to `captions.splitY` (the seam) and the face check allows that item.
+Leave `y` out on split items: the card is centred in the panel (receipt and beat know their height; a receipt's
+`imageHeight` is shrunk to fit, with a warning). An explicit `y` that runs past the panel prints a warning. `igpost` draws its
+own panel.
 
 ## Items
 
@@ -50,7 +53,7 @@ For `narrow` and `full`, every item with `"split": true` turns the split on for 
 | `broll` | Clip or image path for components that take b-roll (`beat`: a 16:9 window; `cutaway`: full screen, required). A clip must be at least `end - start + brollStart` long. |
 | `brollStart` | Seconds into the b-roll clip where playback starts. |
 | `credit` | Credit chip text shown with the b-roll, e.g. `"CLIP: @someone"`. |
-| `hideCaptions` | `true` hides captions while this item is up (full-screen receipts, cutaways). |
+| `hideCaptions` | `true` hides captions while this item is up (full-screen cutaways). Split items do not need it. |
 
 `instant` is a prop (`hook`, `toptitle`, `gtatitle`, `wave`): `true` draws the item complete on its first frame, with no
 entrance. Use it for whatever is on screen at 0. Every component's props are in [components.md](components.md).
@@ -69,13 +72,13 @@ render again.
   "items": [
     { "component": "hook", "start": 0, "end": 2.6, "props": { "line1": "Your phone", "line2": "is listening", "tag": "Privacy", "instant": true } },
     { "component": "beat", "start": 2.8, "end": 7.4, "broll": "../broll/settings.mp4", "credit": "CLIP: own screen recording",
-      "props": { "n": 1, "total": 3, "name": "Microphone access", "line": "Twelve apps had it" } },
+      "props": { "split": true, "n": 1, "total": 3, "name": "Mic access", "line": "Twelve apps had it" } },
     { "component": "sticker", "start": 6.2, "end": 7.4, "props": { "text": "Twelve!", "y": 1500 } },
-    { "component": "receipt", "start": 7.6, "end": 11.0, "hideCaptions": true,
-      "props": { "image": "../broll/article.png", "title": "What the report found", "source": "example.com", "sourceLabel": "Source:" } },
-    { "component": "chart", "start": 11.2, "end": 15.0, "props": { "split": true, "y": 120, "title": "Apps with mic access", "bars": [
+    { "component": "receipt", "start": 7.6, "end": 11.0,
+      "props": { "split": true, "image": "../broll/article.png", "title": "What the report found", "source": "example.com", "sourceLabel": "Source:" } },
+    { "component": "chart", "start": 11.2, "end": 15.0, "props": { "split": true, "title": "Apps with mic access", "bars": [
       { "label": "Before", "value": 12 }, { "label": "After", "value": 2 } ] } },
-    { "component": "beat", "start": 15.2, "end": 20.6, "props": { "n": 2, "total": 3, "name": "Turn it off", "line": "Settings, Privacy, Microphone" } },
+    { "component": "beat", "start": 15.2, "end": 20.6, "props": { "n": 2, "total": 3, "name": "Turn it off", "line": "Settings, Privacy, Microphone", "y": 1450 } },
     { "component": "endcard", "start": 21.0, "end": 24.5, "props": { "keyword": "MIC" } }
   ]
 }

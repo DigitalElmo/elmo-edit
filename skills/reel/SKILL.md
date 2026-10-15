@@ -18,8 +18,9 @@ Read before planning: [reference/house-rules.md](reference/house-rules.md) (ever
 2. Cuts are gentle (only pauses over 0.5 s, padded). Show the cut list with the words either side of each cut and the edit
    plan, then **wait for OK** before rendering. If the take is already tight, do not cut.
 3. The opening title is centred, with centred text, and visible on frame 0 (`instant: true`).
-4. Nothing big over the face: a large visual becomes a split screen (`"split": true`). Small cards above the head are fine.
-5. Graphics are symmetric. Captions are hidden over full-screen receipts and cutaways; b-roll never crosses the captions.
+4. Nothing big over the face: every receipt or screenshot, and any big card that would cover the face, gets `"split": true`
+   (no `y`: the kit centres it in a top panel). Full-screen cutaways stay full screen. Small cards above the head are fine.
+5. Graphics are symmetric. Captions are hidden over full-screen cutaways (`hideCaptions`); nothing crosses the captions.
 6. Never put words in a company's or person's mouth: the creator's own line goes on a `quote` with `"mark": false`.
 7. Every b-roll clip is at least as long as its slot. Credit every clip.
 8. Never modify the original clip or an existing reel's outputs. Variants go in a copy of the reel folder.
@@ -49,10 +50,10 @@ If a command fails because ffmpeg, HyperFrames or its browser is missing, run `/
 
 ### 1. Prepare
 
-- Ask Full or Light now (with the clip path and a working title if you do not have them). Write the answer into `reel.json`
-  (`"style": "full"` or `"light"`).
+- Ask Full or Light now (with the clip path and a working title if you do not have them).
 - Run `new`. It prints the reel folder (`<clip folder>/<slug>-edit/`), the clip size, fps, length and HDR. It never touches
   the clip. If it prints `This looks compressed`, ask for the camera original before going on.
+- Then write the style into the new folder's `reel.json` (`"style": "full"` or `"light"`).
 - An existing folder for this clip means an earlier edit: do not overwrite it. Use `--suffix` or a new title for a fresh
   edit, or copy the folder for a variant (step 10).
 
@@ -73,7 +74,8 @@ cd "<reel>" && node tools/elmo.mjs cut render "<clip>" --cutlist cut/cutlist.jso
 ```
 
 `cut plan` prints each cut: source time, length removed and the words either side. Judge it:
-- Already tight (a handful of short cuts)? Re-plan with `--min-pause 30` so only the head and tail silence go.
+- Already tight (a handful of short cuts)? Re-plan with `--trim-only`: the whole take stays and only the silence before the
+  first word and after the last goes.
 - Retakes or false starts in the transcript? List them for the checkpoint (quote the repeated words). Only after the user
   agrees, edit `cut/cutlist.json` by hand: split the segment around the retake with times snapped to the frame grid
   (`Math.round(t * fps) / fps`) and add a `removed` entry with `"reason": "retake"`. Check with `cut show cut/cutlist.json`.
@@ -88,7 +90,8 @@ Read the preset (`<reel>/presets/full.json` or `light.json`), then write `graphi
 `width`, `height`, `fps` that `new` wrote):
 - `duration` = the kept seconds from `cut show` (plus `ending.freeze`). `"words": "../cut/words.json"`.
 - Place each card on the words it belongs to (use word start times from `cut/words.json`). Leave 0.2 s or more between cards
-  on the same spot.
+  on the same spot. Receipts, screenshots and other big cards get `"split": true` and no `y`. Build warnings that start with
+  `!` (a card shrunk or running past the panel) need a look.
 - Copy on cards: short, hype-first, true. Facts you cannot support from the transcript or a source: ask, do not invent.
 - B-roll: only files the user gave you or that exist in their folders. Check each clip's length with ffprobe against its slot.
 - Sound: write `sfx_plan.json` in the reel folder (`[{ "t", "file", "db" }]`). `node tools/elmo.mjs sfx list` shows the
@@ -125,7 +128,8 @@ cd "<reel>" && node tools/elmo.mjs proof --project graphics --source "<clip>"
 
 Checks symmetry, face zone, caption collisions, frame 0 and b-roll lengths, and writes `graphics/proof/report.json` and
 `graphics/proof/contact.jpg` (graphics over real frames). Open the contact sheet and look at it yourself as well. For each
-failure: face -> `"split": true` or move the card above the head; caption -> move the item or `hideCaptions`; symmetry -> remove
+failure: face -> `"split": true` and remove its `y` (or, for a small card, move it above the head); caption -> move the item
+(cards below the captions at y 1450 or lower), or `hideCaptions` on a full-screen cutaway; symmetry -> remove
 any `x` offset or fix the text; frame 0 -> centred `instant` title at start 0. Re-render alpha and re-run proof until it passes.
 
 ### 8. Encode once

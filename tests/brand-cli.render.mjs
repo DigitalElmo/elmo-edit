@@ -28,3 +28,12 @@ test('brand face: a missing clip fails cleanly', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /Clip not found/);
 });
+
+test('brand face warns on a landscape clip and a zone below the frame', () => {
+  const dir = tmpdir();
+  const clip = makeClip(dir, { width: 1280, height: 720, tone: false, name: 'wide clip.mp4' });
+  const r = spawnSync(process.execPath, [ELMO, 'brand', 'face', clip, '--zone', '600,1230', '--out', join(dir, 'f.jpg')], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /WARNING: this clip is landscape \(1280x720\)/);
+  assert.match(r.stderr, /zone bottom \(1230\) is below the frame, which is 608 rows tall/);
+});

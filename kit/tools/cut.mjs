@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Gentle pause removal.
-//   node cut.mjs plan <clip> --words cut/words.json --out cut/cutlist.json [--min-pause 0.5 --pre 0.15 --post 0.25]
+//   node cut.mjs plan <clip> --words cut/words.json --out cut/cutlist.json [--min-pause 0.5 --pre 0.15 --post 0.25] [--trim-only]
+//        --trim-only: keep the whole take, removing only the silence before the first word and after the last
 //   node cut.mjs render <clip> --cutlist cut/cutlist.json     (writes cut_audio.wav, words.json, words.source.json beside the cutlist)
 //   node cut.mjs show cut/cutlist.json
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,10 +11,10 @@ import { parseArgs } from 'node:util';
 import { isMain } from '../graphics/engine/args.mjs';
 import { run, probe, writeFilterScript, loudness, audioDuration } from './lib/ffmpeg.mjs';
 import { fpsValue } from './lib/filtergraph.mjs';
-import { planSegments, remapWords, droppedWords, cutContext, DEFAULTS } from './lib/words.mjs';
+import { planSegments, trimSegment, remapWords, droppedWords, cutContext, DEFAULTS } from './lib/words.mjs';
 
 export const USAGE = [
-  'Usage: node cut.mjs plan <clip> --words <words.json> --out <cutlist.json> [--min-pause 0.5 --pre 0.15 --post 0.25]',
+  'Usage: node cut.mjs plan <clip> --words <words.json> --out <cutlist.json> [--min-pause 0.5 --pre 0.15 --post 0.25] [--trim-only]',
   '       node cut.mjs render <clip> --cutlist <cutlist.json>',
   '       node cut.mjs show <cutlist.json>',
 ].join('\n');
@@ -45,7 +46,9 @@ export async function plan(clip, wordsFile, outFile, opts = {}) {
   const words = readJson(existsSync(sourceCopy) ? sourceCopy : wordsFile);
   const info = await probe(clip);
   const silences = info.hasAudio ? (await detectSilences(clip, opts)).map(([a, b]) => [a, Math.min(b, info.duration)]) : undefined;
-  const segments = planSegments(words, info.duration, { ...opts, fps: fpsValue(info.fps), silences });
+  const segments = opts.trimOnly
+    ? trimSegment(words, info.duration, { ...opts, fps: fpsValue(info.fps), silences })
+    : planSegments(words, info.duration, { ...opts, fps: fpsValue(info.fps), silences });
   const removed = [];
   for (let i = 1; i < segments.length; i++) {
     const from = segments[i - 1][1];
@@ -121,6 +124,7 @@ export async function main(argv) {
       options: {
         words: { type: 'string' }, out: { type: 'string' }, cutlist: { type: 'string' },
         'min-pause': { type: 'string' }, noise: { type: 'string' }, pre: { type: 'string' }, post: { type: 'string' },
+        'trim-only': { type: 'boolean' },
       },
       allowPositionals: true,
     });
@@ -133,7 +137,7 @@ export async function main(argv) {
       const opts = { minPause: num(v['min-pause'], DEFAULTS.minPause), pre: num(v.pre, DEFAULTS.pre), post: num(v.post, DEFAULTS.post) };
       const noise = num(v.noise, -40);
       if (!Number.isFinite(noise) || Object.values(opts).some((n) => !Number.isFinite(n) || n < 0)) { console.error('Pause and padding values must be non-negative numbers'); return 1; }
-      const c = await plan(p[0], v.words, v.out, { ...opts, noise });
+      const c = await plan(p[0], v.words, v.out, { ...opts, noise, trimOnly: Boolean(v['trim-only']) });
       console.log(show(c));
       return 0;
     }

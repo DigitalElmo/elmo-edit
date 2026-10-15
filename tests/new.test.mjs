@@ -33,7 +33,7 @@ async function capture(fn) {
 test('shouldCopy leaves out installs, renders, built pages and lock files', () => {
   for (const rel of ['node_modules', join('node_modules', 'gsap'), join('graphics', 'renders'), join('graphics', 'index.html'),
     join('graphics', 'assets'), join('graphics', '.hyperframes'), join('sfx', 'extras'), join('graphics', '.render.lock'),
-    'brand', 'demo', join('graphics', 'timeline.json'), 'reel.json']) {
+    'brand', 'demo', join('graphics', 'timeline.json'), 'reel.json', join('tools', 'docs.mjs')]) {
     assert.equal(shouldCopy(rel), false, rel);
   }
   for (const rel of ['tools', join('tools', 'elmo.mjs'), join('graphics', 'build.mjs'), join('sfx', 'boom.wav'), 'package.json', 'package-lock.json', 'presets']) {

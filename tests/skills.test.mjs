@@ -183,3 +183,17 @@ test('reel skill carries the non-negotiable house rules', () => {
     assert.ok(rules.includes(s), `house-rules.md mentions ${s}`);
   }
 });
+
+test('house rules: receipts are split screens, tight takes use --trim-only', () => {
+  const all = ALL_MD.map(read).join('\n');
+  assert.ok(!/--min-pause 30/.test(all), 'no --min-pause 30 advice (it keeps the take uncut, not head/tail trimmed)');
+  assert.ok(read(join(SKILLS, 'reel', 'SKILL.md')).includes('--trim-only'));
+  const [tl] = jsonBlocks(join(SKILLS, 'reel', 'reference', 'timeline.md'));
+  for (const it of tl.items.filter((i) => i.component === 'receipt')) {
+    assert.equal(it.props.split, true, 'worked-example receipts are split');
+    assert.equal(it.props.y, undefined, 'split receipts leave y to the engine');
+    assert.ok(!it.hideCaptions, 'split items keep their captions (at the seam)');
+  }
+  const full = JSON.parse(readFileSync(join(ROOT, 'kit', 'presets', 'full.json'), 'utf8'));
+  assert.ok(full.rules.some((r) => /split: true/.test(r)), 'Full preset says receipts are split');
+});

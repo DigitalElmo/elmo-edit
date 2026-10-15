@@ -133,7 +133,8 @@ export async function main(argv) {
     for (const it of T.items) {
       const dir = join(workDir, `item-${it.idx}`);
       mkdirSync(dir, { recursive: true });
-      await buildVariant(base, dir, { only: it.idx });
+      // The engine split panel is left out so the box measures the card itself (the panel is full width by design).
+      await buildVariant(base, dir, { only: it.idx, noPanels: true });
       const ts = [...new Set([...(atZero(it) ? [0] : []), mids.get(it.idx)])].sort((a, b) => a - b);
       const shots = await snapshots(dir, ts, 'snaps');
       for (const [t, png] of shots) itemBox.set(`${it.idx}@${t}`, bbox(await readRgba(png)));

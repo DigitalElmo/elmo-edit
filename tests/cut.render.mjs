@@ -55,3 +55,31 @@ test('re-running plan after render reads source times, not cut times', { timeout
   await dispatch(['cut', 'plan', clip, '--words', words, '--out', cutlist]);
   assert.deepEqual(JSON.parse(readFileSync(cutlist, 'utf8')), first);
 });
+
+test('plan --trim-only keeps the inner pause and drops only the leading and trailing silence', { timeout: 120_000 }, async () => {
+  const dir = join(tmpdir(), 'trim folder');
+  mkdirSync(join(dir, 'cut'), { recursive: true });
+  const clip = join(dir, 'trim clip.mp4');
+  await run([
+    '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=black:s=320x568:r=30:d=7.9',
+    '-f', 'lavfi', '-i', 'anoisesrc=r=48000:a=0.003:c=pink:d=1.2',
+    '-f', 'lavfi', '-i', 'sine=frequency=300:sample_rate=48000:duration=2',
+    '-f', 'lavfi', '-i', 'anoisesrc=r=48000:a=0.003:c=pink:d=1.5',
+    '-f', 'lavfi', '-i', 'sine=frequency=500:sample_rate=48000:duration=2',
+    '-f', 'lavfi', '-i', 'anoisesrc=r=48000:a=0.003:c=pink:d=1.2',
+    '-filter_complex', '[1:a][2:a][3:a][4:a][5:a]concat=n=5:v=0:a=1,aformat=channel_layouts=mono[o]',
+    '-map', '0:v', '-map', '[o]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', clip,
+  ]);
+  const words = join(dir, 'cut', 'words.json');
+  writeFileSync(words, JSON.stringify([{ w: 'one', start: 1.3, end: 3.1 }, { w: 'two', start: 4.8, end: 6.6 }]));
+  const cutlist = join(dir, 'cut', 'cutlist.json');
+  assert.equal(await dispatch(['cut', 'plan', clip, '--words', words, '--out', cutlist, '--trim-only']), 0);
+  const plan = JSON.parse(readFileSync(cutlist, 'utf8'));
+  assert.equal(plan.segments.length, 1, JSON.stringify(plan));
+  assert.deepEqual(plan.removed, []);
+  const [[a, b]] = plan.segments;
+  assert.ok(a > 0.9 && a < 1.2, `starts just before speech: ${a}`);
+  assert.ok(b > 6.6 && b < 7.0, `ends just after speech: ${b}`);
+  assert.equal(await dispatch(['cut', 'plan', clip, '--words', words, '--out', cutlist]), 0);
+  assert.equal(JSON.parse(readFileSync(cutlist, 'utf8')).segments.length, 2, 'without --trim-only the inner pause is cut');
+});

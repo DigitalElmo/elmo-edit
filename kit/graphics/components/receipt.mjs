@@ -24,6 +24,25 @@ export function bandFit({ natW, natH, band, cardW, cardH }) {
   return { k, width, height, top, widthLimited };
 }
 
+// Card height on the 1080 grid, from receipt.css: borders, title bar (lines estimated from the text
+// length), image area, source row and the hard shadow. Used to centre a split receipt in its panel.
+const TITLE_PAD = 50; // 24 + 26
+const TITLE_LINE = 55; // 54 px font, line-height 1.02
+const TITLE_ROOM = 884 - 2 * BORDER - 60; // card inner width minus the title's side padding
+const SRC_ROW = 68; // 18 + 20 padding + 30 px icon
+const SHADOW = 14;
+export const MIN_SPLIT_IMAGE = 160;
+
+export function titleLines(title) {
+  if (!title) return 0;
+  return Math.max(1, Math.ceil((String(title).length * 54 * 0.56) / TITLE_ROOM));
+}
+
+export function receiptHeight(p, imageHeight = p.imageHeight) {
+  const lines = titleLines(p.title);
+  return 2 * BORDER + (lines ? TITLE_PAD + lines * TITLE_LINE + BORDER : 0) + Number(imageHeight) + (p.source ? BORDER + SRC_ROW : 0) + SHADOW;
+}
+
 const bandProblem = (b) => {
   if (!Array.isArray(b) || b.length !== 2 || !b.every((n) => typeof n === 'number' && Number.isFinite(n))) return '"band" must be two numbers [y0, y1] (source image rows)';
   if (b[0] < 0 || b[1] <= b[0]) return `"band" must satisfy 0 <= y0 < y1, got [${b.join(', ')}]`;
@@ -41,6 +60,21 @@ export default {
     const errs = p.image && !isImage(p.image) ? [`"image" must be a .png, .jpg, .jpeg or .webp file, got ${p.image}`] : [];
     if (p.band != null) { const m = bandProblem(p.band); if (m) errs.push(m); }
     return errs;
+  },
+  // Split screen: shrink the image area so the whole card fits the panel (room = canvas px), report its height.
+  splitLayout(p, { u, room }) {
+    const K = u(1000) / 1000;
+    const fixed = receiptHeight(p, 0);
+    let imageHeight = Number(p.imageHeight);
+    const warnings = [];
+    if ((fixed + imageHeight) * K > room) {
+      const fit = Math.floor(room / K - fixed);
+      imageHeight = Math.max(MIN_SPLIT_IMAGE, fit);
+      warnings.push(fit < MIN_SPLIT_IMAGE
+        ? `the card does not fit the split panel even with a ${MIN_SPLIT_IMAGE} px image; shorten the title or make split.panelH taller`
+        : `imageHeight ${p.imageHeight} shrunk to ${imageHeight} so the card fits the split panel`);
+    }
+    return { height: u(fixed + imageHeight), props: { imageHeight }, warnings };
   },
   render(item, ctx) {
     const { props: p, start, end } = item;

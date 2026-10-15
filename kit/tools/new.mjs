@@ -27,6 +27,7 @@ const MIN_BITRATE = 8_000_000;
 const EXCLUDE = new Set([
   'graphics/renders', 'graphics/index.html', 'graphics/assets', 'graphics/.hyperframes', 'graphics/.render.lock',
   'graphics/proof', 'graphics/timeline.json', 'sfx/extras', 'brand', 'demo', 'cut', 'out', 'reel.json',
+  'tools/docs.mjs', // writes the plugin's skill reference; meaningless inside a reel
 ]);
 
 export function shouldCopy(rel) {

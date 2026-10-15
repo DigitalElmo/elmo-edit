@@ -86,10 +86,16 @@ export async function faceCheck(clip, { zone, captionY, brand: brandArg, at, out
   const info = await probe(src);
   const t = at != null ? Number(at) : Math.min(2, Math.max(0, info.duration / 2));
   if (!(t >= 0)) throw new Error('--at must be a number of seconds, 0 or more');
+  const warnings = [];
+  const { width: w, height: h } = info; // display size: probe already accounts for rotation
+  if (w > h) warnings.push(`this clip is landscape (${w}x${h}); the face zone is for vertical 9:16 reels, so use a clip filmed the usual vertical way`);
+  const frameH = Math.round((1080 * h) / w);
+  if (z[1] > frameH) warnings.push(`the zone bottom (${z[1]}) is below the frame, which is ${frameH} rows tall at 1080 wide`);
+  if (capY > frameH) warnings.push(`the caption row (${capY}) is below the frame, which is ${frameH} rows tall at 1080 wide`);
   const dest = resolve(out);
   mkdirSync(dirname(dest), { recursive: true });
   await run(['-v', 'error', '-y', '-ss', String(t), '-i', src, '-frames:v', '1', '-vf', faceFilter(z, capY), '-q:v', '3', dest]);
-  return { out: dest, zone: z, captionY: capY, at: t };
+  return { out: dest, zone: z, captionY: capY, at: t, warnings };
 }
 
 export async function main(argv) {
@@ -119,6 +125,7 @@ export async function main(argv) {
     }
     if (sub === 'face' && p.length === 1) {
       const r = await faceCheck(p[0], { zone: v.zone, captionY: v['caption-y'], brand: v.brand, at: v.at, out: v.out });
+      for (const w of r.warnings) console.warn(`WARNING: ${w}`);
       console.log(`wrote ${r.out} (frame at ${r.at}s; face zone y ${r.zone.join(' to ')} on the 1080-wide grid shaded red; caption row ${r.captionY} yellow)`);
       return 0;
     }

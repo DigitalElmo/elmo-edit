@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { probe } from '../../tools/lib/ffmpeg.mjs';
 import { isImage } from './media.mjs';
+import { PANELS } from './split.mjs';
 
 // Returns a list of human-readable problems; empty means the timeline can be built.
 // Messages name the item index and component so the user can find the line in the JSON.
@@ -38,6 +39,9 @@ export function validateTimeline(T, COMPONENTS, { baseDir = process.cwd() } = {}
       for (const a of comp.assets(props) ?? []) {
         if (typeof a === 'string' && !existsSync(resolve(baseDir, a))) errs.push(`${label}: file not found: ${a}`);
       }
+    }
+    if (props.split && !comp.ownsSplitPanel && props.panel != null && !PANELS.includes(props.panel)) {
+      errs.push(`${label}: "panel" must be ${PANELS.map((x) => `"${x}"`).join(' or ')}`);
     }
     if (typeof comp.validate === 'function') {
       for (const m of comp.validate(props, T) ?? []) errs.push(`${label}: ${m}`);

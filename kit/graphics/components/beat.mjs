@@ -16,6 +16,18 @@ export default {
   validate(p) {
     return (p.name == null || p.name === '') && (p.line == null || p.line === '') ? ['needs "name" or "line"'] : [];
   },
+  // Split screen: height of the b-roll window + gap + card (estimated from the text, beat.css), and the
+  // offset of y (the card top) below the window top.
+  splitLayout(p, { u, SAFE_W, item }) {
+    const hasWin = Boolean(item?.broll || p.brollPlaceholder);
+    const winH = hasWin ? Math.round(SAFE_W * 9 / 16) + u(GAP) : 0;
+    const lines = (s, perLine) => (s ? Math.max(1, Math.ceil(String(s).length / perLine)) : 0);
+    const tag = p.tag ?? (p.total != null ? '01 / 01' : '');
+    const parts = [tag ? 24 : 0, lines(p.name, 15) * 72, lines(p.line, 36) * 43].filter(Boolean);
+    const content = parts.reduce((a, b) => a + b, 0) + 10 * Math.max(0, parts.length - 1);
+    const card = Math.max(214, content + 54 + 12) + 14;
+    return { height: winH + u(card), offset: winH };
+  },
   render(item, ctx) {
     const { props: p, start, end } = item;
     const { u, q, esc, sel, zones, SAFE_L, SAFE_W } = ctx;

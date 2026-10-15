@@ -12,7 +12,7 @@ both side by side (two copies of the reel folder, one per style; see Variants).
 |---|---|---|
 | Frame 0 | Hook card (`hook`, `instant: true`), centred, on screen from the first frame | Pinned title (`toptitle`, `instant: true`) from 0 to the end |
 | Points | Numbered beat cards (`beat`, n 1, 2, 3 ... with `total`), each with a credited clip window (`broll` + `credit`) when there is footage | 4 to 5 small cards (`step` or `tag`) labelling the sections, above the head |
-| Proof | Full-screen screenshot receipts (`receipt`, or `cutaway` with an image) with `hideCaptions: true` | One `cutaway` where the speaker describes something the viewer should see |
+| Proof | Screenshot receipts (`receipt`) as a split screen (`"split": true`): receipt in the top panel, face below | One `cutaway` where the speaker describes something the viewer should see |
 | Punchlines | Tilted `sticker`, one at a time | none |
 | Numbers | `chart` or `stat` count-up at the moment the number is said | none |
 | End | `endcard` asking for a comment with a keyword, nothing else on screen | none: the reel ends on the speaker |
@@ -25,7 +25,8 @@ The presets in `presets/full.json` and `presets/light.json` (inside the reel fol
 
 - Word-by-word chunks (the brand sets words per chunk, usually 3), the active word in the highlight colour. Captions come from
   `cut/words.json` after `cut render`, so set `"words": "../cut/words.json"` in the timeline.
-- Hide captions over anything full screen: put `"hideCaptions": true` on that item (receipts, cutaways, full-screen b-roll).
+- Hide captions over full-screen b-roll: put `"hideCaptions": true` on cutaways. Split items do not need it: the captions move
+  to the seam under the panel by themselves.
 - B-roll and cards sit above the captions (or below them), never across them. The proof caption check fails on any overlap.
 - Fix misheard words in `cut/words.source.json` before `cut render` (brand names, slang). Recurring ones go in the brand's
   `wordFixes` so the next transcript is right.
@@ -33,8 +34,8 @@ The presets in `presets/full.json` and `presets/light.json` (inside the reel fol
 ## Cuts are gentle
 
 - Only remove pauses over 0.5 s, with generous padding (0.15 s before speech, 0.25 s after). These are the defaults of `cut plan`.
-- If the take is already tight (few cuts, all short), do not cut at all: re-plan with a large `--min-pause` (for example 30) so
-  only the silence before the first word and after the last word goes.
+- If the take is already tight (few cuts, all short), do not cut inside it: re-plan with `--trim-only`, which keeps the whole
+  take and removes only the silence before the first word and after the last.
 - Retakes and false starts: propose them from the transcript (quote the repeated words), never remove them silently.
 - Always show the cut list with the words either side of each cut and wait for OK before rendering anything big.
 - Over-tight cuts ruin delivery. When unsure, keep the pause.
@@ -43,9 +44,13 @@ The presets in `presets/full.json` and `presets/light.json` (inside the reel fol
 
 - The opening title (hook or toptitle) is centred horizontally, its text is centred, and it is fully visible on frame 0
   (`instant: true`, start 0). The proof frame-0 check enforces it.
-- Nothing big goes over the face. Any large visual that would cover the face zone (carousel post, screenshot, receipt, chart
-  that will not fit above the head) becomes a split screen: `"split": true` on that item. The graphic sits in the top panel,
-  the footage goes below it and the captions move to the seam automatically. Small cards above the head are fine.
+- Nothing big goes over the face. Every receipt or screenshot, and any other big card that would cover the face zone (carousel
+  post, chart, beat with a clip window, anything that will not fit above the head), uses a split screen: `"split": true` on that
+  item. This newer rule replaces the old habit of full-screen receipts with captions hidden. The kit draws a brand panel across
+  the top for the item's time, centres the card in it when you leave out `y` (a receipt is shrunk to fit), the footage goes
+  below it and the captions move to the seam. Leave `y` out on split items. Full-screen b-roll cutaways stay full screen (the
+  face is not shown then). Small cards above the head are fine.
+- Cards below the captions start at y 1450 or lower on the 1080 grid (the caption row is about 1250 to 1415).
 - Graphics are symmetric: equal margins left and right. Never left-leaning. The proof symmetry check measures it (4 px).
 - Every position is in canvas pixels. On a clip wider than 1080, multiply 1080-grid positions by width / 1080.
 

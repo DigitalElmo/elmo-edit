@@ -38,11 +38,13 @@ Default voice rules:
 
 Write a small Node script in a scratch folder (plain `fetch`, no packages), keys read from `process.env`, never logged:
 
-1. **Apify** (fetch the reel): `POST https://api.apify.com/v2/acts/apify~instagram-reel-scraper/run-sync-get-dataset-items`
-   with header `Authorization: Bearer <APIFY_API_TOKEN>` and JSON body `{ "directUrls": ["<reel url>"], "resultsLimit": 1 }`.
-   The response is a list of items; take `videoUrl` (plus `caption`, `ownerUsername`, `videoPlayCount` if present). If the
-   list is empty, retry once with actor `apify~instagram-scraper` and body
-   `{ "directUrls": ["<reel url>"], "resultsType": "posts", "resultsLimit": 1 }`. Download `videoUrl` to the scratch folder.
+1. **Apify** (fetch the reel): `POST https://api.apify.com/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items`
+   with header `Authorization: Bearer <APIFY_API_TOKEN>` and JSON body
+   `{ "directUrls": ["<reel url>"], "resultsType": "posts", "resultsLimit": 1 }`. The response is a list of items; take
+   `videoUrl` (plus `caption`, `ownerUsername`, `videoPlayCount` if present). If the response is not 2xx, or the list is empty,
+   or the item has no `videoUrl`, retry once with actor `apify~instagram-reel-scraper` and body
+   `{ "directUrls": ["<reel url>"], "resultsLimit": 1 }`. If that fails too, say so and stop. Download `videoUrl` to the
+   scratch folder.
 2. **Gemini** (analyse it): `POST https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`
    with header `x-goog-api-key: <GEMINI_API_KEY>` and body
    `{ "contents": [{ "parts": [{ "inline_data": { "mime_type": "video/mp4", "data": "<base64 of the video>" } }, { "text": "<prompt>" }] }] }`.

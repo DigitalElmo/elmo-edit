@@ -49,6 +49,34 @@ export function planSegments(words, duration, opts = {}) {
   return segs;
 }
 
+// Head and tail only: one kept stretch from the start of speech to its end (padded by pre/post,
+// snapped outward to frames), so every pause inside the take stays. Speech edges come from the measured
+// silences when given (a silence touching the clip start or end), else from the first and last word.
+export function trimSegment(words, duration, opts = {}) {
+  const { pre, post } = { ...DEFAULTS, ...opts };
+  const fps = opts.fps;
+  const end = Number.isFinite(duration) ? duration : Infinity;
+  let a;
+  let b;
+  if (opts.silences) {
+    // Measured from the audio: a silence touching the clip start ends where speech starts, and one
+    // running to the clip end starts where speech ends. No such silence = nothing to trim on that side.
+    const head = opts.silences.find(([s]) => s <= 0.02);
+    const tail = opts.silences.find(([s, t]) => t >= end - 0.02 && s > (head ? head[1] : 0.02));
+    a = head ? head[1] : 0;
+    b = tail ? tail[0] : end;
+  } else {
+    if (!words?.length) return Number.isFinite(end) ? [[0, end]] : [];
+    a = words[0].start;
+    b = words[words.length - 1].end;
+  }
+  let s0 = Math.max(0, fps ? Math.floor((a - pre) * fps + 1e-6) / fps : a - pre);
+  let s1 = fps ? Math.ceil((b + post) * fps - 1e-6) / fps : b + post;
+  if (Number.isFinite(end)) s1 = Math.min(end, s1);
+  s0 = Math.round(s0 * 1e6) / 1e6; s1 = Math.round(s1 * 1e6) / 1e6;
+  return s1 > s0 ? [[s0, s1]] : [];
+}
+
 const inSeg = (w, [a, b]) => { const m = (w.start + w.end) / 2; return m >= a && m < b; };
 
 // Words whose midpoint falls inside a cut (they are snapped, not lost; see remapWords).
