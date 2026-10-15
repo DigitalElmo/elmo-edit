@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve, basename, isAbsolute, dirname } from 'node:path';
-import { KIT_ROOT, REPO_ROOT, elmoHome } from './paths.mjs';
+import { join, resolve, basename, isAbsolute, dirname, extname } from 'node:path';
+import { KIT_ROOT, REPO_ROOT, elmoHome, slugify } from './paths.mjs';
 
 export const DEFAULT_BRAND = {
   id: 'default',
@@ -97,10 +97,10 @@ function resolveBrandFile(idOrPath) {
     return null;
   };
   if (idOrPath) {
-    const direct = asFile(resolve(idOrPath));
-    if (direct && existsSync(direct)) return direct;
-    const byId = fromId(idOrPath);
-    if (byId) return byId;
+    // A bare word is always an id; only something that looks like a path is read as one.
+    const looksLikePath = /[\\/]/.test(idOrPath) || idOrPath.toLowerCase().endsWith('.json');
+    const found = looksLikePath ? asFile(resolve(idOrPath)) : fromId(idOrPath);
+    if (found && existsSync(found)) return found;
     throw new Error(`Brand not found: ${idOrPath}`);
   }
   const cfg = join(home, 'config.json');
@@ -109,7 +109,8 @@ function resolveBrandFile(idOrPath) {
     try { active = JSON.parse(readFileSync(cfg, 'utf8')).activeBrand; } catch { /* ignore bad config */ }
     if (active) {
       const p = fromId(active);
-      if (p) return p;
+      if (!p) throw new Error(`Brand not found: ${active}`);
+      return p;
     }
   }
   return shipped('digital-elmo');
@@ -145,9 +146,31 @@ export function fontFiles(brand) {
   return out;
 }
 
+// fontFiles plus a unique file name for each font inside the composition's assets/fonts/.
+// Two different files with the same basename get the family slug as a prefix.
+export function fontAssets(brand) {
+  const files = fontFiles(brand);
+  const count = new Map();
+  for (const src of new Set(files.map((f) => f.src))) count.set(basename(src), (count.get(basename(src)) ?? 0) + 1);
+  const seen = new Map();
+  return files.map((f) => {
+    const base = basename(f.src);
+    let file = base;
+    if (count.get(base) > 1) {
+      const first = seen.get(base);
+      if (first === undefined) seen.set(base, f.src);
+      else if (first !== f.src) file = `${slugify(f.family)}-${base}`;
+    }
+    return { ...f, file };
+  });
+}
+
+const FONT_FORMATS = { '.woff2': 'woff2', '.woff': 'woff', '.ttf': 'truetype', '.otf': 'opentype' };
+const cssString = (s) => `'${String(s).replace(/[\\']/g, '\\$&')}'`;
+
 export function brandCss(brand, { K = 1 } = {}) {
   const c = brand.colors;
-  const q = (fam) => `'${fam}'`;
+  const q = cssString;
   const px = (n) => `${Math.round(n * K)}px`;
   const root = [
     `--ink:${c.ink}`, `--primary:${c.primary}`, `--highlight:${c.highlight}`, `--alert:${c.alert}`,
@@ -158,7 +181,9 @@ export function brandCss(brand, { K = 1 } = {}) {
     `--f-accent:${q(brand.fonts.accent.family)}, sans-serif`,
     `--safe-l:${px(safeLeft(brand))}`, `--safe-w:${px(brand.layout.safeWidth)}`,
   ].join(';');
-  const faces = fontFiles(brand).map((f) =>
-    `@font-face{font-family:${q(f.family)};font-weight:${f.weight};font-style:normal;font-display:block;src:url('assets/fonts/${basename(f.src)}') format('woff2')}`);
+  const faces = fontAssets(brand).map((f) => {
+    const fmt = FONT_FORMATS[extname(f.file).toLowerCase()] ?? 'woff2';
+    return `@font-face{font-family:${q(f.family)};font-weight:${f.weight};font-style:normal;font-display:block;src:url(${q(`assets/fonts/${f.file}`)}) format('${fmt}')}`;
+  });
   return `:root{${root}}\n${faces.join('\n')}\n`;
 }

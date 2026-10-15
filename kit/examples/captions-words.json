@@ -1,0 +1,10 @@
+[
+  { "w": "Here", "start": 0.10, "end": 0.28 },
+  { "w": "are", "start": 0.28, "end": 0.40 },
+  { "w": "three", "start": 0.40, "end": 0.62 },
+  { "w": "settings,", "start": 0.62, "end": 1.00 },
+  { "w": "and", "start": 1.05, "end": 1.18 },
+  { "w": "the", "start": 1.18, "end": 1.28 },
+  { "w": "first", "start": 1.28, "end": 1.50 },
+  { "w": "matters.", "start": 1.50, "end": 1.85 }
+]

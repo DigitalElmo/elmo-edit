@@ -1,0 +1,29 @@
+// Component registry. Later components add one import and one entry here.
+//
+// Component module contract (every file in this folder):
+//   export default {
+//     name: 'hook',             // same as the registry key and the timeline item's "component"
+//     track: 2,                 // HyperFrames data-track-index for the item's clip
+//     requires: ['line1'],      // props that must be present (validation error names item + component)
+//     defaults: {},             // non-copy defaults merged under item.props; never reel-specific text
+//     validate(props, T),       // optional: extra checks, returns string[] (prefixed with item + component)
+//     broll: 'window' | 'full', // optional: how item.broll is staged ('full' = cropped to the canvas)
+//     render(item, ctx) -> { html, js },
+//   }
+//   item = {component, start, end, props (defaults merged), idx, broll?, brollStart?, credit?, hideCaptions?}
+//   ctx  = {K, u(px), q(t), T, brand, W, H, SAFE_L, SAFE_W, zones, idx, esc(str), icons,
+//           id ('it<idx>'), sel ('#it<idx>'), media() (b-roll html), credit() (credit chip html),
+//           placeholder(label), colorVar(name)}
+//   html: the item's inner markup. The engine wraps it in <div id="it<idx>" class="clip layer" ...>
+//         with the timing and track (left untimed when the item owns a b-roll <video>).
+//   js:   GSAP statements on the shared paused timeline `tl`, times snapped with q(). Select
+//         inside the item with ctx.sel. Colours only via CSS vars; JS that needs a colour value
+//         calls cssVar('--highlight') (defined by the page).
+//   CSS:  styles/components/<name>.css, authored on the 1080 grid (px are multiplied by K),
+//         colours and fonts only from brand tokens. Loaded only when the component is used.
+import hook from './hook.mjs';
+import sticker from './sticker.mjs';
+import toptitle from './toptitle.mjs';
+import tag from './tag.mjs';
+
+export const COMPONENTS = { hook, sticker, toptitle, tag };

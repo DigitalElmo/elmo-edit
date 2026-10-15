@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { tmpdir } from './helpers/fixtures.mjs';
 import { elmoHome } from '../kit/tools/lib/paths.mjs';
-import { loadBrand, validateBrand, brandCss, fontFiles, safeLeft, DEFAULT_BRAND } from '../kit/tools/lib/brand.mjs';
+import { loadBrand, validateBrand, brandCss, fontFiles, fontAssets, safeLeft, DEFAULT_BRAND } from '../kit/tools/lib/brand.mjs';
 
 function withHome(fn) {
   const home = tmpdir();
@@ -92,3 +92,44 @@ test('brandCss has tokens and Inter Tight 800 font-face whose file exists', () =
   assert.ok(files.find((f) => f.family === 'JetBrains Mono' && f.weight === 700));
   assert.ok(files.find((f) => f.family === 'Anton' && f.weight === 400));
 }));
+
+test('activeBrand that does not resolve throws Brand not found', () => withHome((home) => {
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ activeBrand: 'ghost' }));
+  assert.throws(() => loadBrand(), /Brand not found: ghost/);
+}));
+
+test('brandCss escapes quotes and backslashes in font family names', () => {
+  const b = structuredClone(DEFAULT_BRAND);
+  b.dir = tmpdir();
+  b.fonts.display = { family: "O'Brien\\Sans", file: 'x.woff2', weights: [800] };
+  const css = brandCss(b);
+  assert.ok(css.includes("--f-display:'O\\'Brien\\\\Sans', sans-serif"), css);
+  assert.ok(css.includes("font-family:'O\\'Brien\\\\Sans'"));
+});
+
+test('bare loadBrand argument is an id, not a path in cwd', () => withHome(() => {
+  const d = tmpdir();
+  mkdirSync(join(d, 'digital-elmo'));
+  writeFileSync(join(d, 'digital-elmo', 'brand.json'), JSON.stringify({ handle: '@impostor' }));
+  const prev = process.cwd();
+  process.chdir(d);
+  try {
+    assert.notEqual(loadBrand('digital-elmo').handle, '@impostor');
+    assert.equal(loadBrand(`.${sep}digital-elmo`).handle, '@impostor');
+    writeFileSync(join(d, 'mine.json'), JSON.stringify({ handle: '@file' }));
+    assert.equal(loadBrand('mine.json').handle, '@file');
+  } finally { process.chdir(prev); }
+}));
+
+test('fontAssets gives unique file names when basenames collide', () => {
+  const b = structuredClone(DEFAULT_BRAND);
+  b.dir = tmpdir();
+  b.fonts.display = { family: 'Brand Display', file: join('a', 'font.woff2'), weights: [800] };
+  b.fonts.accent = { family: 'Brand Accent', file: join('b', 'font.woff2'), weights: [400] };
+  const files = fontAssets(b).map((f) => f.file);
+  assert.equal(new Set(files).size, files.length);
+  assert.ok(files.includes('font.woff2'));
+  assert.ok(files.includes('brand-accent-font.woff2'));
+  const css = brandCss(b);
+  assert.match(css, /url\('assets\/fonts\/brand-accent-font\.woff2'\)/);
+});

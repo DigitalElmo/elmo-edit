@@ -1,0 +1,6 @@
+/* Sticker: tilted word on a brand colour. No x = centred on the canvas (shadow-compensated). */
+.stk-pos { position: absolute; }
+.stk-pos.ctr { left: 0; right: 0; text-align: center; padding-right: 10px; }
+.stk { display: inline-block; background: var(--highlight); color: var(--ink); border: 6px solid var(--ink); border-radius: 14px;
+  box-shadow: 10px 10px 0 var(--ink); font-family: var(--f-display); font-weight: 800; font-size: 88px; line-height: 1;
+  letter-spacing: -0.02em; text-transform: uppercase; padding: 16px 30px 20px; white-space: nowrap; }

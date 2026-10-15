@@ -1,0 +1,41 @@
+/* Base layer for every Elmo Edit composition.
+   Authored on the 1080-wide design grid: build.mjs multiplies every px value by K = width / 1080.
+   Colours and fonts come only from the brand tokens (--ink --primary --highlight --alert --good
+   --paper --key, --f-display --f-body --f-mono --f-accent, --safe-l --safe-w). */
+:root { --white: white; --grey-bg: rgb(122 127 140); }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; font-family: var(--f-body); }
+#root { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.bg-fill { position: absolute; inset: 0; }
+.bg-key { background: var(--key); }
+.bg-grey { background: var(--grey-bg); }
+.layer { position: absolute; inset: 0; pointer-events: none; }
+
+/* Shared card language: white, thick ink border, hard offset ink shadow */
+.card { position: absolute; background: var(--white); border: 6px solid var(--ink); border-radius: 22px; box-shadow: 14px 14px 0 var(--ink); color: var(--ink); }
+.tag { font-family: var(--f-mono); font-weight: 700; font-size: 24px; line-height: 1; letter-spacing: 0.16em; text-transform: uppercase; color: var(--primary); }
+.sticker-sm {
+  display: inline-block; background: var(--highlight); color: var(--ink); border: 4px solid var(--ink); border-radius: 10px;
+  box-shadow: 6px 6px 0 var(--ink); font-family: var(--f-mono); font-weight: 700; font-size: 26px; line-height: 1; letter-spacing: 0.16em;
+  text-transform: uppercase; padding: 12px 16px 11px 18px; white-space: nowrap;
+}
+.ico { display: block; flex: none; }
+
+/* Placeholder used when a b-roll / screenshot is not supplied yet */
+.ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: repeating-linear-gradient(135deg,
+    color-mix(in srgb, var(--ink) 86%, var(--white)) 0 28px, color-mix(in srgb, var(--ink) 92%, var(--white)) 28px 56px); }
+.ph span { font-family: var(--f-mono); font-weight: 700; font-size: 30px; line-height: 1; letter-spacing: 0.2em;
+  color: color-mix(in srgb, var(--paper) 55%, transparent); }
+
+/* Credit chip for b-roll (item.credit) */
+.credit { position: absolute; left: 14px; bottom: 14px; z-index: 2; background: var(--ink); color: var(--paper);
+  font-family: var(--f-mono); font-weight: 700; font-size: 20px; line-height: 1; letter-spacing: 0.12em; text-transform: uppercase;
+  padding: 9px 12px 8px; border-radius: 6px; }
+
+/* Captions: centred on the canvas, wrapped inside the safe width */
+.cap { position: absolute; left: 0; right: 0; display: flex; justify-content: center; }
+.cap-line { max-width: var(--safe-w); display: flex; flex-wrap: wrap; justify-content: center; column-gap: 0.26em; row-gap: 0.02em;
+  text-align: center; font-family: var(--f-display); font-weight: 800; line-height: 1.04; letter-spacing: 0; color: var(--white); }
+.cap-upper { text-transform: uppercase; }
+.cw { display: inline; color: var(--white); -webkit-text-stroke: 12px var(--ink); paint-order: stroke fill; text-shadow: 0 7px 0 var(--ink); }

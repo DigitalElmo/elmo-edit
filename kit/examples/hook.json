@@ -1,0 +1,13 @@
+{
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "duration": 2,
+  "words": "captions-words.json",
+  "items": [
+    { "component": "hook", "start": 0, "end": 2, "props": { "line1": "Your phone", "line2": "is listening", "tag": "Privacy tip", "instant": true } },
+    { "component": "toptitle", "start": 0.3, "end": 2, "props": { "text": "Three settings to check", "highlight": "settings", "y": 700 } },
+    { "component": "sticker", "start": 0.6, "end": 2, "props": { "text": "Wait.", "y": 980, "color": "highlight" } },
+    { "component": "tag", "start": 0.2, "end": 2, "props": { "text": "Source: example" } }
+  ]
+}

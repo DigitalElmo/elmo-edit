@@ -1,0 +1,6 @@
+/* Top title: pinned outlined headline for light edits, centred inside the safe width. */
+.tt { position: absolute; left: 0; right: 0; width: var(--safe-w); margin: 0 auto; text-align: center; text-wrap: balance;
+  font-family: var(--f-display); font-weight: 800; font-size: 64px; line-height: 1.05; letter-spacing: -0.01em;
+  color: var(--white); text-transform: uppercase; -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill;
+  text-shadow: 0 5px 0 var(--ink); }
+.tt-hl { color: var(--highlight); }

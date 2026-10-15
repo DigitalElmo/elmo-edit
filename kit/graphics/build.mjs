@@ -1,0 +1,166 @@
+#!/usr/bin/env node
+// Builds a HyperFrames composition (index.html + assets/) from a timeline, optional
+// word timings and a brand.
+//
+//   node build.mjs --timeline <file> [--words <file>] [--brand <id|path>]
+//                  [--bg transparent|key|grey|<video file>] [--out index.html]
+//
+// Every time and every bit of copy lives in the timeline JSON; this script turns it into
+// HTML plus one paused GSAP timeline. --out defaults to index.html next to the timeline.
+// Invalid timelines print every problem and exit 1 without writing anything.
+import { existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve, basename } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { KIT_ROOT } from '../tools/lib/paths.mjs';
+import { loadBrand, brandCss, fontAssets, safeLeft } from '../tools/lib/brand.mjs';
+import { parseArgs, USAGE } from './engine/args.mjs';
+import { makeScale, scaleCss } from './engine/scale.mjs';
+import { readJson, normalizeTimeline } from './engine/timeline.mjs';
+import { validateTimeline } from './engine/validate.mjs';
+import { buildCaptions, wordsFrom } from './engine/captions.mjs';
+import { stageMedia, stageItems } from './engine/media.mjs';
+import { esc, makeIcons, placeholderBox, mediaHtml, wrapItem, renderPage } from './engine/html.mjs';
+import { colorVar } from './engine/colors.mjs';
+import { COMPONENTS } from './components/index.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const BG_KEYWORDS = new Set(['transparent', 'key', 'magenta', 'grey', 'gray']);
+
+function resolveBrand(argBrand, raw, tlDir) {
+  if (argBrand) return loadBrand(argBrand);
+  if (raw.brand) {
+    const looksLikePath = /[\\/]/.test(raw.brand) || String(raw.brand).toLowerCase().endsWith('.json');
+    return loadBrand(looksLikePath ? resolve(tlDir, raw.brand) : raw.brand);
+  }
+  return loadBrand();
+}
+
+function copyAssets(outDir, brand) {
+  const fonts = join(outDir, 'assets', 'fonts');
+  const vendor = join(outDir, 'assets', 'vendor');
+  mkdirSync(fonts, { recursive: true });
+  mkdirSync(vendor, { recursive: true });
+  for (const f of fontAssets(brand)) {
+    if (!existsSync(f.src)) throw new Error(`Font file not found for ${f.family} ${f.weight}: ${f.src}`);
+    copyFileSync(f.src, join(fonts, f.file));
+  }
+  const gsap = join(KIT_ROOT, 'node_modules', 'gsap', 'dist', 'gsap.min.js');
+  if (!existsSync(gsap)) throw new Error('gsap is not installed: run npm install in the kit folder');
+  copyFileSync(gsap, join(vendor, 'gsap.min.js'));
+  for (const f of ['hyperframes.json', 'meta.json']) {
+    if (!existsSync(join(outDir, f))) copyFileSync(join(HERE, f), join(outDir, f));
+  }
+}
+
+async function background(bg, opts, q, duration) {
+  if (bg === 'transparent') return { css: 'transparent', html: '' };
+  if (bg === 'key' || bg === 'magenta') return { css: 'var(--key)', html: '<div class="bg-fill bg-key"></div>' };
+  if (bg === 'grey' || bg === 'gray') return { css: 'var(--grey-bg)', html: '<div class="bg-fill bg-grey"></div>' };
+  const { rel } = await stageMedia(bg, { ...opts, keepAudio: true });
+  return {
+    css: 'black',
+    html: `<video id="bg-video" class="clip" src="${esc(rel)}" playsinline data-has-audio="true" data-start="0" data-duration="${q(duration)}" data-track-index="0" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></video>`,
+  };
+}
+
+function componentCss(used) {
+  const parts = [readFileSync(join(HERE, 'styles', 'base.css'), 'utf8')];
+  for (const name of used) {
+    const f = join(HERE, 'styles', 'components', `${name}.css`);
+    if (existsSync(f)) parts.push(readFileSync(f, 'utf8'));
+  }
+  return parts.join('\n');
+}
+
+export async function build({ timeline, words, brand: brandArg, bg, out }) {
+  const timelinePath = resolve(timeline);
+  const tlDir = dirname(timelinePath);
+  const raw = readJson(timelinePath, 'timeline');
+  const brand = resolveBrand(brandArg, raw, tlDir);
+  const T = normalizeTimeline(raw, brand);
+  const BG = String(bg ?? T.background ?? 'key');
+
+  const errors = validateTimeline(T, COMPONENTS, { baseDir: tlDir });
+  if (!BG_KEYWORDS.has(BG) && !existsSync(resolve(tlDir, BG))) errors.push(`background video not found: ${BG}`);
+  const wordsPath = words ? resolve(words) : T.words ? resolve(tlDir, T.words) : null;
+  if (wordsPath && !existsSync(wordsPath)) errors.push(`words file not found: ${wordsPath}`);
+  if (errors.length) return { errors };
+
+  const W = T.width;
+  const H = T.height;
+  const { K, u, q } = makeScale({ width: W, fps: T.fps });
+  const outPath = resolve(out ?? join(tlDir, 'index.html'));
+  const outDir = dirname(outPath);
+  mkdirSync(outDir, { recursive: true });
+  copyAssets(outDir, brand);
+
+  const stageOpts = { baseDir: tlDir, outDir, W, H, fps: T.fps };
+  const staged = await stageItems(T.items, COMPONENTS, stageOpts);
+  const bgParts = await background(BG, stageOpts, q, T.duration);
+  const icons = makeIcons(u);
+  const base = { K, u, q, T, brand, W, H, SAFE_L: u(safeLeft(brand)), SAFE_W: u(brand.layout.safeWidth), zones: T.zones, esc, icons, colorVar };
+
+  const htmlParts = [];
+  const jsParts = [];
+  for (const it of T.items) {
+    const comp = COMPONENTS[it.component];
+    const item = { ...it, props: { ...comp.defaults, ...(it.props ?? {}) } };
+    const media = staged.get(it.idx);
+    const ctx = {
+      ...base,
+      idx: it.idx,
+      id: `it${it.idx}`,
+      sel: `#it${it.idx}`,
+      media: () => mediaHtml(item, media, q),
+      credit: () => (item.credit ? `<div class="credit">${esc(item.credit)}</div>` : ''),
+      placeholder: placeholderBox,
+    };
+    const { html, js } = comp.render(item, ctx);
+    // Only a wrapper whose component actually placed the timed <video> gives up its own timing.
+    const ownsVideo = media?.kind === 'video' && html.includes(`id="it${it.idx}-v"`);
+    htmlParts.push(wrapItem(item, comp.track, html, { ownsVideo, q }));
+    if (js) jsParts.push(js);
+  }
+
+  const wordList = wordsPath ? wordsFrom(readJson(wordsPath, 'words')) : [];
+  const caps = buildCaptions(wordList, T, { q, u, esc });
+  if (caps.html) htmlParts.push(caps.html);
+  if (caps.js) jsParts.push(caps.js);
+
+  const used = [...new Set(T.items.map((it) => it.component))];
+  const css = `${brandCss(brand, { K })}${scaleCss(componentCss(used), u)}`;
+  const page = renderPage({
+    W, H, fps: T.fps, duration: q(T.duration), css, background: bgParts,
+    body: htmlParts.join('\n'), js: jsParts.join('\n'), source: basename(timelinePath),
+  });
+  writeFileSync(outPath, page);
+  return { errors: [], outPath, summary: `${W}x${H} (x${K.toFixed(4)}), ${T.items.length} items, ${caps.html ? caps.html.split('\n').length : 0} caption chunks, ${T.duration}s, bg=${BG}` };
+}
+
+async function main(argv) {
+  let args;
+  try { args = parseArgs(argv); } catch (e) {
+    console.error(`${e.message}\n${USAGE}`);
+    return 1;
+  }
+  if (args.help || !args.timeline) {
+    (args.help ? console.log : console.error)(USAGE);
+    return args.help ? 0 : 1;
+  }
+  try {
+    const r = await build(args);
+    if (r.errors.length) {
+      console.error(`Timeline has ${r.errors.length} problem(s):\n- ${r.errors.join('\n- ')}`);
+      return 1;
+    }
+    console.log(`built ${r.outPath}: ${r.summary}`);
+    return 0;
+  } catch (e) {
+    console.error(e.message);
+    return 1;
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await main(process.argv.slice(2));
+}
