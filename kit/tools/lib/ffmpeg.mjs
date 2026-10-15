@@ -50,6 +50,8 @@ export async function probe(file) {
     duration: Number(j.format.duration ?? v.duration),
     hasAudio: j.streams.some((s) => s.codec_type === 'audio'),
     hdr,
+    // Colour range of the camera file: 'pc' (full, e.g. Sony XAVC) or 'tv' (limited, the default).
+    range: v.color_range === 'pc' || /^yuvj/.test(v.pix_fmt ?? '') ? 'pc' : 'tv',
     codec: v.codec_name,
   };
 }

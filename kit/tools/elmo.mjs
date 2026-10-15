@@ -6,6 +6,8 @@ export const commands = {
   proof: () => import('./proof.mjs'),
   transcribe: () => import('./transcribe.mjs'),
   cut: () => import('./cut.mjs'),
+  render: () => import('./render.mjs'),
+  encode: () => import('./encode.mjs'),
 };
 
 export async function dispatch(argv) {

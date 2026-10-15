@@ -1,0 +1,196 @@
+#!/usr/bin/env node
+// The single final encode: camera original -> cut -> split/ending/mirror/blur -> graphics alpha -> SFX -> one x264 pass.
+//
+//   node encode.mjs --source <raw> [--cutlist cut/cutlist.json] [--audio cut/cut_audio.wav]
+//                   [--alpha graphics/renders/graphics-alpha.mov] [--timeline graphics/timeline.json]
+//                   [--sfx sfx_plan.json] [--out "<TITLE> - FINAL.mp4"] [--draft] [--no-graphics]
+//   node encode.mjs key-version [--project graphics] [--timeline <file>] [--title <TITLE>] [--out <file>]
+//        copies renders/graphics-key.mp4 to "<TITLE> - graphics only (key colour, for CapCut).mp4"
+//
+// Timeline keys read: split {layout: narrow|full|band, bands, faceCropY, color}, ending {freeze, grey, at},
+// mirror, blur [{start,end,x,y,w,h}], title. Blur boxes and faceCropY are timeline canvas pixels.
+// The camera original is decoded once and encoded once (x264 High CRF 8 slow; --draft = veryfast CRF 20).
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { isMain } from '../graphics/engine/args.mjs';
+import { resolveBrand } from '../graphics/build.mjs';
+import { KIT_ROOT } from './lib/paths.mjs';
+import { run, probe, writeFilterScript } from './lib/ffmpeg.mjs';
+import { buildFinalGraph, encodeArgs, splitSpans } from './lib/filtergraph.mjs';
+
+export const USAGE = [
+  'Usage: node encode.mjs --source <raw> [--cutlist cut/cutlist.json] [--audio cut/cut_audio.wav] [--alpha graphics/renders/graphics-alpha.mov]',
+  '                       [--timeline graphics/timeline.json] [--sfx sfx_plan.json] [--out "<TITLE> - FINAL.mp4"] [--draft] [--no-graphics]',
+  '       node encode.mjs key-version [--project graphics] [--timeline <file>] [--title <TITLE>] [--out <file>]',
+].join('\n');
+
+const readJson = (f, what) => {
+  try { return JSON.parse(readFileSync(f, 'utf8')); } catch (e) { throw new Error(`Cannot read ${what} ${f}: ${e.message}`); }
+};
+
+export const finalName = (title) => `${title} - FINAL.mp4`;
+export const keyName = (title) => `${title} - graphics only (key colour, for CapCut).mp4`;
+
+let zscaleCache;
+export async function hasZscale() {
+  if (zscaleCache === undefined) {
+    const { stdout } = await run(['-hide_banner', '-filters']);
+    zscaleCache = / zscale /.test(stdout);
+  }
+  return zscaleCache;
+}
+
+// SFX file: the plan's own sfx/ folder first, then the kit's bundled sfx/.
+export function resolveSfx(file, planDir) {
+  const tries = [resolve(planDir, 'sfx', file), resolve(planDir, file), join(KIT_ROOT, 'sfx', file)];
+  const hit = tries.find((p) => existsSync(p));
+  if (!hit) throw new Error(`Sound effect "${file}" not found (looked in ${tries.join(', ')})`);
+  return hit;
+}
+
+// Timeline -> the split/ending/mirror/blur options, in output pixels.
+export function timelineOptions(raw, { width: W, tlDir, brand }) {
+  const fps = Number(raw.fps ?? 30);
+  const k = W / Number(raw.width ?? W);
+  const out = { hflip: Boolean(raw.mirror), ending: null, blur: [], split: null };
+  if (raw.ending && Number(raw.ending.freeze) > 0) {
+    out.ending = { freeze: Number(raw.ending.freeze), grey: raw.ending.grey !== false, ...(raw.ending.at != null ? { at: Number(raw.ending.at) } : {}) };
+  }
+  out.blur = (raw.blur ?? []).map((b) => ({ start: b.start, end: b.end, x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k }));
+  const sp = raw.split ?? null;
+  const spans = splitSpans(raw.items, fps);
+  if (sp?.layout === 'band') {
+    const named = sp.color && brand?.colors?.[sp.color];
+    out.split = {
+      layout: 'band',
+      color: named || sp.color || brand?.colors?.ink,
+      faceCropY: Number(sp.faceCropY ?? 0) * k,
+      bands: (sp.bands ?? []).map((b) => ({ ...b, src: resolve(tlDir, b.src) })),
+    };
+  } else if (spans.length) {
+    out.split = { layout: sp?.layout ?? 'narrow', spans };
+  } else if (sp?.layout && sp.layout !== 'band') {
+    out.split = { layout: sp.layout, spans: [] };
+  }
+  return out;
+}
+
+export async function encode(o) {
+  const cutlistPath = resolve(o.cutlist ?? join('cut', 'cutlist.json'));
+  const cutlist = readJson(cutlistPath, 'cut list');
+  if (!cutlist.segments?.length) throw new Error(`${cutlistPath} has no segments`);
+  const source = resolve(o.source ?? cutlist.source ?? '');
+  if (!o.source && !existsSync(source)) throw new Error('--source <camera original> is required');
+  if (!existsSync(source)) throw new Error(`Source not found: ${source}`);
+  const audio = resolve(o.audio ?? join(dirname(cutlistPath), 'cut_audio.wav'));
+  if (!existsSync(audio)) throw new Error(`Cut audio not found: ${audio} (run the cut step first)`);
+
+  const tlPath = resolve(o.timeline ?? join('graphics', 'timeline.json'));
+  const hasTl = existsSync(tlPath);
+  if (!hasTl && o.timeline) throw new Error(`Timeline not found: ${tlPath}`);
+  const raw = hasTl ? readJson(tlPath, 'timeline') : {};
+  const tlDir = dirname(tlPath);
+
+  const useGfx = !o.noGraphics;
+  const alpha = useGfx ? resolve(o.alpha ?? join('graphics', 'renders', 'graphics-alpha.mov')) : null;
+  if (alpha && !existsSync(alpha)) throw new Error(`Graphics overlay not found: ${alpha}\nRender it first (node render.mjs alpha) or pass --no-graphics.`);
+
+  let outFile = o.out;
+  if (!outFile) {
+    if (!raw.title) throw new Error('--out is required (or set "title" in the timeline)');
+    outFile = finalName(raw.title);
+  }
+  outFile = resolve(outFile);
+
+  const src = await probe(source);
+  const alphaInfo = alpha ? await probe(alpha) : null;
+  const brand = hasTl ? resolveBrand(o.brand, raw, tlDir) : null;
+  const tlo = timelineOptions(raw, { width: src.width, tlDir, brand });
+
+  let sfx = [];
+  const planPath = o.sfx ? resolve(o.sfx) : resolve('sfx_plan.json');
+  if (o.sfx && !existsSync(planPath)) throw new Error(`SFX plan not found: ${planPath}`);
+  if (existsSync(planPath)) {
+    sfx = readJson(planPath, 'SFX plan').map((p) => ({ t: Number(p.t), db: p.db ?? -12, file: resolveSfx(p.file, dirname(planPath)) }));
+  }
+
+  const cutLen = cutlist.segments.reduce((t, [a, b]) => t + b - a, 0);
+  const freeze = tlo.ending?.freeze ?? 0;
+  const duration = Number(raw.duration ?? cutLen + freeze);
+  const zscale = src.hdr !== 'none' ? await hasZscale() : false;
+
+  const r = buildFinalGraph({
+    source, audio, alpha, alphaSize: alphaInfo && { width: alphaInfo.width, height: alphaInfo.height },
+    width: src.width, height: src.height, fps: src.fps, range: src.range,
+    segments: cutlist.segments, duration, ...tlo, hdr: src.hdr, zscale, sfx,
+  });
+  const warnings = [...r.warnings];
+  const frame = 1.5 / src.fps;
+  if (alphaInfo && Math.abs(alphaInfo.duration - r.total) > Math.max(frame, 0.1)) {
+    warnings.push(`The graphics are ${alphaInfo.duration.toFixed(2)}s but the footage is ${r.total.toFixed(2)}s: check the timeline duration (cut length + freeze) and re-render.`);
+  }
+  for (const w of warnings) console.warn(`WARNING: ${w}`);
+
+  const outDir = join(dirname(outFile), 'out');
+  mkdirSync(outDir, { recursive: true });
+  const script = writeFilterScript(outDir, `${basename(outFile, extname(outFile))}_filter.txt`, r.graph);
+  await run(encodeArgs({ script, inputs: r.inputs, out: outFile, total: r.total, draft: o.draft }));
+
+  const fin = await probe(outFile);
+  if (fin.width !== src.width || fin.height !== src.height) throw new Error(`FINAL is ${fin.width}x${fin.height} but the source is ${src.width}x${src.height}`);
+  if (Math.abs(fin.duration - r.total) > 0.2) throw new Error(`FINAL is ${fin.duration.toFixed(2)}s, expected ${r.total.toFixed(2)}s`);
+  return { out: outFile, script, total: r.total, info: fin, warnings, graphics: Boolean(alpha) };
+}
+
+export function keyVersion({ project = 'graphics', timeline, title, out } = {}) {
+  const dir = resolve(project);
+  const key = join(dir, 'renders', 'graphics-key.mp4');
+  if (!existsSync(key)) throw new Error(`No key-colour render at ${key} (run: node render.mjs key)`);
+  let t = title;
+  if (!t && !out) {
+    const tl = resolve(timeline ?? join(dir, 'timeline.json'));
+    t = existsSync(tl) ? readJson(tl, 'timeline').title : undefined;
+    if (!t) throw new Error('--title is required (or set "title" in the timeline)');
+  }
+  const dest = resolve(out ?? keyName(t));
+  copyFileSync(key, dest);
+  return dest;
+}
+
+export async function main(argv) {
+  const [first, ...rest] = argv;
+  const sub = first === 'key-version' ? 'key-version' : 'final';
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: sub === 'final' ? argv : rest,
+      options: {
+        source: { type: 'string' }, cutlist: { type: 'string' }, audio: { type: 'string' }, alpha: { type: 'string' },
+        timeline: { type: 'string' }, sfx: { type: 'string' }, out: { type: 'string' }, brand: { type: 'string' },
+        project: { type: 'string' }, title: { type: 'string' },
+        draft: { type: 'boolean' }, 'no-graphics': { type: 'boolean' }, help: { type: 'boolean' },
+      },
+      allowPositionals: false,
+      strict: true,
+    });
+  } catch (e) { console.error(`${e.message}\n${USAGE}`); return 1; }
+  const v = parsed.values;
+  if (v.help) { console.log(USAGE); return 0; }
+  try {
+    if (sub === 'key-version') {
+      console.log(`wrote ${keyVersion(v)}`);
+      return 0;
+    }
+    const r = await encode({ ...v, noGraphics: v['no-graphics'] });
+    console.log(`wrote ${r.out} (${r.info.width}x${r.info.height}, ${r.info.duration.toFixed(2)}s, ${r.graphics ? 'graphics on' : 'no graphics'}${v.draft ? ', DRAFT quality' : ''})`);
+    return 0;
+  } catch (e) {
+    console.error(e.message);
+    return 1;
+  }
+}
+
+if (isMain(import.meta.url)) {
+  process.exitCode = await main(process.argv.slice(2));
+}

@@ -19,6 +19,14 @@ test('probe reads a clip whose filename contains a space', async () => {
   assert.equal(p.hasAudio, true);
   assert.equal(p.hdr, 'none');
   assert.equal(p.codec, 'h264');
+  assert.equal(p.range, 'tv');
+});
+
+test('probe reports full range for a full-range (camera style) clip', async () => {
+  const dir = tmpdir();
+  const clip = join(dir, 'full range.mp4');
+  await run(['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=320x568:r=30:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuvj420p', '-color_range', 'pc', clip]);
+  assert.equal((await probe(clip)).range, 'pc');
 });
 
 test('probe reports no audio for a silent clip', async () => {
