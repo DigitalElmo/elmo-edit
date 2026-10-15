@@ -1,5 +1,6 @@
-/* Wanted level: a row of stars that fill on cue. Stroke widths are SVG attributes (viewBox units). */
-.wt { position: absolute; left: var(--safe-l); width: var(--safe-w); display: flex; flex-direction: column; align-items: center; }
+/* Wanted level: a row of stars that fill on cue. Stroke widths are SVG attributes (viewBox units).
+   Centred on the canvas (the stars' shadow falls straight down, so no right padding). */
+.wt { position: absolute; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; }
 .wt-stars { display: flex; gap: 10px; filter: drop-shadow(0 6px 0 color-mix(in srgb, var(--accent-star-ink) 80%, transparent)); }
 .wt-bg { fill: color-mix(in srgb, var(--accent-star-ink) 55%, transparent); stroke: var(--accent-star-ink); }
 .wt-fill { transform-box: fill-box; transform-origin: 50% 50%; fill: var(--accent-light); stroke: var(--accent-star-ink); }

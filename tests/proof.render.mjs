@@ -63,6 +63,17 @@ test('a hook passes; a left-aligned sticker with x:56 is not symmetry-checked; c
   if (process.env.ELMO_KEEP_SNAPSHOTS) copyFileSync(contact, process.env.ELMO_KEEP_SNAPSHOTS);
 });
 
+test('accent-pack gtatitle and wanted pass the symmetry and frame-0 checks with default placement', { timeout: 300_000 }, () => {
+  const dir = reel([
+    { component: 'gtatitle', start: 0, end: 1, props: { lines: ['THE GOVERNMENT', 'POSTED GTA 6'], y: 200, instant: true } },
+    { component: 'wanted', start: 1, end: 2, props: { fillAt: 1.1, label: 'stealing cars', y: 250 } },
+  ]);
+  const r = proof(dir);
+  const rep = report(dir);
+  const bad = rep.checks.filter((c) => !c.ok && ['symmetry', 'frame0'].includes(c.id)).map((c) => `${c.id}:${c.item ?? '-'} ${c.message}`);
+  assert.deepEqual(bad, [], r.stderr + r.stdout);
+});
+
 test('nothing on screen at frame 0 fails with exit 1 and a message', { timeout: 300_000 }, () => {
   const dir = reel([{ component: 'sticker', start: 1, end: 2, props: { text: 'Late', y: 900 } }]);
   const r = proof(dir);
