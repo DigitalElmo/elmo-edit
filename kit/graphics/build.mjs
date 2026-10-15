@@ -17,9 +17,9 @@ import { loadBrand, brandCss, fontAssets, safeLeft } from '../tools/lib/brand.mj
 import { parseArgs, isMain, USAGE } from './engine/args.mjs';
 import { makeScale, scaleCss } from './engine/scale.mjs';
 import { readJson, normalizeTimeline } from './engine/timeline.mjs';
-import { validateTimeline } from './engine/validate.mjs';
+import { validateTimeline, validateMedia } from './engine/validate.mjs';
 import { buildCaptions, wordsFrom } from './engine/captions.mjs';
-import { stageMedia, stageItems } from './engine/media.mjs';
+import { stageMedia, stageItems, stageAssets } from './engine/media.mjs';
 import { esc, jsLiteral, makeIcons, placeholderBox, mediaHtml, wrapItem, renderPage } from './engine/html.mjs';
 import { colorVar } from './engine/colors.mjs';
 import { COMPONENTS } from './components/index.mjs';
@@ -87,6 +87,7 @@ export async function build({ timeline, words, brand: brandArg, bg, out }) {
   if (!BG_KEYWORDS.has(BG) && !existsSync(BG)) errors.push(`background video not found: ${BG}`);
   const wordsPath = words ? resolve(words) : T.words ? resolve(tlDir, T.words) : null;
   if (wordsPath && !existsSync(wordsPath)) errors.push(`words file not found: ${wordsPath}`);
+  if (!errors.length) errors.push(...await validateMedia(T, COMPONENTS, { baseDir: tlDir }));
   if (errors.length) return { errors };
 
   const W = T.width;
@@ -99,6 +100,7 @@ export async function build({ timeline, words, brand: brandArg, bg, out }) {
 
   const stageOpts = { baseDir: tlDir, outDir, W, H, fps: T.fps };
   const staged = await stageItems(T.items, COMPONENTS, stageOpts);
+  const assets = await stageAssets(T.items, COMPONENTS, stageOpts);
   const bgParts = await background(BG, stageOpts, q, T.duration);
   const icons = makeIcons(u);
   const base = { K, u, q, T, brand, W, H, SAFE_L: u(safeLeft(brand)), SAFE_W: u(brand.layout.safeWidth), zones: T.zones, esc, icons, colorVar, jsLiteral };
@@ -117,6 +119,7 @@ export async function build({ timeline, words, brand: brandArg, bg, out }) {
       media: () => mediaHtml(item, media, q),
       credit: () => (item.credit ? `<div class="credit">${esc(item.credit)}</div>` : ''),
       placeholder: placeholderBox,
+      asset: (src) => assets.get(src),
     };
     const { html, js, warnings } = comp.render(item, ctx);
     for (const w of warnings ?? []) console.warn(`  ! ${w}`);

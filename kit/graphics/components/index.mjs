@@ -8,12 +8,15 @@
 //     defaults: {},             // non-copy defaults merged under item.props; never reel-specific text
 //     validate(props, T),       // optional: extra checks, returns string[] (prefixed with item + component)
 //     broll: 'window' | 'full', // optional: how item.broll is staged ('full' = cropped to the canvas)
+//     brollRequired: true,      // optional: the item must carry a b-roll file (cutaway)
+//     assets(props) -> [paths], // optional: image files named in props (receipt image, igpost slides); validated
+//                               //   to exist, staged once, and looked up in render with ctx.asset(path)
 //     render(item, ctx) -> { html, js, warnings? },
 //   }
 //   item = {component, start, end, props (defaults merged), idx, broll?, brollStart?, credit?, hideCaptions?}
 //   ctx  = {K, u(px), q(t), T, brand, W, H, SAFE_L, SAFE_W, zones, idx, esc(str), icons,
 //           id ('it<idx>'), sel ('#it<idx>'), media() (b-roll html), credit() (credit chip html),
-//           placeholder(label), colorVar(name), jsLiteral(value)}
+//           placeholder(label), colorVar(name), jsLiteral(value), asset(path) (staged image path or undefined)}
 //   jsLiteral(v): JSON for inline script that is safe against </script> (escapes < > & and U+2028/9);
 //         use it for any user text that goes into js. oddRepeat(n) (engine/html.mjs): yoyo repeat count
 //         rounded to odd, so a looping tween ends at rest.
@@ -47,5 +50,15 @@ import checklist from './checklist.mjs';
 import endcard from './endcard.mjs';
 import poll from './poll.mjs';
 import step from './step.mjs';
+import beat from './beat.mjs';
+import receipt from './receipt.mjs';
+import chart from './chart.mjs';
+import cutaway from './cutaway.mjs';
+import appgrid from './appgrid.mjs';
+import ios from './ios.mjs';
+import igpost from './igpost.mjs';
+import wave from './wave.mjs';
+import tap from './tap.mjs';
 
-export const COMPONENTS = { hook, sticker, toptitle, tag, stamp, stat, quote, series, versus, checklist, endcard, poll, step };
+export const COMPONENTS = { hook, sticker, toptitle, tag, stamp, stat, quote, series, versus, checklist, endcard, poll, step,
+  beat, receipt, chart, cutaway, appgrid, ios, igpost, wave, tap };

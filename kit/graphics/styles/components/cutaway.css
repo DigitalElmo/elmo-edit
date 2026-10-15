@@ -1,0 +1,4 @@
+/* Cutaway: b-roll fills the canvas. The credit chip sits in the safe area above the caption zone. */
+.ct { position: absolute; inset: 0; background: var(--ink); }
+.ct video, .ct img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ct .credit { left: var(--safe-l); bottom: 350px; font-size: 22px; }

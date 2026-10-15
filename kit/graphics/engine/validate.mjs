@@ -1,5 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { probe } from '../../tools/lib/ffmpeg.mjs';
+import { isImage } from './media.mjs';
 
 // Returns a list of human-readable problems; empty means the timeline can be built.
 // Messages name the item index and component so the user can find the line in the JSON.
@@ -30,9 +32,41 @@ export function validateTimeline(T, COMPONENTS, { baseDir = process.cwd() } = {}
     }
     if (it.broll && !comp.broll) errs.push(`${label}: ${name} does not take b-roll`);
     else if (it.broll && !existsSync(resolve(baseDir, it.broll))) errs.push(`${label}: b-roll file not found: ${it.broll}`);
+    else if (!it.broll && comp.brollRequired) errs.push(`${label}: needs b-roll (set "broll" on the item to a clip or image file)`);
+    if (it.brollStart != null && !(Number.isFinite(it.brollStart) && it.brollStart >= 0)) errs.push(`${label}: brollStart must be a number of seconds, 0 or more`);
+    if (typeof comp.assets === 'function') {
+      for (const a of comp.assets(props) ?? []) {
+        if (typeof a === 'string' && !existsSync(resolve(baseDir, a))) errs.push(`${label}: file not found: ${a}`);
+      }
+    }
     if (typeof comp.validate === 'function') {
       for (const m of comp.validate(props, T) ?? []) errs.push(`${label}: ${m}`);
     }
   });
+  return errs;
+}
+
+// The checks that need ffprobe, so they are async and run after validateTimeline passes.
+// A b-roll clip must cover its slot: probe duration >= (end - start) + brollStart. Images have no length.
+// `probeFn` is injectable for tests.
+export async function validateMedia(T, COMPONENTS, { baseDir = process.cwd(), probeFn = probe } = {}) {
+  const errs = [];
+  const seen = new Map();
+  for (const [i, it] of (T.items ?? []).entries()) {
+    if (!it?.broll || !COMPONENTS[it.component]?.broll || isImage(it.broll)) continue;
+    const label = `item ${i} (${it.component})`;
+    const abs = resolve(baseDir, it.broll);
+    if (!existsSync(abs)) continue; // validateTimeline already reported it
+    if (!seen.has(abs)) {
+      seen.set(abs, probeFn(abs).then((r) => r.duration, (e) => new Error(String(e.message).split('\n')[0])));
+    }
+    const dur = await seen.get(abs);
+    if (dur instanceof Error) { errs.push(`${label}: cannot read b-roll ${it.broll}: ${dur.message}`); continue; }
+    const slot = Number(it.end) - Number(it.start);
+    const need = slot + Number(it.brollStart || 0);
+    if (dur < need - 1e-3) {
+      errs.push(`${label}: b-roll ${it.broll} is ${dur.toFixed(2)}s long but the item needs ${need.toFixed(2)}s (${slot.toFixed(2)}s slot${it.brollStart ? ` + ${Number(it.brollStart)}s brollStart` : ''}); use a longer clip or a shorter item`);
+    }
+  }
   return errs;
 }

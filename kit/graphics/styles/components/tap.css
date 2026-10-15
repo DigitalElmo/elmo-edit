@@ -1,0 +1,7 @@
+/* Tap highlight ring for screen recordings. Positioned from code in canvas px. */
+.tp-ring { position: absolute; border: 9px solid var(--highlight);
+  box-shadow: 0 0 0 5px var(--ink), 0 0 34px 10px color-mix(in srgb, var(--highlight) 55%, transparent), inset 0 0 0 3px var(--ink);
+  transform-origin: 50% 50%; }
+.tp-fill { position: absolute; inset: 0; background: var(--highlight); opacity: 0; }
+.tp-dot { position: absolute; border-radius: 50%; opacity: 0; transform-origin: 50% 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--text) 95%, transparent) 0 22%, color-mix(in srgb, var(--highlight) 85%, transparent) 23% 40%, transparent 70%); }

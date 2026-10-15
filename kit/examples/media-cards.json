@@ -1,0 +1,17 @@
+{
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "duration": 19.5,
+  "items": [
+    {"component": "beat", "start": 0, "end": 2, "broll": "assets/test-card.png", "credit": "Example credit", "props": {"n": 1, "total": 3, "name": "Example name", "line": "A short line that explains the beat"}},
+    {"component": "receipt", "start": 2, "end": 4, "props": {"title": "Example headline", "image": "assets/test-card.png", "source": "Example source", "sourceLabel": "Source:"}},
+    {"component": "chart", "start": 4, "end": 6, "props": {"tag": "Example", "title": "Bars scale to the largest", "bars": [{"label": "First", "value": 42, "unit": "M"},{"label": "Second", "value": 21, "unit": "M"},{"label": "Third", "value": 7.5, "unit": "M", "decimals": 1}], "source": "Example source", "sourceLabel": "Source:"}},
+    {"component": "cutaway", "start": 6, "end": 7.5, "broll": "assets/test-card.png", "credit": "Example credit"},
+    {"component": "appgrid", "start": 7.5, "end": 9.5, "props": {"tag": "Example", "title": "Five apps", "apps": [{"name": "Alpha", "replaces": "Old one", "color": "primary"},{"name": "Beta", "replaces": "Old two"},{"name": "Gamma", "replaces": "Old three"},{"name": "Delta", "replaces": "Old four"},{"name": "Epsilon", "replaces": "Old five"}], "replacesLabel": "replaces", "sticker": "Free"}},
+    {"component": "ios", "start": 9.5, "end": 13, "props": {"n": 1, "path": [{"text": "Settings", "at": 9.8},{"text": "Privacy", "at": 10.1}], "section": "Example section", "rows": [{"type": "toggle", "label": "Toggle row", "from": true, "at": 10.8},{"type": "value", "label": "Value row", "from": "Off", "to": "On", "at": 11.4},{"type": "choice", "options": ["One", "Two", "Three"], "from": 0, "to": 2, "at": 12}], "note": {"text": "Example note", "at": 12.3}}},
+    {"component": "igpost", "start": 13, "end": 16, "props": {"handle": "example_handle", "slides": ["assets/test-card.png", "assets/test-card.png", "assets/test-card.png"], "steps": [{"at": 13, "slide": 0, "zoom": 1.15},{"at": 14.2, "slide": 1},{"at": 15.2, "slide": 2}]}},
+    {"component": "wave", "start": 16, "end": 18, "props": {"env": [0.15,0.44,0.68,0.83,0.87,0.81,0.65,0.45,0.24,0.23,0.34,0.38,0.34,0.26,0.17,0.19,0.2,0.15,0.27,0.42,0.57,0.69,0.73,0.67,0.51,0.28,0.3,0.57,0.79,0.92,0.94,0.84,0.64,0.4,0.16,0.38,0.52,0.58,0.55,0.46,0.34,0.23,0.16,0.15,0.21,0.3,0.41,0.5,0.53,0.48,0.34,0.16,0.41,0.65,0.83,0.93,0.91,0.78,0.55,0.28], "quote": "Example quote", "stamp": "Stamp", "tag": "Voice clip"}},
+    {"component": "tap", "start": 18, "end": 19.5, "props": {"box": [300,900,480,140], "tap": 19.1}}
+  ]
+}

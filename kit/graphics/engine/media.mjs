@@ -55,3 +55,19 @@ export async function stageItems(items, COMPONENTS, opts) {
   }
   return staged;
 }
+
+// Stages the image files a component names in its props (receipt image, igpost slides) through
+// its `assets(props)` hook. Returns Map source path -> staged path relative to outDir.
+export async function stageAssets(items, COMPONENTS, opts) {
+  const staged = new Map();
+  for (const it of items) {
+    const comp = COMPONENTS[it.component];
+    if (typeof comp?.assets !== 'function') continue;
+    const props = { ...comp.defaults, ...(it.props ?? {}) };
+    for (const src of comp.assets(props) ?? []) {
+      if (staged.has(src)) continue;
+      staged.set(src, (await stageMedia(src, opts)).rel);
+    }
+  }
+  return staged;
+}

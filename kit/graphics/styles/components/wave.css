@@ -1,0 +1,13 @@
+/* Voice clip card, centred (card + 14 px shadow). */
+.wv-wrap { position: absolute; left: 0; right: 0; padding-right: 14px; display: flex; justify-content: center; }
+.wv { position: relative; width: var(--safe-w); padding: 26px 34px 30px; text-align: center; background: var(--text); border: 6px solid var(--ink); border-radius: 22px;
+  box-shadow: 14px 14px 0 var(--ink); color: var(--ink); }
+.wv-tag { margin-bottom: 16px; font-family: var(--f-mono); font-weight: 700; font-size: 24px; line-height: 1; letter-spacing: 0.16em; text-transform: uppercase; color: var(--primary); }
+.wv-row { display: flex; align-items: center; gap: 24px; }
+.wv-play { flex: none; width: 96px; height: 96px; border-radius: 50%; background: var(--highlight); border: 6px solid var(--ink); color: var(--ink);
+  display: flex; align-items: center; justify-content: center; padding-left: 6px; }
+.wv-bars { flex: 1; height: 140px; display: flex; align-items: center; justify-content: space-between; }
+.wv-bar { display: block; width: 12px; height: 140px; border-radius: 6px; background: var(--primary); transform: scaleY(0.08); transform-origin: 50% 50%; }
+.wv-quote { margin-top: 18px; text-wrap: balance; font-family: var(--f-display); font-weight: 800; font-size: 64px; line-height: 1; letter-spacing: -0.02em; color: var(--ink); text-transform: uppercase; }
+.wv-stamp { position: absolute; right: -18px; bottom: -42px; background: var(--highlight); color: var(--ink); border: 6px solid var(--ink); border-radius: 14px; box-shadow: 10px 10px 0 var(--ink);
+  font-family: var(--f-display); font-weight: 800; font-size: 34px; line-height: 1; letter-spacing: -0.02em; text-transform: uppercase; padding: 12px 18px 11px; white-space: nowrap; }

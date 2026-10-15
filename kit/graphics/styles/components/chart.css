@@ -1,0 +1,13 @@
+/* Bar chart card, centred (card + 14 px shadow). */
+.ch-wrap { position: absolute; left: 0; right: 0; padding-right: 14px; display: flex; justify-content: center; }
+.ch { position: relative; width: var(--safe-w); padding: 34px 36px 30px; background: var(--text); border: 6px solid var(--ink); border-radius: 22px;
+  box-shadow: 14px 14px 0 var(--ink); color: var(--ink); }
+.ch-tag { text-align: center; font-family: var(--f-mono); font-weight: 700; font-size: 24px; line-height: 1; letter-spacing: 0.16em; text-transform: uppercase; color: var(--primary); }
+.ch-title { text-align: center; text-wrap: balance; font-family: var(--f-display); font-weight: 800; font-size: 64px; line-height: 0.98; letter-spacing: -0.03em; margin: 14px 0 34px; }
+.ch-row { margin-bottom: 26px; }
+.ch-lab { font-family: var(--f-body); font-weight: 700; font-size: 30px; line-height: 1; margin-bottom: 12px; }
+.ch-track { display: flex; align-items: center; gap: 18px; height: 78px; }
+.ch-bar { flex: none; width: 0; height: 78px; border: 5px solid var(--ink); border-radius: 12px; box-shadow: 6px 6px 0 var(--ink); }
+.ch-val { font-family: var(--f-display); font-weight: 800; font-size: 64px; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ch-src { margin-top: 8px; text-align: center; font-family: var(--f-mono); font-weight: 700; font-size: 20px; line-height: 1; letter-spacing: 0.12em; text-transform: uppercase;
+  color: color-mix(in srgb, var(--ink) 65%, var(--text)); }
