@@ -3,11 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
+    "pretest": "node scripts/check-kit.mjs",
     "test": "node --test \"tests/*.test.mjs\"",
+    "pretest:render": "node scripts/check-kit.mjs",
     "test:render": "node --test \"tests/*.render.mjs\"",
+    "pretest:e2e": "node scripts/check-kit.mjs",
     "test:e2e": "node --test \"tests/*.e2e.mjs\"",
-    "scrub": "node scripts/scrub-check.mjs"
+    "scrub": "node scripts/scrub-check.mjs",
+    "check-kit": "node scripts/check-kit.mjs"
   }
 }
