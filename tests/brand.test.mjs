@@ -1,0 +1,94 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from './helpers/fixtures.mjs';
+import { elmoHome } from '../kit/tools/lib/paths.mjs';
+import { loadBrand, validateBrand, brandCss, fontFiles, safeLeft, DEFAULT_BRAND } from '../kit/tools/lib/brand.mjs';
+
+function withHome(fn) {
+  const home = tmpdir();
+  const prev = process.env.ELMO_HOME;
+  process.env.ELMO_HOME = home;
+  try { return fn(home); } finally {
+    if (prev === undefined) delete process.env.ELMO_HOME; else process.env.ELMO_HOME = prev;
+  }
+}
+
+test('elmoHome honours ELMO_HOME', () => {
+  withHome((home) => assert.equal(elmoHome(), home));
+});
+
+test('shipped brand loads with defaults and absolute dir', () => withHome(() => {
+  const b = loadBrand();
+  assert.equal(b.colors.primary, '#2447FF');
+  assert.equal(b.colors.key, '#FF00FF');
+  assert.equal(b.canvas.width, 1080);
+  assert.deepEqual(b.layout.faceZone, [600, 1230]);
+  assert.equal(b.captions.maxWords, 3);
+  assert.ok(b.dir.startsWith('/') || /^[A-Za-z]:/.test(b.dir));
+  assert.deepEqual(validateBrand(b), []);
+}));
+
+test('explicit path override merges deeply onto defaults', () => withHome(() => {
+  const d = tmpdir();
+  writeFileSync(join(d, 'brand.json'), JSON.stringify({ id: 'mine', colors: { primary: '#112233' }, layout: { captionY: 1300 } }));
+  const b = loadBrand(d);
+  assert.equal(b.colors.primary, '#112233');
+  assert.equal(b.colors.ink, DEFAULT_BRAND.colors.ink);
+  assert.equal(b.layout.captionY, 1300);
+  assert.equal(b.layout.safeWidth, 884);
+  assert.equal(b.dir, d);
+}));
+
+test('user brand id and activeBrand config resolve from ELMO_HOME', () => withHome((home) => {
+  mkdirSync(join(home, 'brands', 'zed'), { recursive: true });
+  writeFileSync(join(home, 'brands', 'zed', 'brand.json'), JSON.stringify({ id: 'zed', handle: '@zed' }));
+  assert.equal(loadBrand('zed').handle, '@zed');
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ activeBrand: 'zed' }));
+  assert.equal(loadBrand().handle, '@zed');
+}));
+
+test('validateBrand catches bad hex, missing colour, bad font, inverted faceZone', () => {
+  const b = structuredClone(DEFAULT_BRAND);
+  b.colors.primary = 'blue';
+  delete b.colors.paper;
+  b.fonts.display.family = '';
+  b.layout.faceZone = [1230, 600];
+  const errs = validateBrand(b).join('\n');
+  assert.match(errs, /colors\.primary/);
+  assert.match(errs, /colors\.paper/);
+  assert.match(errs, /fonts\.display/);
+  assert.match(errs, /faceZone/);
+  const c = structuredClone(DEFAULT_BRAND);
+  c.layout.faceZone = [600, 5000];
+  assert.match(validateBrand(c).join('\n'), /faceZone/);
+});
+
+test('loadBrand throws on invalid brand', () => withHome(() => {
+  const d = tmpdir();
+  writeFileSync(join(d, 'brand.json'), JSON.stringify({ colors: { ink: 'nope' } }));
+  assert.throws(() => loadBrand(d), /colors\.ink/);
+}));
+
+test('safeLeft is 91 for defaults', () => {
+  assert.equal(safeLeft(DEFAULT_BRAND), 91);
+});
+
+test('brandCss has tokens and Inter Tight 800 font-face whose file exists', () => withHome(() => {
+  const b = loadBrand();
+  const css = brandCss(b, { K: 1 });
+  assert.match(css, /--primary:#2447FF/);
+  assert.match(css, /--safe-l:91px/);
+  assert.match(css, /--safe-w:884px/);
+  assert.match(css, /@font-face\{[^}]*font-family:'Inter Tight'[^}]*font-weight:800[^}]*url\('assets\/fonts\/inter-tight-latin-800-normal\.woff2'\)/);
+  assert.match(brandCss(b, { K: 2 }), /--safe-l:182px/);
+  const files = fontFiles(b);
+  const it = files.find((f) => f.family === 'Inter Tight' && f.weight === 800);
+  assert.ok(it && existsSync(it.src));
+  for (const f of files) assert.ok(existsSync(f.src), f.src);
+  assert.ok(files.find((f) => f.family === 'Inter' && f.weight === 500));
+  assert.ok(files.find((f) => f.family === 'Inter' && f.weight === 700));
+  assert.ok(files.find((f) => f.family === 'JetBrains Mono' && f.weight === 700));
+  assert.ok(files.find((f) => f.family === 'Anton' && f.weight === 400));
+}));

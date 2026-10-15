@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 140" width="640" height="140" role="img" aria-label="DIGITAL ELMO">
+  <rect width="640" height="140" rx="24" fill="#0E1A3A"/>
+  <rect x="24" y="24" width="14" height="92" rx="7" fill="#FFE14D"/>
+  <text x="58" y="82" font-family="'Inter Tight', 'Helvetica Neue', Arial, sans-serif" font-weight="800" font-size="56" letter-spacing="2" fill="#EEF0FB">DIGITAL</text>
+  <text x="58" y="120" font-family="'Inter Tight', 'Helvetica Neue', Arial, sans-serif" font-weight="800" font-size="34" letter-spacing="12" fill="#2447FF">ELMO</text>
+  <circle cx="590" cy="70" r="22" fill="#2447FF"/>
+  <circle cx="590" cy="70" r="9" fill="#FFE14D"/>
+</svg>

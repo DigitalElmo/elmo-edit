@@ -1,0 +1,36 @@
+{
+  "id": "digital-elmo",
+  "name": "Digital Elmo",
+  "handle": "@digital_elmo",
+  "locale": "en-AU",
+  "links": {
+    "instagram": "https://www.instagram.com/digital_elmo",
+    "youtube": "https://www.youtube.com/@digital_elmo"
+  },
+  "colors": {
+    "ink": "#0E1A3A",
+    "primary": "#2447FF",
+    "highlight": "#FFE14D",
+    "alert": "#FF4F2E",
+    "good": "#3DD68C",
+    "paper": "#EEF0FB",
+    "key": "#FF00FF"
+  },
+  "fonts": {
+    "display": { "family": "Inter Tight", "package": "inter-tight", "weights": [800] },
+    "body": { "family": "Inter", "package": "inter", "weights": [500, 700] },
+    "mono": { "family": "JetBrains Mono", "package": "jetbrains-mono", "weights": [700] },
+    "accent": { "family": "Anton", "package": "anton", "weights": [400] }
+  },
+  "canvas": { "width": 1080, "height": 1920, "fps": 30 },
+  "layout": {
+    "safeWidth": 884,
+    "shadow": 14,
+    "faceZone": [600, 1230],
+    "cardZone": { "top": 220, "lower": 1400, "center": 220 },
+    "captionY": 1250,
+    "splitCaptionY": 868
+  },
+  "captions": { "maxWords": 3, "maxChars": 18, "gap": 0.4, "case": "upper" },
+  "endcard": { "verb": "COMMENT", "sub": "" }
+}

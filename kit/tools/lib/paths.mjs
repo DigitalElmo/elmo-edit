@@ -12,7 +12,7 @@ export function userHome() {
 }
 
 export function elmoHome() {
-  return join(userHome(), '.elmo-edit');
+  return process.env.ELMO_HOME || join(userHome(), '.elmo-edit');
 }
 
 export function slugify(str) {
