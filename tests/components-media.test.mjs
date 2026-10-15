@@ -247,7 +247,7 @@ test('chart count-up: the emitted runtime formatter ends on exactly the locale-f
   for (const [locale, value, unit, decimals] of [['en-AU', 1234567, 'M', undefined], ['de-DE', 1234.5, ' Mio', undefined], ['en-AU', 0.5, '%', 2]]) {
     const { js } = run('chart', { bars: [{ label: 'x', value, unit, decimals }] }, { b: brand({ locale }) });
     const el = { textContent: '' };
-    const tl = { fromTo() {}, to(o, vars) { if (vars.onUpdate) { o.v = vars.v; vars.onUpdate.call({}); } } };
+    const tl = { fromTo() {}, exit() {}, to(o, vars) { if (vars.onUpdate) { o.v = vars.v; vars.onUpdate.call({}); } } };
     new Function('tl', 'document', js)(tl, { querySelector: () => el });
     const dec = decimals ?? (String(value).split('.')[1] || '').length;
     assert.equal(el.textContent, `${value.toLocaleString(locale, { minimumFractionDigits: dec, maximumFractionDigits: dec })}${unit}`);

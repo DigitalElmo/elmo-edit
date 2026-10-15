@@ -38,7 +38,7 @@ export default {
         js.push(`tl.fromTo("${sel} .vs-col-${side} .vs-card", {scale:1}, {scale:1.05, duration:0.1, ease:"power2.out", yoyo:true, repeat:1}, ${q(at + 0.05)});`);
       }
     });
-    js.push(`tl.to("${sel} .vs", {opacity:0, y:${u(-30)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
+    js.push(`tl.exit("${sel} .vs", {opacity:0, y:${u(-30)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
     const col = (c, side) => `<div class="vs-col vs-col-${side}">
       <div class="vs-card${c.ok ? ' vs-win' : ''}">
         ${c.ok ? '' : '<div class="vs-grey"></div>'}

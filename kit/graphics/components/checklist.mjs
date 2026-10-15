@@ -30,7 +30,7 @@ export default {
       js.push(`tl.fromTo("${sel} .cl-row-${i} .cl-fill", {opacity:0, scale:0.5}, {opacity:1, scale:1, duration:0.22, ease:"back.out(2.8)"}, ${q(at + 0.06)});`);
       js.push(`tl.fromTo("${sel} .cl-row-${i} .cl-tick", {strokeDashoffset:30}, {strokeDashoffset:0, duration:0.2, ease:"power2.out"}, ${q(at + 0.1)});`);
     });
-    js.push(`tl.to("${sel} .cl", {opacity:0, y:${u(-30)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
+    js.push(`tl.exit("${sel} .cl", {opacity:0, y:${u(-30)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
     const tick = `<svg viewBox="0 0 24 24" width="${u(46)}" height="${u(46)}" aria-hidden="true"><path class="cl-tick" d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="30" stroke-dashoffset="30"/></svg>`;
     const body = rows.map((r, i) => `<div class="cl-row cl-row-${i}"><div class="cl-box"><div class="cl-fill"></div>${tick}</div><div class="cl-txt">${esc(r.text)}</div></div>`).join('\n      ');
     const html = `<div class="cl-wrap" style="top:${y}px">

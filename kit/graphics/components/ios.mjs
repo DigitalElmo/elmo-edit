@@ -99,7 +99,7 @@ export default {
       return `<div class="ios-row row-${i}"><span class="ios-hl"></span><span class="ios-rl">${esc(r.label)}</span><span class="ios-ctrl">${ctrl}<span class="ios-tap"></span></span></div>`;
     }).join('');
     if (p.note) add(`tl.fromTo("${sel} .ios-note", {opacity:0, y:${u(10)}}, {opacity:1, y:0, duration:0.2}, ${q(p.note.at)});`);
-    add(`tl.to("${sel} .ios", {opacity:0, y:${u(40)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
+    add(`tl.exit("${sel} .ios", {opacity:0, y:${u(40)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
     const html = `<div class="ios-wrap" style="top:${y}px">
   <div class="ios">
     <div class="ios-top"><div class="ios-n">${esc(p.n)}</div><div class="ios-path">${crumbs}</div></div>

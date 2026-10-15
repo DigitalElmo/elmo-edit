@@ -12,7 +12,8 @@
 // An item without start/end is on screen for the whole slide. Slide 1 is drawn complete on frame 0 (it is
 // the cover in the feed) however its items would animate. Asset paths in props are relative to carousel.json.
 // The output folder must not exist or be empty unless --force. One render at a time (lock in the work folder).
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync, copyFileSync, statSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from '../graphics/engine/args.mjs';
@@ -33,16 +34,16 @@ export const USAGE = [
 
 export const BACKGROUNDS = ['paper', 'primary', 'ink'];
 const DEFAULTS = { width: 1080, height: 1350, fps: 30, background: 'paper', duration: 6, settle: 2.5 };
-const TRAIL = 0.5; // the timeline runs this long past the slide so items never reach their exit animation
 
 export function slugify(title, n) {
-  const s = String(title ?? '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+  const s = String(title ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
   return s || `slide-${n}`;
 }
 
 // The output folder must be new or empty unless force.
 export function checkOutDir(out, force) {
   if (!existsSync(out)) return;
+  if (!statSync(out).isDirectory()) throw new Error(`Output path ${out} is a file, not a folder. Pass a folder name with --out.`);
   if (!readdirSync(out).length || force) return;
   throw new Error(`Output folder ${out} is not empty. Choose a new folder or pass --force to write into it.`);
 }
@@ -71,33 +72,40 @@ export function parseCarousel(raw) {
   return { errors, carousel: c };
 }
 
-// The engine timeline for one slide. Items default to the whole slide; the timeline is `pad` seconds
-// longer than the slide so default items stay on screen to the last frame.
-export function slideTimeline(c, slide, idx, { pad = TRAIL } = {}) {
+// The engine timeline for one slide. Items default to the whole slide. Built with noExit, so nothing
+// animates out and every item stays to the last frame. Asset files named by the items (receipt image,
+// igpost slides, b-roll) are made absolute against baseDir (the carousel.json folder), because the
+// timeline file itself lives in a private work folder.
+export function slideTimeline(c, slide, idx, { baseDir } = {}) {
   const dur = Number(slide.duration ?? c.duration);
-  const total = Number((dur + pad).toFixed(4));
+  const abs = (p) => (baseDir && typeof p === 'string' ? resolve(baseDir, p) : p);
   return {
-    width: c.width, height: c.height, fps: c.fps, duration: total, background: c.background,
-    items: slide.items.map((it) => ({ ...it, start: it.start ?? 0, end: it.end ?? total })),
+    width: c.width, height: c.height, fps: c.fps, duration: dur, background: c.background,
+    items: slide.items.map((it) => {
+      const comp = COMPONENTS[it.component];
+      const files = new Set(typeof comp?.assets === 'function' ? (comp.assets({ ...comp.defaults, ...(it.props ?? {}) }) ?? []).filter((x) => typeof x === 'string') : []);
+      const swap = (v) => (typeof v === 'string' ? (files.has(v) ? abs(v) : v) : Array.isArray(v) ? v.map(swap) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, swap(x)])) : v);
+      return { ...it, ...(it.broll ? { broll: abs(it.broll) } : {}), props: swap(it.props ?? {}), start: it.start ?? 0, end: it.end ?? dur };
+    }),
   };
 }
 
-function load(file) {
+function load(file, brandArg) {
   const path = resolve(file);
   if (!existsSync(path)) throw new Error(`carousel file not found: ${path}`);
   const { errors, carousel } = parseCarousel(readJson(path, 'carousel'));
   if (errors.length) throw new Error(`carousel has ${errors.length} problem(s):\n- ${errors.join('\n- ')}`);
-  return { path, dir: dirname(path), carousel };
+  const dir = dirname(path);
+  // --brand is relative to the shell's folder; "brand" inside the file is relative to the file.
+  let brand = brandArg;
+  if (!brand && carousel.brand) brand = /[\\/]/.test(carousel.brand) || String(carousel.brand).toLowerCase().endsWith('.json') ? resolve(dir, carousel.brand) : carousel.brand;
+  const color = loadBrand(brand).colors[carousel.background];
+  if (!/^#[0-9a-fA-F]{6}$/.test(String(color))) throw new Error(`brand colour "${carousel.background}" must be a 6-digit hex like #EEF0FB, got "${color}"`);
+  return { path, dir, carousel, brand, color };
 }
 
 const nn = (i) => String(i + 1).padStart(2, '0');
-
-// Writes the slide timeline beside carousel.json (so relative asset paths resolve) and removes it after.
-async function withSlideFile(dir, idx, tl, fn) {
-  const file = join(dir, `.carousel-slide-${idx + 1}.json`);
-  writeFileSync(file, JSON.stringify(tl, null, 1));
-  try { return await fn(file); } finally { rmSync(file, { force: true }); }
-}
+const workName = () => `.work-${process.pid}-${randomBytes(3).toString('hex')}`;
 
 // Overlay (ProRes alpha) over the solid background colour, then one x264 CRF 12 pass with a silent track.
 export function encodeSlideArgs({ mov, out, seconds, color, width, height, fps }) {
@@ -111,23 +119,29 @@ export function encodeSlideArgs({ mov, out, seconds, color, width, height, fps }
   ];
 }
 
+// Temporary slide timeline in the private work folder; asset paths are already absolute.
+async function withSlideFile(work, idx, tl, fn) {
+  const file = join(work, `slide-${idx + 1}.json`);
+  writeFileSync(file, JSON.stringify(tl, null, 1));
+  try { return await fn(file); } finally { rmSync(file, { force: true }); }
+}
+
 export async function carouselVideo(file, { out, brand, force = false, keep = false } = {}) {
-  const { dir, carousel: c } = load(file);
+  const { dir, carousel: c, brand: brandId, color } = load(file, brand);
   const outDir = resolve(out);
   checkOutDir(outDir, force);
   mkdirSync(outDir, { recursive: true });
-  const work = join(outDir, '.work');
+  const work = join(outDir, workName());
   mkdirSync(work, { recursive: true });
-  const color = loadBrand(brand ?? c.brand).colors[c.background];
   const written = [];
   try {
     for (const [i, slide] of c.slides.entries()) {
       const secs = Number(slide.duration ?? c.duration);
       const dest = join(outDir, `${nn(i)}-${slugify(slide.title, i + 1)}.mp4`);
       console.log(`slide ${i + 1}/${c.slides.length}: ${slide.title ?? ''}`);
-      await withSlideFile(dir, i, slideTimeline(c, slide, i), async (tl) => {
+      await withSlideFile(work, i, slideTimeline(c, slide, i, { baseDir: dir }), async (tl) => {
         const mov = join(work, `s${i + 1}.mov`);
-        await render('alpha', { project: work, timeline: tl, brand: brand ?? c.brand, instant: i === 0, out: mov });
+        await render('alpha', { project: work, timeline: tl, brand: brandId, instant: i === 0, noExit: true, out: mov });
         await run(encodeSlideArgs({ mov, out: dest, seconds: secs, color, width: c.width, height: c.height, fps: c.fps }));
       });
       const info = await probe(dest);
@@ -151,11 +165,11 @@ async function snapshot(dir, t) {
 }
 
 export async function carouselImages(file, { out, brand, force = false, keep = false } = {}) {
-  const { dir, carousel: c } = load(file);
+  const { dir, carousel: c, brand: brandId, color } = load(file, brand);
   const outDir = resolve(out);
   checkOutDir(outDir, force);
   mkdirSync(outDir, { recursive: true });
-  const work = join(outDir, '.work');
+  const work = join(outDir, workName());
   mkdirSync(work, { recursive: true });
   const written = [];
   try {
@@ -165,8 +179,8 @@ export async function carouselImages(file, { out, brand, force = false, keep = f
         const t = i === 0 ? 0 : Math.min(Number(slide.settle ?? c.settle), dur);
         const dest = join(outDir, `${nn(i)}-${slugify(slide.title, i + 1)}.png`);
         console.log(`slide ${i + 1}/${c.slides.length}: ${slide.title ?? ''}`);
-        await withSlideFile(dir, i, slideTimeline(c, slide, i), async (tl) => {
-          const r = await build({ timeline: tl, brand: brand ?? c.brand, bg: c.background, out: join(work, 'index.html'), instantAll: i === 0 });
+        await withSlideFile(work, i, slideTimeline(c, slide, i, { baseDir: dir }), async (tl) => {
+          const r = await build({ timeline: tl, brand: brandId, bg: c.background, out: join(work, 'index.html'), instantAll: i === 0, noExit: true });
           if (r.errors.length) throw new Error(`slide ${i + 1}: timeline has ${r.errors.length} problem(s):\n- ${r.errors.join('\n- ')}`);
           copyFileSync(await snapshot(work, t), dest);
         });

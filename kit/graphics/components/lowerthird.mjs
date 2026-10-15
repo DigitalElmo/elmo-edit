@@ -36,7 +36,7 @@ export default {
     js.push(`tl.fromTo("${sel} .lt-pill-b", {opacity:0}, {opacity:1, duration:0.12, ease:"none"}, ${q(followAt)});`);
     js.push(`tl.to("${sel} .lt-pill-a", {opacity:0, duration:0.12, ease:"none"}, ${q(followAt)});`);
     js.push(`tl.fromTo("${sel} .lt-pill", {scale:1}, {scale:1.08, duration:0.08, ease:"power2.out", yoyo:true, repeat:1, immediateRender:false}, ${q(followAt)});`);
-    js.push(`tl.to("${sel} .lt", {x:${-W}, duration:0.3, ease:"power2.in"}, ${q(end - 0.3)});`);
+    js.push(`tl.exit("${sel} .lt", {x:${-W}, duration:0.3, ease:"power2.in"}, ${q(end - 0.3)});`);
     const avatar = rel ? `<img src="${esc(rel)}" alt="" />` : `<span class="lt-init">${initial}</span>`;
     const html = `<div class="lt" style="top:${y}px;left:${SAFE_L}px;width:${SAFE_W}px">
   ${p.tag ? `<div class="lt-tag sticker-sm">${esc(p.tag)}</div>` : ''}

@@ -27,12 +27,12 @@ export default {
     const js = [];
     if (hasWin) {
       js.push(`tl.fromTo("${sel} .bt-win", {opacity:0, y:${u(-30)}, scale:0.97}, {opacity:1, y:0, scale:1, duration:0.22, ease:"power3.out"}, ${q(start)});`);
-      js.push(`tl.to("${sel} .bt-win", {opacity:0, y:${u(-20)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
+      js.push(`tl.exit("${sel} .bt-win", {opacity:0, y:${u(-20)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
     }
     js.push(`tl.fromTo("${sel} .bt", {opacity:0, x:${u(-70)}}, {opacity:1, x:0, duration:0.22, ease:"power3.out"}, ${q(start + (hasWin ? 0.05 : 0))});`);
     js.push(`tl.fromTo("${sel} .bt-num", {scale:0.4, rotation:-30}, {scale:1, rotation:0, duration:0.24, ease:"power3.out"}, ${q(start + 0.1)});`);
     js.push(`tl.fromTo("${sel} .bt-txt > *", {opacity:0, y:${u(14)}}, {opacity:1, y:0, duration:0.18, ease:"power2.out", stagger:0.05}, ${q(start + 0.12)});`);
-    js.push(`tl.to("${sel} .bt", {opacity:0, x:${u(60)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
+    js.push(`tl.exit("${sel} .bt", {opacity:0, x:${u(60)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
     const tag = p.tag ?? (p.total != null ? `${pad2(p.n)} / ${pad2(p.total)}` : '');
     const win = hasWin
       ? `<div class="bt-win" style="top:${y - gap - winH}px;left:${SAFE_L}px;width:${SAFE_W}px;height:${winH}px">${ctx.media()}${ctx.credit()}</div>`

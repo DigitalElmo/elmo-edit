@@ -56,7 +56,7 @@ export default {
     }
     if (label) js.push(`tl.fromTo("${sel} .stat-label", {opacity:0, y:${u(16)}}, {opacity:1, y:0, duration:0.2, ease:"power2.out"}, ${q(labelAt)});`);
     if (p.source) js.push(`tl.fromTo("${sel} .stat-src", {opacity:0}, {opacity:1, duration:0.2}, ${q(start + 0.6)});`);
-    js.push(`tl.to("${sel} .stat", {opacity:0, y:${u(-30)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
+    js.push(`tl.exit("${sel} .stat", {opacity:0, y:${u(-30)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
     const html = `<div class="stat-wrap" style="top:${y}px">
   <div class="stat">
     ${p.tag ? `<div class="stat-tag">${esc(p.tag)}</div>` : ''}

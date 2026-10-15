@@ -32,6 +32,11 @@
 //   js:   GSAP statements on the shared paused timeline `tl`, times snapped with q(). Select
 //         inside the item with ctx.sel. Colours only via CSS vars; JS that needs a colour value
 //         calls cssVar('--highlight') (defined by the page).
+//         Exit tweens (the item leaving at its end) MUST be written tl.exit(sel, vars, pos): same arguments
+//         as tl.to, a plain tl.to on the page. Carousel slide 1 renders in "instant" mode (build instantAll):
+//         every other fromTo/to/set that does not repeat is applied as its END state at t=0, so the first frame
+//         shows each component's final state (count-ups finished, timers done, lists complete); tl.exit and
+//         repeating (looping) tweens stay as written. Never use tl.to for an exit, and never loop without `repeat`.
 //   Units: SIZE props (size, captions.size, zone size, font sizes, any design spacing) are
 //         1080-grid design px and always go through ctx.u(). POSITION props (x, y, zones,
 //         captions.y) are canvas px used exactly as written. A default position the component

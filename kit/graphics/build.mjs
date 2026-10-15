@@ -89,8 +89,9 @@ export function componentCss(used) {
 // Proof helpers: `only` renders just that item (captions off); `captionsOnly` renders just the
 // captions; `noCaptions` renders every item without captions. They exist so proof.mjs can
 // snapshot each layer on its own and measure it. `instantAll` draws every item fully on frame 0
-// (entry tweens become end-state sets at 0; exits and endless loops are kept): carousel cover slides.
-export async function build({ timeline, words, brand: brandArg, bg, out, only, captionsOnly, noCaptions, instantAll }) {
+// (entry tweens become end-state sets at 0; endless loops are kept): carousel cover slides. `noExit` drops every
+// tl.exit tween so items stay to the last frame (carousel slides).
+export async function build({ timeline, words, brand: brandArg, bg, out, only, captionsOnly, noCaptions, instantAll, noExit }) {
   const timelinePath = resolve(timeline);
   const tlDir = dirname(timelinePath);
   const raw = readJson(timelinePath, 'timeline');
@@ -150,7 +151,7 @@ export async function build({ timeline, words, brand: brandArg, bg, out, only, c
     // Only a wrapper whose component actually placed the timed <video> gives up its own timing.
     const ownsVideo = media?.kind === 'video' && html.includes(`id="it${it.idx}-v"`);
     htmlParts.push(wrapItem(item, comp.track, html, { ownsVideo, q }));
-    if (js) jsParts.push(instantAll ? instantWrap(js, q(it.end)) : js);
+    if (js) jsParts.push(instantAll ? instantWrap(js) : js);
   }
 
   const wordList = wordsPath ? wordsFrom(readJson(wordsPath, 'words')) : [];
@@ -163,7 +164,7 @@ export async function build({ timeline, words, brand: brandArg, bg, out, only, c
   const css = `${brandCss(brand, { K })}${scaleCss(componentCss(used), u)}`;
   const page = renderPage({
     W, H, fps: T.fps, duration: q(T.duration), css, background: bgParts,
-    body: htmlParts.join('\n'), js: jsParts.join('\n'), source: basename(timelinePath),
+    body: htmlParts.join('\n'), js: jsParts.join('\n'), source: basename(timelinePath), noExit,
   });
   writeFileSync(outPath, page);
   return { errors: [], outPath, summary: `${W}x${H} (x${K.toFixed(4)}), ${drawn.length} items, ${caps.html ? caps.html.split('\n').length : 0} caption chunks, ${T.duration}s, bg=${BG}` };

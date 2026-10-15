@@ -49,7 +49,7 @@ function sampleTimeline(timeline, seconds) {
   return { file, duration: d, width: raw.width ?? 1080, height: raw.height ?? 1920, fps: raw.fps ?? 30 };
 }
 
-export async function render(mode, { project = 'graphics', timeline, words, brand, workers, out, seconds = 6, instant = false } = {}) {
+export async function render(mode, { project = 'graphics', timeline, words, brand, workers, out, seconds = 6, instant = false, noExit = false } = {}) {
   if (!['alpha', 'key', 'sample'].includes(mode)) throw new Error(`Unknown mode "${mode}"\n${USAGE}`);
   const dir = resolve(project);
   let tl = resolve(timeline ?? join(dir, 'timeline.json'));
@@ -66,7 +66,7 @@ export async function render(mode, { project = 'graphics', timeline, words, bran
         tl = sample.file;
       }
       const bg = mode === 'key' ? 'key' : 'transparent';
-      const b = await buildOrThrow({ timeline: tl, words, brand, bg, out: index, instantAll: instant });
+      const b = await buildOrThrow({ timeline: tl, words, brand, bg, out: index, instantAll: instant, noExit });
       console.log(`built ${b.outPath}: ${b.summary}`);
       const file = resolve(out ?? join(renders, mode === 'alpha' ? 'graphics-alpha.mov' : mode === 'key' ? 'graphics-key.mp4' : 'sample-alpha.mov'));
       mkdirSync(dirname(file), { recursive: true });

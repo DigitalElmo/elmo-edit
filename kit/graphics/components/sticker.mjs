@@ -18,7 +18,7 @@ export default {
     const pos = p.x == null ? `top:${y}px` : `left:${p.x}px;top:${y}px`;
     const js = [
       `tl.fromTo("${sel} .stk", {opacity:0, scale:0.2, rotation:${rot - 16}}, {opacity:1, scale:1, rotation:${rot}, duration:0.32, ease:"back.out(2.6)"}, ${q(start)});`,
-      `tl.to("${sel} .stk", {opacity:0, scale:0.8, duration:0.15, ease:"power2.in"}, ${q(end - 0.15)});`,
+      `tl.exit("${sel} .stk", {opacity:0, scale:0.8, duration:0.15, ease:"power2.in"}, ${q(end - 0.15)});`,
     ];
     const html = `<div class="stk-pos${p.x == null ? ' ctr' : ''}" style="${pos}"><div class="stk" style="background:${colorVar(p.color)};font-size:${u(p.size)}px">${esc(p.text)}</div></div>`;
     return { html, js: js.join('\n') };

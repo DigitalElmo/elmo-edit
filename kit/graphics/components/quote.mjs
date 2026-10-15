@@ -35,7 +35,7 @@ export default {
     if (p.mark !== false) js.push(`tl.fromTo("${sel} .qt-mark", {opacity:0, scale:0.3, rotation:-30}, {opacity:1, scale:1, rotation:-8, duration:0.3, ease:"back.out(2.4)"}, ${q(start + 0.08)});`);
     if (mark.some(Boolean)) js.push(`tl.fromTo("${sel} .qt-hl", {scale:1}, {scale:1.12, duration:0.1, ease:"power2.out", yoyo:true, repeat:1, stagger:0.04}, ${q(start + 0.18 + stg * words.length)});`);
     if (p.tag) js.push(`tl.fromTo("${sel} .qt-tag", {opacity:0, scale:0.6, rotation:-12}, {opacity:1, scale:1, rotation:4, duration:0.24, ease:"back.out(2.2)"}, ${q(start + 0.12)});`);
-    js.push(`tl.to("${sel} .qt-wrap", {opacity:0, y:${u(-30)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
+    js.push(`tl.exit("${sel} .qt-wrap", {opacity:0, y:${u(-30)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
     const body = words.map((w, i) => `<span class="qt-w${mark[i] ? ' qt-hl' : ''}">${esc(w)}</span>`).join(' ');
     const markHtml = p.mark === false ? '' : `<div class="qt-mark"><svg viewBox="0 0 52 42" width="${u(68)}" height="${u(55)}" aria-hidden="true"><path d="M2 42V26C2 12 8 3.5 20 0l3.5 6C16.5 9 13.5 13.5 13.5 19H22v23H2zm28 0V26C30 12 36 3.5 48 0l3.5 6C44.5 9 41.5 13.5 41.5 19H50v23H30z" fill="currentColor"/></svg></div>`;
     const html = `<div class="qt-wrap" style="top:${y}px">

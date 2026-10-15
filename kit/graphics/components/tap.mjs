@@ -35,7 +35,7 @@ export default {
     js.push(`tl.fromTo("${sel} .tp-dot", {opacity:0.7, scale:0.3}, {opacity:0, scale:1.5, duration:0.4, ease:"power2.out", immediateRender:false}, ${q(tapAt)});`);
     js.push(`tl.fromTo("${sel} .tp-ring", {scale:1}, {scale:0.94, duration:0.08, ease:"power2.out", yoyo:true, repeat:1, immediateRender:false}, ${q(tapAt)});`);
     js.push(`tl.fromTo("${sel} .tp-fill", {opacity:0}, {opacity:0.25, duration:0.08, ease:"none", yoyo:true, repeat:1, immediateRender:false}, ${q(tapAt)});`);
-    js.push(`tl.to("${sel} .tp-ring", {opacity:0, duration:0.14, ease:"power1.in"}, ${q(end - 0.14)});`);
+    js.push(`tl.exit("${sel} .tp-ring", {opacity:0, duration:0.14, ease:"power1.in"}, ${q(end - 0.14)});`);
     const d = Math.round(Math.min(Math.max(w, h) * 0.5, u(190)));
     const html = `<div class="tp-ring" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;border-radius:${r}px"><div class="tp-fill" style="border-radius:${Math.max(0, r - u(6))}px"></div></div>
 <div class="tp-dot" style="left:${Math.round(bx + bw / 2 - d / 2)}px;top:${Math.round(by + bh / 2 - d / 2)}px;width:${d}px;height:${d}px"></div>`;

@@ -49,7 +49,7 @@ export default {
       js.push(`tl.to("${sel} .tm-face", {opacity:0.25, duration:0.2}, ${q(start + seconds)});`);
       js.push(`tl.fromTo("${sel} .tm-done", {xPercent:-50, yPercent:-50, rotation:-8, scale:0, opacity:0}, {xPercent:-50, yPercent:-50, rotation:-8, scale:1, opacity:1, duration:0.35, ease:"back.out(3)"}, ${q(start + seconds)});`);
     }
-    js.push(`tl.to("${sel} .tm", {scale:0.5, opacity:0, duration:0.3, ease:"back.in(2)"}, ${q(end - 0.3)});`);
+    js.push(`tl.exit("${sel} .tm", {scale:0.5, opacity:0, duration:0.3, ease:"back.in(2)"}, ${q(end - 0.3)});`);
     const len = String(seconds).length;
     const digitSize = u(Math.min(96, Math.floor(200 / (len * 0.6))));
     // Inside the safe box (the dial's shadow is inside its own box): left edge = SAFE_L, right edge = SAFE_L + SAFE_W.

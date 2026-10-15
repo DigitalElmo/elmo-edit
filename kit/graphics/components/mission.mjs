@@ -32,7 +32,7 @@ export default {
       `tl.fromTo("${sel} .ms-title", {opacity:0, scale:1.35}, {opacity:1, scale:1, duration:0.42, ease:"power3.out"}, ${q(start + 0.08)});`,
     ];
     if (p.sub) js.push(`tl.fromTo("${sel} .ms-sub", {opacity:0, y:${u(16)}}, {opacity:1, y:0, duration:0.22, ease:"power2.out"}, ${q(start + 0.5)});`);
-    js.push(`tl.to("${sel} .ms", {opacity:0, duration:0.2, ease:"power2.in"}, ${q(end - 0.2)});`);
+    js.push(`tl.exit("${sel} .ms", {opacity:0, duration:0.2, ease:"power2.in"}, ${q(end - 0.2)});`);
     const html = `<div class="ms" style="top:${y}px;left:0px;width:${W}px${font.style}">
   <div class="ms-band"></div>
   <div class="ms-title ms-${p.color}" style="font-size:${size}px">${esc(title)}</div>

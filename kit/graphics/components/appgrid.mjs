@@ -36,7 +36,7 @@ export default {
       const at = start + 0.12 + stg * apps.length + 0.08;
       js.push(`tl.fromTo("${sel} .ag-stk", {opacity:0, scale:0.2, rotation:-24}, {opacity:1, scale:1, rotation:${odd ? -6 : 6}, duration:0.32, ease:"back.out(2.6)"}, ${q(at)});`);
     }
-    js.push(`tl.to("${sel} .ag", {opacity:0, y:${u(-30)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
+    js.push(`tl.exit("${sel} .ag", {opacity:0, y:${u(-30)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
     const tiles = apps.map((a, i) => {
       const name = colorToken(a.color ?? CYCLE[i % CYCLE.length]);
       const fg = LIGHT.has(name) ? 'var(--ink)' : 'var(--text)';

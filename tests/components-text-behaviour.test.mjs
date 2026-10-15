@@ -67,7 +67,7 @@ test('stat count-up: the emitted runtime formatter ends on exactly formatNumber(
     const { js } = run('stat', { value, prefix, unit, decimals }, { b: brand({ locale }) });
     const el = { textContent: '' };
     const tl = {
-      fromTo() {},
+      fromTo() {}, exit() {},
       to(o, vars) { if (vars.onUpdate) { o.v = vars.v; vars.onUpdate.call({}); } },
     };
     new Function('tl', 'document', js)(tl, { querySelector: () => el });

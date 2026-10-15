@@ -39,7 +39,7 @@ export default {
         js.push(`tl.to("${sel} .gt", {x:${u(dx)}, duration:${f}, ease:"none"}, ${q(land + i / fps)});`));
       if (p.kicker) js.push(`tl.fromTo("${sel} .gt-kick", {opacity:0, scale:0.5, rotation:-14}, {opacity:1, scale:1, rotation:-4, duration:0.26, ease:"back.out(2.4)"}, ${q(land + 0.1)});`);
     }
-    js.push(`tl.to("${sel} .gt", {opacity:0, scale:0.9, duration:0.16, ease:"power2.in"}, ${q(end - 0.16)});`);
+    js.push(`tl.exit("${sel} .gt", {opacity:0, scale:0.9, duration:0.16, ease:"power2.in"}, ${q(end - 0.16)});`);
     const ln = lines.map((l) => `<div class="gt-l" style="font-size:${size}px"><span class="gt-s">${esc(l)}</span><span class="gt-f">${esc(l)}</span></div>`).join('');
     const html = `<div class="gt" style="top:${y}px${font.style}">
   ${ln}

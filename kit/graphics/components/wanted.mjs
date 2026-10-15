@@ -39,7 +39,7 @@ export default {
     const reps = Math.floor((end - flashAt - 0.2) / 0.16);
     if (reps >= 1) js.push(`tl.fromTo("${sel} .wt-stars", {opacity:1}, {opacity:0.35, duration:0.08, ease:"none", yoyo:true, repeat:${oddRepeat(reps)}, immediateRender:false}, ${q(flashAt)});`);
     if (p.label) js.push(`tl.fromTo("${sel} .wt-lab", {opacity:0, scale:0.6, rotation:-10}, {opacity:1, scale:1, rotation:-3, duration:0.24, ease:"back.out(2.4)"}, ${q(fillAt + n * stg)});`);
-    js.push(`tl.to("${sel} .wt", {opacity:0, duration:0.15, ease:"power2.in"}, ${q(end - 0.15)});`);
+    js.push(`tl.exit("${sel} .wt", {opacity:0, duration:0.15, ease:"power2.in"}, ${q(end - 0.15)});`);
     const d = 'M50 4l13.5 29.5 32 3.5-24 21.5 7 31.5L50 74 21.5 90l7-31.5-24-21.5 32-3.5z';
     const star = (i) => `<svg class="wt-s wt-s-${i}" viewBox="0 0 100 96" width="${u(size)}" height="${u(Math.round(size * 0.962))}" aria-hidden="true"><path class="wt-bg" d="${d}" stroke-width="7" stroke-linejoin="round"/><path class="wt-fill" d="${d}" stroke-width="7" stroke-linejoin="round"/></svg>`;
     const html = `<div class="wt" style="top:${y}px${font.style}">

@@ -50,14 +50,17 @@ export default {
       `tl.fromTo("${sel} .rc", {opacity:0, y:${u(50)}, rotation:-1.5}, {opacity:1, y:0, rotation:0, duration:0.24, ease:"power3.out"}, ${q(start)});`,
     ];
     if (p.source) js.push(`tl.fromTo("${sel} .rc-src", {opacity:0, x:${u(-20)}}, {opacity:1, x:0, duration:0.18, ease:"power2.out"}, ${q(start + 0.22)});`);
-    js.push(`tl.to("${sel} .rc", {opacity:0, y:${u(-30)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
+    js.push(`tl.exit("${sel} .rc", {opacity:0, y:${u(-30)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
     const warnings = [];
     const cardH = u(p.imageHeight);
     let img;
     if (rel && p.band) {
       const size = ctx.assetSize?.(p.image);
       let [y0, y1] = p.band;
-      if (size && y1 > size.height) {
+      if (size && y0 >= size.height) {
+        warnings.push(`item ${item.idx} (receipt): band starts at row ${y0} but the image has only ${size.height} rows; band ignored`);
+        y1 = y0;
+      } else if (size && y1 > size.height) {
         warnings.push(`item ${item.idx} (receipt): band [${y0}, ${y1}] runs past the image end (${size.height} rows); using [${y0}, ${size.height}]`);
         y1 = size.height;
       }

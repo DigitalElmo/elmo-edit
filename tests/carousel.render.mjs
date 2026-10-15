@@ -68,25 +68,80 @@ test('video mode: NN-slug.mp4 at 1080x1350, h264 yuv420p bt709, slide length', {
   assert.ok(dark > 2000, 'cover cards are drawn on frame 0');
 });
 
-test('slide 1 is complete at frame 0: bbox matches the settled bbox (instant vs animated)', { timeout: 300_000 }, async () => {
-  const dir = join(tmpdir(), 'inst');
+// Instant frame 0 versus the animated timeline once it has settled: same pixels (mean absolute difference
+// over all RGBA samples of the 1080x1350 frame). Threshold 0.35 of 255: anything visibly different (a missing
+// card, a count-up stuck mid-way, a hidden highlight) is at least ~0.5% of the frame fully changed, which is
+// well above 0.35 once spread over the frame; antialiasing noise measured below 0.05.
+const MAD_MAX = 0.35;
+const CASES = {
+  hook: { settle: 2.5, props: { line1: 'Three quick', line2: 'things to know', tag: 'Swipe', y: 300 } },
+  stat: { settle: 2.5, props: { value: 1234567, prefix: '$', tag: 'Tag', sublabel: 'Sub', source: 'Src', y: 300 } },
+  quote: { settle: 3, props: { text: 'Words reveal in order here', highlight: 'order', tag: 'Q', y: 300 } },
+  checklist: { settle: 3, props: { title: 'List:', items: ['One', 'Two', 'Three'], y: 300 } },
+  versus: { settle: 3, props: { title: 'Same', left: { name: 'A', item: 'Feat', status: 'off' }, right: { name: 'B', item: 'Feat', status: 'on' }, y: 300 } },
+  lowerthird: { settle: 3, props: { text: 'Some handle', kicker: 'Kick', sub: 'Sub', tag: 'New', y: 700 } },
+  timer: { settle: 4, props: { seconds: 2, label: 'Time', sub: 'left', y: 300 } },
+};
+
+async function shoot(dir, name, tl, t, opts) {
+  const p = join(dir, name);
+  const r = await build({ timeline: tl, brand: BRAND, bg: 'transparent', out: join(p, 'index.html'), noExit: true, ...opts });
+  assert.deepEqual(r.errors, []);
+  await hf(['snapshot', p, '--at', String(t), '--no-end', '--describe', 'false', '-o', join(p, 's')]);
+  return readRgba(join(p, 's', readdirSync(join(p, 's')).find((x) => x.endsWith('.png'))));
+}
+const mad = (a, b) => { let t = 0; for (let i = 0; i < a.data.length; i++) t += Math.abs(a.data[i] - b.data[i]); return t / a.data.length; };
+
+for (const [name, c] of Object.entries(CASES)) {
+  test(`slide 1 instant frame 0 equals the settled animated frame: ${name}`, { timeout: 300_000 }, async () => {
+    const dir = join(tmpdir(), `inst-${name}`);
+    mkdirSync(dir, { recursive: true });
+    const tl = join(dir, 't.json');
+    writeFileSync(tl, JSON.stringify({ width: 1080, height: 1350, fps: 30, duration: 6, items: [{ component: name, start: 0, end: 6, props: c.props }] }));
+    const first = await shoot(dir, 'inst', tl, 0, { instantAll: true });
+    const settled = await shoot(dir, 'anim', tl, c.settle, {});
+    const b0 = bbox(first);
+    assert.ok(b0, 'frame 0 is not blank');
+    const bs = bbox(settled);
+    for (const k of ['x0', 'y0', 'x1', 'y1']) assert.ok(Math.abs(b0[k] - bs[k]) <= 4, `${k}: ${b0[k]} vs ${bs[k]}`);
+    const d = mad(first, settled);
+    console.log(`  ${name}: mean abs diff ${d.toFixed(4)}`);
+    assert.ok(d < MAD_MAX, `${name}: frame 0 differs from the settled frame (mean abs diff ${d.toFixed(3)})`);
+  });
+}
+
+// Colour accuracy: the primary brand colour (#2447FF, snapshot pixel 36,71,255) must survive each final
+// encode (carousel slide, reel FINAL) within 4 levels per channel. Measured when written: carousel 35,69,252
+// and reel 33,69,252 (worst error 3); the first carousel version (default swscale flags) was 6 off on paper.
+test('colour accuracy: primary card pixel through the carousel encode and the reel encode', { timeout: 600_000 }, async () => {
+  const { encodeSlideArgs } = await import('../kit/tools/carousel.mjs');
+  const { encode } = await import('../kit/tools/encode.mjs');
+  const { render } = await import('../kit/tools/render.mjs');
+  const dir = join(tmpdir(), 'colour');
   mkdirSync(dir, { recursive: true });
-  const tl = join(dir, 't.json');
-  writeFileSync(tl, JSON.stringify({ width: 1080, height: 1350, fps: 30, duration: 4, items: [
-    { component: 'stat', start: 0, end: 4, props: { value: 1234, tag: 'Tag', sublabel: 'Sub', source: 'Src', y: 200 } },
-    { component: 'quote', start: 0, end: 4, props: { text: 'Words reveal in order here', highlight: 'order', tag: 'Q', y: 760 } },
-    { component: 'checklist', start: 0, end: 4, props: { title: 'List:', items: ['One', 'Two'], y: 1050 } },
-  ] }));
-  const shoot = async (name, instantAll, t) => {
-    const p = join(dir, name);
-    const r = await build({ timeline: tl, brand: BRAND, bg: 'transparent', out: join(p, 'index.html'), instantAll });
-    assert.deepEqual(r.errors, []);
-    await hf(['snapshot', p, '--at', String(t), '--no-end', '--describe', 'false', '-o', join(p, 's')]);
-    const f = readdirSync(join(p, 's')).find((x) => x.endsWith('.png'));
-    return bbox(await readRgba(join(p, 's', f)));
-  };
-  const first = await shoot('inst', true, 0);
-  const settled = await shoot('anim', false, 2.5);
-  assert.ok(first, 'frame 0 is not blank');
-  for (const k of ['x0', 'y0', 'x1', 'y1']) assert.ok(Math.abs(first[k] - settled[k]) <= 4, `${k}: ${first[k]} vs ${settled[k]}`);
+  const tl = join(dir, 'timeline.json');
+  writeFileSync(tl, JSON.stringify({ width: 1080, height: 1350, fps: 30, duration: 2, items: [{ component: 'sticker', start: 0, end: 2, props: { text: 'WWWW', color: 'primary', y: 500, rotate: 0, size: 200 } }] }));
+  const snap = await shoot(dir, 'snap', tl, 1, {});
+  const b = bbox(snap);
+  const X = b.x0 + 20;
+  const Y = Math.round((b.y0 + b.y1) / 2);
+  const at = (im, x, y) => { const i = (y * im.width + x) * 4; return [im.data[i], im.data[i + 1], im.data[i + 2]]; };
+  const want = at(snap, X, Y);
+  assert.deepEqual(want, [0x24, 0x47, 0xFF]);
+  const decode = async (f) => { const png = join(dir, 'd.png'); await run(['-v', 'error', '-y', '-ss', '1', '-i', f, '-frames:v', '1', '-vf', 'format=rgb24,format=rgba', png]); return at(await readRgba(png), X, Y); };
+  const near = (got, label) => got.forEach((v, k) => assert.ok(Math.abs(v - want[k]) <= 4, `${label}: ${got} vs ${want}`));
+
+  const mov = join(dir, 'a.mov');
+  await render('alpha', { project: join(dir, 'proj'), timeline: tl, brand: BRAND, out: mov });
+  const car = join(dir, 'c.mp4');
+  await run(encodeSlideArgs({ mov, out: car, seconds: 2, color: '#EEF0FB', width: 1080, height: 1350, fps: 30 }));
+  near(await decode(car), 'carousel encode');
+
+  const src = join(dir, 'src.mp4');
+  await run(['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1080x1350:rate=30:duration=2', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', src]);
+  await run(['-v', 'error', '-y', '-i', src, '-vn', '-ar', '48000', join(dir, 'cut_audio.wav')]);
+  writeFileSync(join(dir, 'cutlist.json'), JSON.stringify({ source: src, segments: [[0, 2]] }));
+  const fin = join(dir, 'r.mp4');
+  await encode({ source: src, cutlist: join(dir, 'cutlist.json'), audio: join(dir, 'cut_audio.wav'), alpha: mov, timeline: tl, out: fin });
+  near(await decode(fin), 'reel encode');
 });

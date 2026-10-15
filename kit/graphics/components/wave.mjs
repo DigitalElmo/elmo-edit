@@ -29,7 +29,7 @@ export default {
     if (!p.instant) js.push(`tl.fromTo("${sel} .wv", {opacity:0, y:${u(40)}, scale:0.96}, {opacity:1, y:0, scale:1, duration:0.2, ease:"power3.out"}, ${q(start)});`);
     js.push(`(function(){const env=${jsLiteral(env)},shape=${jsLiteral(shape)},bars=document.querySelectorAll("${sel} .wv-bar"),o={f:0};tl.to(o,{f:${env.length - 1},duration:${q(env.length / fps)},ease:"none",onUpdate:function(){const k=Math.round(o.f),e=env[k]||0;bars.forEach(function(b,i){const wob=0.75+0.25*Math.sin(k*0.9+i*2.3);b.style.transform="scaleY("+Math.max(0.08,e*shape[i]*wob).toFixed(3)+")";});}},${q(start)});})();`);
     if (p.stamp) js.push(`tl.fromTo("${sel} .wv-stamp", {opacity:0, scale:2, rotation:-14}, {opacity:1, scale:1, rotation:-5, duration:0.18, ease:"power4.in"}, ${q(start + p.stampAt)});`);
-    js.push(`tl.to("${sel} .wv", {opacity:0, y:${u(-24)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
+    js.push(`tl.exit("${sel} .wv", {opacity:0, y:${u(-24)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
     const bars = Array.from({ length: p.bars }, () => '<span class="wv-bar"></span>').join('');
     const play = `<svg viewBox="0 0 24 24" width="${u(46)}" height="${u(46)}" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>`;
     const html = `<div class="wv-wrap" style="top:${y}px">

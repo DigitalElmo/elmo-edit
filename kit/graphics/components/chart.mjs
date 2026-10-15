@@ -48,7 +48,7 @@ export default {
       js.push(`(function(){const o={v:0};const el=document.querySelector("${sel} .ch-val-${i}");tl.to(o,{v:${b.value},duration:0.75,ease:"power3.out",onUpdate:function(){el.textContent=o.v.toLocaleString(${jsLiteral(locale)},{minimumFractionDigits:${b.dec},maximumFractionDigits:${b.dec}})+${jsLiteral(b.unit)};}},${at});})();`);
     });
     if (p.source) js.push(`tl.fromTo("${sel} .ch-src", {opacity:0}, {opacity:1, duration:0.2}, ${q(start + 0.6)});`);
-    js.push(`tl.to("${sel} .ch", {opacity:0, y:${u(-30)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
+    js.push(`tl.exit("${sel} .ch", {opacity:0, y:${u(-30)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
     const rows = bars.map((b, i) => `<div class="ch-row">
       <div class="ch-lab">${esc(b.label)}</div>
       <div class="ch-track"><div class="ch-bar ch-bar-${i}" style="background:${b.color}"></div><div class="ch-val ch-val-${i}">${esc(formatNumber(0, b.dec, locale))}${esc(b.unit)}</div></div>

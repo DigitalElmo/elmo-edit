@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from './helpers/fixtures.mjs';
 import { COMPONENTS } from '../kit/graphics/components/index.mjs';
 import { bandFit } from '../kit/graphics/components/receipt.mjs';
+import { readdirSync } from 'node:fs';
 import { build } from '../kit/graphics/build.mjs';
 import { dispatch, commands } from '../kit/tools/elmo.mjs';
 import { slugify, parseCarousel, slideTimeline, checkOutDir } from '../kit/tools/carousel.mjs';
@@ -89,7 +90,7 @@ test('build instantAll: entry tweens are written as end-state sets at 0; exits a
   await build({ timeline: tl, brand: BRAND, bg: 'paper', out: a });
   await build({ timeline: tl, brand: BRAND, bg: 'paper', out: b, instantAll: true });
   assert.doesNotMatch(readFileSync(a, 'utf8'), /__instantTl\(/);
-  assert.match(readFileSync(b, 'utf8'), /__instantTl\(tl, /);
+  assert.match(readFileSync(b, 'utf8'), /__instantTl\(tl\)/);
 });
 
 test('slugify and output-dir rules', () => {
@@ -112,11 +113,11 @@ test('parseCarousel: defaults, slide-1 instant, validation', () => {
   assert.equal(ok.carousel.width, 1080);
   assert.equal(ok.carousel.height, 1350);
   assert.equal(ok.carousel.background, 'paper');
-  const t1 = slideTimeline(ok.carousel, ok.carousel.slides[0], 0, { pad: 0.5 });
-  assert.equal(t1.duration, 6.5);
+  const t1 = slideTimeline(ok.carousel, ok.carousel.slides[0], 0);
+  assert.equal(t1.duration, 6);
   assert.equal(t1.items[0].start, 0);
-  assert.equal(t1.items[0].end, 6.5);
-  const t2 = slideTimeline(ok.carousel, ok.carousel.slides[1], 1, { pad: 0.5 });
+  assert.equal(t1.items[0].end, 6);
+  const t2 = slideTimeline(ok.carousel, ok.carousel.slides[1], 1);
   assert.equal(t2.items[0].end, 2);
   for (const [raw, re] of [
     [{ slides: [] }, /slides/],
@@ -135,4 +136,40 @@ test('the shipped example parses, uses a band receipt, and carousel is registere
   assert.ok(r.carousel.slides.some((s) => s.items.some((i) => i.component === 'receipt' && Array.isArray(i.props.band))));
   assert.ok(Object.hasOwn(commands, 'carousel'));
   assert.equal(existsSync(join(EXAMPLES, 'assets', 'test-card.png')), true);
+});
+
+test('slideTimeline makes asset paths absolute against the carousel folder (receipt image, broll)', () => {
+  const c = parseCarousel({ slides: [{ items: [{ component: 'receipt', props: { image: 'assets/a.png', title: 'plain' } }, { component: 'cutaway', broll: 'b/c.mp4', props: {} }] }] }).carousel;
+  const t = slideTimeline(c, c.slides[0], 0, { baseDir: '/x/my folder' });
+  assert.equal(t.items[0].props.image, resolve('/x/my folder', 'assets/a.png'));
+  assert.equal(t.items[1].broll, resolve('/x/my folder', 'b/c.mp4'));
+});
+
+test('checkOutDir: a file path gives a clear error', () => {
+  const d = tmpdir();
+  writeFileSync(join(d, 'f'), '1');
+  assert.throws(() => checkOutDir(join(d, 'f'), true), /is a file, not a folder/);
+});
+
+test('receipt band: start row past the image end warns', () => {
+  assert.match(receipt({ image: 'a.png', band: [700, 800] }).warnings.join(), /band starts at row 700/);
+});
+
+test('every component exit tween is written tl.exit (never tl.to near the end)', () => {
+  const dir = join(ROOT, 'kit', 'graphics', 'components');
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.mjs') && x !== 'index.mjs')) {
+    for (const [n, line] of readFileSync(join(dir, f), 'utf8').split('\n').entries()) {
+      assert.doesNotMatch(line, /tl\.to\(.*q\(end - /, `${f}:${n + 1} uses tl.to for an exit; use tl.exit`);
+    }
+  }
+});
+
+test('noExit build: tl.exit is a no-op on the page', async () => {
+  const dir = tmpdir();
+  const tl = join(dir, 't.json');
+  writeFileSync(tl, JSON.stringify({ width: 1080, height: 1350, duration: 2, items: [{ component: 'sticker', start: 0, end: 2, props: { text: 'Hi' } }] }));
+  await build({ timeline: tl, brand: BRAND, bg: 'paper', out: join(dir, 'a', 'index.html'), noExit: true });
+  await build({ timeline: tl, brand: BRAND, bg: 'paper', out: join(dir, 'b', 'index.html') });
+  assert.match(readFileSync(join(dir, 'a', 'index.html'), 'utf8'), /tl\.exit = \(\) => tl;/);
+  assert.match(readFileSync(join(dir, 'b', 'index.html'), 'utf8'), /tl\.exit = \(t, to, pos\) => tl\.to/);
 });

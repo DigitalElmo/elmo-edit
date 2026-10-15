@@ -62,7 +62,7 @@ export default {
       }
       if (st.zoom) js.push(`tl.fromTo("${sel} .ig-img-${st.slide} img", {scale:1}, {scale:${Number(st.zoom)}, transformOrigin:${jsLiteral(String(st.origin ?? '50% 50%'))}, duration:${Number(st.zoomDur ?? 2.4)}, ease:"power2.inOut", immediateRender:false}, ${q(st.at + (k > 0 ? 0.3 : 0))});`);
     });
-    js.push(`tl.to("${sel} .ig", {opacity:0, y:${u(-40)}, scale:0.96, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
+    js.push(`tl.exit("${sel} .ig", {opacity:0, y:${u(-40)}, scale:0.96, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
     const imgs = p.slides.map((s, i) => {
       const rel = ctx.asset?.(s);
       return `<div class="ig-img ig-img-${i}" style="width:${Wd}px;height:${Wd}px">${rel ? `<img src="${esc(rel)}" alt="" />` : ctx.placeholder('SLIDE')}</div>`;

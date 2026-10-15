@@ -25,7 +25,7 @@ export default {
       js.push(`tl.fromTo("${sel} .sr-ep", {opacity:0, scale:2.2, rotation:${rot - 20}}, {opacity:1, scale:1, rotation:${rot}, duration:0.2, ease:"power4.in"}, ${q(start + 0.4)});`);
       js.push(`tl.fromTo("${sel} .sr-badge", {x:0}, {x:${u(6)}, duration:0.04, ease:"none", yoyo:true, repeat:3}, ${q(start + 0.6)});`);
     }
-    js.push(`tl.to("${sel} .sr", {opacity:0, y:${u(-20)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
+    js.push(`tl.exit("${sel} .sr", {opacity:0, y:${u(-20)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
     const html = `<div class="sr-wrap" style="top:${y}px">
   <div class="sr">
     ${p.kicker ? `<div class="sr-kick">${esc(p.kicker)}</div>` : ''}

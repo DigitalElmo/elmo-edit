@@ -13,7 +13,7 @@ export default {
     const y = p.y ?? u(40);
     const js = [
       `tl.fromTo("${sel} .sticker-sm", {opacity:0, x:${u(-14)}}, {opacity:1, x:0, duration:0.16, ease:"power2.out"}, ${q(start)});`,
-      `tl.to("${sel} .sticker-sm", {opacity:0, duration:0.12, ease:"power1.in"}, ${q(end - 0.12)});`,
+      `tl.exit("${sel} .sticker-sm", {opacity:0, duration:0.12, ease:"power1.in"}, ${q(end - 0.12)});`,
     ];
     const html = `<div class="src-tag" style="left:${x}px;top:${y}px;transform:rotate(${Number(p.rotate)}deg)"><div class="sticker-sm">${esc(p.text)}</div></div>`;
     return { html, js: js.join('\n') };

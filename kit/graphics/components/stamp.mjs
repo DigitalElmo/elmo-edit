@@ -25,7 +25,7 @@ export default {
     [[-14, 0.04], [11, 0.04], [-7, 0.04], [4, 0.04], [0, 0.05]].forEach(([dx, d], i) =>
       js.push(`tl.to("${sel} .stamp-shake", {x:${u(dx)}, y:${u(dx / 2)}, duration:${d}, ease:"none"}, ${q(start + 0.17 + i * 0.04)});`));
     if (p.tag) js.push(`tl.fromTo("${sel} .stamp-tag", {opacity:0, scale:0.5, rotation:-16}, {opacity:1, scale:1, rotation:5, duration:0.26, ease:"back.out(2.6)"}, ${q(start + 0.32)});`);
-    js.push(`tl.to("${sel} .stamp-wrap", {opacity:0, scale:0.92, duration:0.16, ease:"power2.in"}, ${q(end - 0.16)});`);
+    js.push(`tl.exit("${sel} .stamp-wrap", {opacity:0, scale:0.92, duration:0.16, ease:"power2.in"}, ${q(end - 0.16)});`);
     const html = `<div class="stamp-wrap" style="top:${y}px">
   <div class="stamp-shake">
     <div class="stamp" style="font-size:${size}px">

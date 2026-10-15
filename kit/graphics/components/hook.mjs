@@ -27,7 +27,7 @@ export default {
       js.push(`tl.fromTo("${sel} .hook-l", {opacity:0, y:${u(22)}}, {opacity:1, y:0, duration:0.18, ease:"power3.out", stagger:0.06}, ${q(start + 0.06)});`);
       if (p.tag) js.push(`tl.fromTo("${sel} .hook-tag", {opacity:0, scale:0.6, rotation:-14}, {opacity:1, scale:1, rotation:-4, duration:0.26, ease:"back.out(2.4)"}, ${q(start + 0.2)});`);
     }
-    js.push(`tl.to("${sel} .hook-wrap", {opacity:0, y:${u(-24)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
+    js.push(`tl.exit("${sel} .hook-wrap", {opacity:0, y:${u(-24)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
     const line = (cls, text) => `<div class="hook-l ${cls}" style="font-size:${size}px">${esc(text)}</div>`;
     const tag = p.tag ? `<div class="hook-tag sticker-sm${instant ? ' is-static' : ''}">${esc(p.tag)}</div>` : '';
     const html = `<div class="hook-wrap" style="top:${y}px">
