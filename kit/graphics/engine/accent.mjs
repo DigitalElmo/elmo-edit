@@ -12,3 +12,7 @@ export function accentFont(item, name, brand) {
 export const finiteProp = (p, key, { min = -Infinity, max = Infinity, what = 'a number' } = {}) =>
   p[key] == null || (Number.isFinite(Number(p[key])) && Number(p[key]) >= min && Number(p[key]) <= max)
     ? [] : [`"${key}" must be ${what}`];
+
+// A number given as a number or a numeric string. Booleans, null, empty strings and arrays are rejected
+// (Number(true) would otherwise pass as 1).
+export const strictNum = (v) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && Number.isFinite(Number(v));

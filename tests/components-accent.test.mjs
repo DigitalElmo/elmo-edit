@@ -101,10 +101,14 @@ test('deeper prop checks: every number that reaches js or css must be finite and
     { component: 'mission', props: { title: 'T', size: -4, y: 'x' } },
     { component: 'lowerthird', props: { followAt: 'x', y: 'x' } },
     { component: 'igpost', props: { handle: 'h', slides: ['assets/test-card.png'], panel: 'neon' } },
+    { component: 'timer', props: { seconds: true } },
+    { component: 'wanted', props: { stars: true } },
   ]);
   assert.match(all, /item 0 \(timer\).*"seconds".*whole number/);
   assert.match(all, /item 1 \(timer\).*"seconds".*whole number/);
   assert.match(all, /item 2 \(timer\).*"seconds".*whole number/);
+  assert.match(all, /item 15 \(timer\).*"seconds"/);
+  assert.match(all, /item 16 \(wanted\).*"stars"/);
   assert.match(all, /item 3 \(timer\).*"y"/);
   assert.match(all, /item 3 \(timer\).*"side"/);
   assert.match(all, /item 4 \(wanted\).*"stars"/);
@@ -123,7 +127,7 @@ test('deeper prop checks: every number that reaches js or css must be finite and
   assert.match(all, /item 13 \(lowerthird\).*"followAt"/);
   assert.match(all, /item 13 \(lowerthird\).*"y"/);
   assert.match(all, /item 14 \(igpost\).*"panel"/);
-  assert.equal(validate([{ component: 'timer', props: { seconds: 30 } }, { component: 'igpost', props: { handle: 'h', slides: ['assets/test-card.png'], panel: 'sunset' } }]), '');
+  assert.equal(validate([{ component: 'timer', props: { seconds: 30 } }, { component: 'timer', props: { seconds: '12' } }, { component: 'wanted', props: { stars: '3' } }, { component: 'igpost', props: { handle: 'h', slides: ['assets/test-card.png'], panel: 'sunset' } }]), '');
 });
 
 test('accent font: falls back to the display font with a warning when the brand has none', () => {
@@ -257,7 +261,7 @@ test('lowerthird: slides in from the left edge, holds, slides out; bar sits in t
   assert.match(html, /class="lt" style="top:1400px;left:91px;width:884px"/);
   const wide = run('lowerthird', {}, { width: 1440, item: { start: 0, end: 4 } });
   assert.match(wide.js, /x:-1440/);
-  assert.match(wide.html, /top:1400px;left:121px;width:1179px|left:121px;width:1179px/);
+  assert.match(wide.html, /left:121px;width:1179px/);
   assert.match(run('lowerthird', { y: 333 }).html, /top:333px/);
   // follow flip is a layer swap at followAt (default start + 0.9), frame-snapped
   assert.match(run('lowerthird', {}, { item: { start: 0.01, end: 4 } }).js, /\.lt-pill-b", \{opacity:0\}, \{opacity:1, duration:0\.12, ease:"none"\}, 0\.9\)/);
@@ -323,8 +327,14 @@ test('unit rule: sizes scale with K, y is canvas px', () => {
   assert.match(run('wanted', { y: 321 }, { width: 1440 }).html, /class="wt" style="top:321px/);
   assert.match(run('mission', { title: 'T', y: 444 }, { width: 1440 }).html, /top:444px/);
   assert.match(run('timer', { seconds: 5, y: 555 }, { width: 1440 }).html, /top:555px/);
-  assert.match(run('timer', { seconds: 5 }, { width: 1440 }).html, /class="tm" style="top:320px;right:67px;width:533px;height:533px"/);
-  assert.match(run('timer', { seconds: 5, side: 'left' }).html, /left:50px;/);
+  // the dial (and its shadow, inside its own box) sits in the safe box: 91..975 at 1080, 121..1300 at 1440
+  for (const [width, left, safeW, size] of [[1080, 91, 884, 400], [1440, 121, 1179, 533]]) {
+    const r = run('timer', { seconds: 5 }, { width }).html;
+    const right = width - left - safeW;
+    assert.match(r, new RegExp(`class="tm" style="top:${width === 1080 ? 240 : 320}px;right:${right}px;width:${size}px;height:${size}px"`), `right ${width}`);
+    assert.equal(width - right, left + safeW, 'right edge is the safe-box right edge');
+    assert.match(run('timer', { seconds: 5, side: 'left' }, { width }).html, new RegExp(`style="top:\\d+px;left:${left}px;width:${size}px`), `left ${width}`);
+  }
 });
 
 test('no reel copy leaks in when optional text is omitted', () => {
@@ -354,10 +364,15 @@ test('styles: the pack palette is the only place hex colours live; components us
   // the same rule over every component source: no hex literal anywhere in components/*.mjs
   const cdir = join(ROOT, 'kit', 'graphics', 'components');
   for (const f of readdirSync(cdir)) assert.doesNotMatch(readFileSync(join(cdir, f), 'utf8').replace(/\/\/.*$/gm, ''), HEX, f);
-  // and no hex outside the one packs file anywhere under styles
-  for (const f of readdirSync(dir)) {
-    if (NEW.includes(f.replace('.css', ''))) continue;
-    assert.doesNotMatch(readFileSync(join(dir, f), 'utf8'), HEX, f);
+  // every css file under styles: hex only inside the one declared palette block
+  const all = [];
+  const walk = (d) => readdirSync(d, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(join(d, e.name)) : e.name.endsWith('.css') && all.push(join(d, e.name))));
+  walk(STYLES);
+  assert.ok(all.length > 25, 'scanned the whole styles tree');
+  for (const f of all) {
+    const css = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const without = f === join(STYLES, 'packs', 'accent.css') ? css.replace(/:root\s*\{[^}]*\}/, '') : css;
+    assert.doesNotMatch(without, HEX, f);
   }
 });
 

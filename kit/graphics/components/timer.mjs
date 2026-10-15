@@ -7,11 +7,10 @@
 // props: seconds (required, whole number 1 to 600), label (small line above the digits), sub (small
 // line below), unit (default "s"), doneLabel (default "Done"), side ('right' default | 'left'),
 // y (canvas px; default design 240). A warning is printed when the item is shorter than the count.
-import { finiteProp } from '../engine/accent.mjs';
+import { finiteProp, strictNum } from '../engine/accent.mjs';
 
 const SIZE = 400;
 const CIRC = Number((2 * Math.PI * 160).toFixed(2));
-const MARGIN = 50;
 
 export default {
   name: 'timer',
@@ -21,14 +20,14 @@ export default {
   validate(p) {
     const errs = [];
     const s = Number(p.seconds);
-    if (!(Number.isInteger(s) && s >= 1 && s <= 600)) errs.push('"seconds" must be a whole number from 1 to 600');
+    if (!(strictNum(p.seconds) && Number.isInteger(s) && s >= 1 && s <= 600)) errs.push('"seconds" must be a whole number from 1 to 600');
     if (!['left', 'right'].includes(p.side)) errs.push('"side" must be "left" or "right"');
     errs.push(...finiteProp(p, 'y', { what: 'a canvas y in px' }));
     return errs;
   },
   render(item, ctx) {
     const { props: p, start, end } = item;
-    const { u, q, esc, sel } = ctx;
+    const { u, q, esc, sel, W, SAFE_L, SAFE_W } = ctx;
     const seconds = Number(p.seconds);
     const y = p.y ?? u(240);
     const warnLen = Math.min(5, Math.ceil(seconds / 2));
@@ -53,7 +52,8 @@ export default {
     js.push(`tl.to("${sel} .tm", {scale:0.5, opacity:0, duration:0.3, ease:"back.in(2)"}, ${q(end - 0.3)});`);
     const len = String(seconds).length;
     const digitSize = u(Math.min(96, Math.floor(200 / (len * 0.6))));
-    const side = p.side === 'left' ? `left:${u(MARGIN)}px` : `right:${u(MARGIN)}px`;
+    // Inside the safe box (the dial's shadow is inside its own box): left edge = SAFE_L, right edge = SAFE_L + SAFE_W.
+    const side = p.side === 'left' ? `left:${SAFE_L}px` : `right:${W - SAFE_L - SAFE_W}px`;
     const html = `<div class="tm" style="top:${y}px;${side};width:${u(SIZE)}px;height:${u(SIZE)}px">
   <svg class="tm-dial" viewBox="0 0 ${SIZE} ${SIZE}" width="${u(SIZE)}" height="${u(SIZE)}" aria-hidden="true">
     <circle class="tm-shadow" cx="212" cy="212" r="186" />

@@ -3,7 +3,7 @@
 // stagger (seconds between stars, default 0.12), label (red sticker), y (canvas px; default design 260).
 // The star size shrinks so a long row still fits the safe width. Font: brand.fonts.accent.
 import { oddRepeat } from '../engine/html.mjs';
-import { accentFont, finiteProp } from '../engine/accent.mjs';
+import { accentFont, finiteProp, strictNum } from '../engine/accent.mjs';
 
 const GAP = 10;
 const MAX_STAR = 132;
@@ -17,7 +17,7 @@ export default {
   validate(p) {
     const errs = [];
     const n = Number(p.stars);
-    if (!(Number.isInteger(n) && n >= 1 && n <= 10)) errs.push('"stars" must be a whole number from 1 to 10');
+    if (!(strictNum(p.stars) && Number.isInteger(n) && n >= 1 && n <= 10)) errs.push('"stars" must be a whole number from 1 to 10');
     errs.push(...finiteProp(p, 'fillAt', { what: 'a time in seconds' }), ...finiteProp(p, 'stagger', { min: 0, what: 'a number of seconds, 0 or more' }),
       ...finiteProp(p, 'y', { what: 'a canvas y in px' }));
     return errs;
