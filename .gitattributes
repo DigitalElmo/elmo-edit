@@ -1,0 +1,9 @@
+# Keep LF line endings on every OS (Git for Windows defaults to CRLF on checkout).
+* text=auto eol=lf
+*.wav binary
+*.m4a binary
+*.mp4 binary
+*.mov binary
+*.png binary
+*.jpg binary
+*.woff2 binary
