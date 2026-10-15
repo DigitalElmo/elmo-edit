@@ -46,6 +46,11 @@ cd "<reel>" && node tools/elmo.mjs <command> ...
 If a command fails because ffmpeg, HyperFrames or its browser is missing, run `/elmo-edit:setup` (or
 `node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" doctor`) and come back.
 
+**Example brand check.** If a command prints `NOTICE: You're using the example Digital Elmo brand`, no brand of their own
+has been chosen: the reel will show @digital_elmo. Tell the user this in plain words and ask, **before rendering**,
+whether to make their own brand first (`/elmo-edit:brand`) or to carry on with the example on purpose (then
+`node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" brand use digital-elmo` records the choice and silences the notice).
+
 ## The pipeline
 
 ### 1. Prepare

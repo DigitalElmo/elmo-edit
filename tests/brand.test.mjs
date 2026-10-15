@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { tmpdir } from './helpers/fixtures.mjs';
 import { elmoHome } from '../kit/tools/lib/paths.mjs';
-import { loadBrand, validateBrand, brandCss, fontFiles, fontAssets, safeLeft, DEFAULT_BRAND } from '../kit/tools/lib/brand.mjs';
+import { loadBrand, validateBrand, brandCss, exampleBrandNotice, EXAMPLE_BRAND_NOTICE, EXAMPLE_MARKER, fontFiles, fontAssets, safeLeft, DEFAULT_BRAND } from '../kit/tools/lib/brand.mjs';
 
 function withHome(fn) {
   const home = tmpdir();
@@ -158,3 +158,37 @@ test('brand text token defaults to white and reaches the CSS', () => {
   assert.equal(DEFAULT_BRAND.colors.text, '#FFFFFF');
   assert.match(brandCss({ ...structuredClone(DEFAULT_BRAND), dir: tmpdir() }), /--text:#FFFFFF/);
 });
+
+test('brandCss escapes quotes and backslashes in font family names', () => {
+  const b = structuredClone(DEFAULT_BRAND);
+  b.dir = '/x';
+  b.fonts.display.family = "Bob's \\ Font";
+  const css = brandCss(b);
+  assert.ok(css.includes("--f-display:'Bob\\'s \\\\ Font', sans-serif"), css);
+  assert.ok(css.includes("@font-face{font-family:'Bob\\'s \\\\ Font'"), css);
+});
+
+test('example-brand notice: only when the shipped example is reached by default', () => withHome((home) => {
+  const roots = { kitRoot: join(home, 'nokit'), env: {} };
+  assert.match(EXAMPLE_BRAND_NOTICE, /example Digital Elmo brand/);
+  assert.match(EXAMPLE_BRAND_NOTICE, /@digital_elmo/);
+  assert.match(EXAMPLE_BRAND_NOTICE, /\/elmo-edit:brand/);
+  // nothing chosen: notice
+  assert.equal(exampleBrandNotice(undefined, roots), EXAMPLE_BRAND_NOTICE);
+  // named explicitly (even digital-elmo): none
+  assert.equal(exampleBrandNotice('digital-elmo', roots), null);
+  // brand use digital-elmo (activeBrand set): none
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ activeBrand: 'digital-elmo' }));
+  assert.equal(exampleBrandNotice(undefined, roots), null);
+  writeFileSync(join(home, 'config.json'), '{}');
+  assert.equal(exampleBrandNotice(undefined, roots), EXAMPLE_BRAND_NOTICE);
+  // opt-out for the demo
+  assert.equal(exampleBrandNotice(undefined, { ...roots, env: { ELMO_EXAMPLE_BRAND_OK: '1' } }), null);
+  // reel snapshot: notice only when it carries the marker
+  const kit = join(home, 'reel');
+  mkdirSync(join(kit, 'brand'), { recursive: true });
+  writeFileSync(join(kit, 'brand', 'brand.json'), '{}');
+  assert.equal(exampleBrandNotice(undefined, { kitRoot: kit, env: {} }), null);
+  writeFileSync(join(kit, 'brand', EXAMPLE_MARKER), 'x');
+  assert.equal(exampleBrandNotice(undefined, { kitRoot: kit, env: {} }), EXAMPLE_BRAND_NOTICE);
+}));

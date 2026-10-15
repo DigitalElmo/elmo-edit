@@ -19,6 +19,7 @@ import { build } from '../graphics/build.mjs';
 import { hf } from './lib/hf.mjs';
 import { run, probe } from './lib/ffmpeg.mjs';
 import { withLock } from './lib/lock.mjs';
+import { warnIfExampleBrand } from './lib/brand.mjs';
 
 export const USAGE = 'Usage: node render.mjs alpha|key|sample [--project graphics] [--timeline <file>] [--words <file>] [--brand <id|path>] [--workers N] [--out <file>] [--seconds 6] [--instant]';
 
@@ -116,6 +117,7 @@ export async function main(argv) {
   if (v.workers !== undefined && !/^(\d+|auto)$/.test(v.workers)) { console.error('--workers needs a number or auto'); return 1; }
   if (v.seconds !== undefined && !(Number(v.seconds) > 0)) { console.error('--seconds needs a positive number'); return 1; }
   try {
+    warnIfExampleBrand(v.brand);
     const r = await render(p[0], { ...v, seconds: v.seconds === undefined ? 6 : Number(v.seconds) });
     console.log(`rendered ${r.outputs.join(' and ')} (${r.info.width}x${r.info.height}, ${r.info.duration.toFixed(2)}s)`);
     return 0;

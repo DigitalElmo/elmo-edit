@@ -24,7 +24,7 @@ import { render } from './render.mjs';
 import { hf } from './lib/hf.mjs';
 import { run, probe } from './lib/ffmpeg.mjs';
 import { withLock } from './lib/lock.mjs';
-import { loadBrand } from './lib/brand.mjs';
+import { loadBrand, warnIfExampleBrand } from './lib/brand.mjs';
 import { BT709_TAGS } from './lib/filtergraph.mjs';
 
 export const USAGE = [
@@ -99,6 +99,7 @@ function load(file, brandArg) {
   // --brand is relative to the shell's folder; "brand" inside the file is relative to the file.
   let brand = brandArg;
   if (!brand && carousel.brand) brand = /[\\/]/.test(carousel.brand) || String(carousel.brand).toLowerCase().endsWith('.json') ? resolve(dir, carousel.brand) : carousel.brand;
+  warnIfExampleBrand(brand);
   const color = loadBrand(brand).colors[carousel.background];
   if (!/^#[0-9a-fA-F]{6}$/.test(String(color))) throw new Error(`brand colour "${carousel.background}" must be a 6-digit hex like #EEF0FB, got "${color}"`);
   return { path, dir, carousel, brand, color };

@@ -14,7 +14,7 @@ import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { isMain } from '../graphics/engine/args.mjs';
 import { KIT_ROOT, slugify } from './lib/paths.mjs';
-import { loadBrand } from './lib/brand.mjs';
+import { loadBrand, exampleBrandNotice, warnIfExampleBrand, EXAMPLE_MARKER } from './lib/brand.mjs';
 import { probe } from './lib/ffmpeg.mjs';
 import { makeManifest, writeManifest, MANIFEST } from './lib/manifest.mjs';
 import { npmCliScript } from './lib/hf.mjs';
@@ -108,7 +108,9 @@ export async function createReel(clipArg, { title, brand: brandArg, suffix = fal
 
   mkdirSync(dirname(dir), { recursive: true });
   cpSync(kitRoot, dir, { recursive: true, filter: (src) => shouldCopy(relative(kitRoot, src).split(sep).join('/')) });
-  snapshotBrand(brand, dir);
+  const snap = snapshotBrand(brand, dir);
+  // Remember that the example brand was only the default, so later renders in this reel keep the notice.
+  if (exampleBrandNotice(brandArg, { kitRoot })) writeFileSync(join(snap, EXAMPLE_MARKER), 'example brand reached by default\n');
   const manifest = makeManifest({ clip, title: name, brand: brand.id ?? 'default', kitRoot });
   writeManifest(dir, manifest);
   const timeline = { title: name, width: info.width, height: info.height, fps: info.fps, duration: r3(info.duration), items: [] };
@@ -153,6 +155,7 @@ export async function main(argv) {
   if (v.help) { console.log(USAGE); return 0; }
   if (p.length !== 1) { console.error(USAGE); return 1; }
   try {
+    warnIfExampleBrand(v.brand);
     const r = await createReel(p[0], { title: v.title, brand: v.brand, suffix: v.suffix, skipInstall: v['skip-install'] });
     for (const w of r.warnings) console.warn(`WARNING: ${w}`);
     console.log(nextSteps(r));

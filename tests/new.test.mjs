@@ -93,6 +93,19 @@ test('new copies the kit, writes reel.json + brand snapshot + timeline skeleton,
   assert.match(out, /Next/);
   // testsrc2 compresses to well under 8 Mbps.
   assert.ok(err.includes(COMPRESSED_WARNING), err);
+  // The example brand was only the default: say so, and remember it in the reel's snapshot.
+  assert.match(err, /NOTICE: You're using the example Digital Elmo brand/);
+  assert.ok(existsSync(join(reel, 'brand', '.example-default')));
+});
+
+test('new with --brand digital-elmo chosen explicitly prints no example-brand notice and no marker', async () => {
+  const dir = join(tmpdir(), 'clips explicit');
+  mkdirSync(dir, { recursive: true });
+  const clip = makeClip(dir, { seconds: 1, name: 'e.mp4' });
+  const { code, err } = await capture(() => main([clip, '--brand', 'digital-elmo', '--skip-install']));
+  assert.equal(code, 0, err);
+  assert.ok(!/example Digital Elmo brand/.test(err));
+  assert.equal(existsSync(join(dir, 'e-edit', 'brand', '.example-default')), false);
 });
 
 test('new refuses an existing folder, --suffix picks the next free name', async () => {

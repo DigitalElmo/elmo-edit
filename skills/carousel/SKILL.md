@@ -19,6 +19,11 @@ cd "${CLAUDE_PLUGIN_ROOT}/kit" && npm ci --no-audit --no-fund
 
 If rendering fails because HyperFrames or its browser is missing, run `/elmo-edit:setup`.
 
+**Example brand check.** If a command prints `NOTICE: You're using the example Digital Elmo brand`, no brand of their own
+has been chosen: the slides will show @digital_elmo. Tell the user this in plain words and ask, **before rendering**,
+whether to make their own brand first (`/elmo-edit:brand`) or to carry on with the example on purpose (then
+`node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" brand use digital-elmo` records the choice and silences the notice).
+
 ## 1. Plan the slides
 
 - Ask: images or animated video slides? (Images by default. Video slides loop each card's animation; slide 1 is always drawn

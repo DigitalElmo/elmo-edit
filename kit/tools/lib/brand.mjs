@@ -134,6 +134,30 @@ function resolveBrandFile(idOrPath, { kitRoot = KIT_ROOT, repoRoot = REPO_ROOT }
   ].join('\n'));
 }
 
+export const EXAMPLE_BRAND_NOTICE = "You're using the example Digital Elmo brand \u2014 your videos will show @digital_elmo. Run /elmo-edit:brand to make your own.";
+export const EXAMPLE_MARKER = '.example-default';
+
+// The notice text when the brand in use is the shipped example reached only by default, else null.
+// Not shown when a brand was named (--brand / "brand" in a carousel file, including digital-elmo),
+// when activeBrand is set in <ELMO_HOME>/config.json (`brand use digital-elmo` is a deliberate choice),
+// or when ELMO_EXAMPLE_BRAND_OK=1. A reel snapshot carries the answer in brand/.example-default,
+// written by `new` when the reel was made from the default example brand.
+export function exampleBrandNotice(idOrPath, { kitRoot = KIT_ROOT, repoRoot = REPO_ROOT, env = process.env } = {}) {
+  if (env.ELMO_EXAMPLE_BRAND_OK === '1' || idOrPath) return null;
+  if (existsSync(join(kitRoot, 'brand', 'brand.json'))) return existsSync(join(kitRoot, 'brand', EXAMPLE_MARKER)) ? EXAMPLE_BRAND_NOTICE : null;
+  const cfg = join(elmoHome(), 'config.json');
+  if (existsSync(cfg)) {
+    try { if (JSON.parse(readFileSync(cfg, 'utf8')).activeBrand) return null; } catch { /* bad config: ignore */ }
+  }
+  return existsSync(join(repoRoot, 'brands', 'digital-elmo', 'brand.json')) ? EXAMPLE_BRAND_NOTICE : null;
+}
+
+export function warnIfExampleBrand(idOrPath, opts) {
+  const n = exampleBrandNotice(idOrPath, opts);
+  if (n) console.warn(`NOTICE: ${n}`);
+  return n;
+}
+
 export function loadBrand(idOrPath, opts) {
   const file = resolveBrandFile(idOrPath, opts);
   const brand = deepMerge(DEFAULT_BRAND, readBrandFile(file));
