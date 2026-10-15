@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from './helpers/fixtures.mjs';
-import { sha256File, fitTimeline, demoPaths, download } from '../kit/tools/demo.mjs';
+import { sha256File, fitTimeline, demoPaths, download, preflightProblem, demo } from '../kit/tools/demo.mjs';
 import { COMPONENTS } from '../kit/graphics/components/index.mjs';
 import { validateTimeline } from '../kit/graphics/engine/validate.mjs';
 import { normalizeTimeline } from '../kit/graphics/engine/timeline.mjs';
@@ -79,4 +79,18 @@ test('download removes the partial file on a broken stream and explains timeouts
   const ok = async () => new Response('whole file');
   await download('https://example.invalid/x', dest, { fetchFn: ok });
   assert.equal(readFileSync(dest, 'utf8'), 'whole file');
+});
+
+test('demo preflight: no transcription engine or kit packages fails early naming the fix', async () => {
+  const ok = { ok: true, detail: 'fine' };
+  assert.equal(preflightProblem({ transcribe: ok, kit: ok }), null);
+  const mac = preflightProblem({ transcribe: { ok: false, detail: 'no transcription engine found' }, kit: ok }, 'darwin');
+  assert.match(mac, /no transcription engine found/);
+  assert.match(mac, /brew install whisper-cpp/);
+  const win = preflightProblem({ transcribe: { ok: false, detail: 'no engine' }, kit: ok }, 'win32');
+  assert.match(win, /whisper-bin-x64\.zip/);
+  assert.match(preflightProblem({ transcribe: ok, kit: { ok: false, detail: 'kit missing' } }, 'darwin'), /npm ci/);
+  const logs = [];
+  await assert.rejects(demo({ log: (m) => logs.push(m), checks: async () => ({ transcribe: { ok: false, detail: 'no transcription engine found' }, kit: ok }) }), /demo failed at step "preflight".*whisper/s);
+  assert.ok(!logs.some((l) => /downloading/.test(l)));
 });

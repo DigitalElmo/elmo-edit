@@ -5,20 +5,26 @@
 //
 // Required (exit 1 when any fails): Node >= 22; ffmpeg >= 7 (the encode passes its filter graph
 // as -/filter_complex <file>) with the libx264 and prores_ks encoders; ffprobe; the pinned
-// HyperFrames CLI (hyperframes doctor); its Chrome (hyperframes browser path).
-// Advisory: a transcription engine (whisper-cpp, reported by hyperframes doctor), the HDR tone-map
-// tier this ffmpeg allows (zscale / videotoolbox / fallback) and HyperFrames telemetry status.
-// --json prints {node, ffmpeg, ffprobe, hyperframes, browser, transcribe, hdr, telemetry},
+// HyperFrames CLI (hyperframes doctor); its Chrome (hyperframes browser path); the kit packages
+// (fonts and gsap in kit/node_modules); a usable transcription engine (whisper-cli on PATH or at
+// HYPERFRAMES_WHISPER_PATH, or the Parakeet model from `hyperframes models list`).
+// Advisory: the HDR tone-map tier this ffmpeg allows (zscale / videotoolbox / fallback) and
+// HyperFrames telemetry status.
+// --json prints {node, ffmpeg, ffprobe, hyperframes, browser, kit, transcribe, hdr, telemetry},
 // each {ok, version?, detail}.
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from '../graphics/engine/args.mjs';
 import { hfCommand, HF_VERSION } from './lib/hf.mjs';
 import { chooseHdrTier } from './lib/filtergraph.mjs';
+import { KIT_ROOT } from './lib/paths.mjs';
 
 export const USAGE = 'Usage: node elmo.mjs doctor [--json]';
-export const KEYS = ['node', 'ffmpeg', 'ffprobe', 'hyperframes', 'browser', 'transcribe', 'hdr', 'telemetry'];
-export const REQUIRED = ['node', 'ffmpeg', 'ffprobe', 'hyperframes', 'browser'];
+export const KEYS = ['node', 'ffmpeg', 'ffprobe', 'hyperframes', 'browser', 'kit', 'transcribe', 'hdr', 'telemetry'];
+export const REQUIRED = ['node', 'ffmpeg', 'ffprobe', 'hyperframes', 'browser', 'kit', 'transcribe'];
+export const KIT_PACKAGES = [['@fontsource'], ['gsap']];
 const MIN_NODE = 22;
 const MIN_FFMPEG = 7;
 
@@ -81,7 +87,15 @@ async function checkHdr(exec) {
   return { ok: label !== 'fallback', detail: `${label} - ${why.split(': ')[1]}` };
 }
 
-export async function runChecks({ exec = defaultExec, hfRun = defaultHf, nodeVersion = process.versions.node } = {}) {
+// The kit's fonts and gsap live in kit/node_modules (npm ci); carousels, overlays and brand checks need them.
+export function checkKit(kitRoot, exists = existsSync) {
+  const missing = KIT_PACKAGES.filter((p) => !exists(join(kitRoot, 'node_modules', ...p))).map((p) => p[0]);
+  return missing.length
+    ? { ok: false, detail: `kit packages not installed (missing ${missing.join(', ')} in ${join(kitRoot, 'node_modules')})` }
+    : { ok: true, detail: `kit packages installed in ${join(kitRoot, 'node_modules')}` };
+}
+
+export async function runChecks({ exec = defaultExec, hfRun = defaultHf, nodeVersion = process.versions.node, kitRoot = KIT_ROOT, exists = existsSync, env = process.env } = {}) {
   const out = {};
   const major = Number(String(nodeVersion).replace(/^v/, '').split('.')[0]);
   out.node = major >= MIN_NODE
@@ -106,12 +120,25 @@ export async function runChecks({ exec = defaultExec, hfRun = defaultHf, nodeVer
     ? { ok: true, detail: lastLine(br.stdout) }
     : { ok: false, detail: `no Chrome for HyperFrames yet: run npx --yes hyperframes@${HF_VERSION} browser ensure` };
 
+  out.kit = checkKit(kitRoot, exists);
+
+  // A usable engine: whisper-cli (PATH or /opt/homebrew/bin, as hyperframes doctor reports; or the
+  // file HYPERFRAMES_WHISPER_PATH points at) or the Parakeet model installed for HyperFrames.
   const whisper = find('whisper-cpp');
-  const parakeet = docJson?.checks?.find((c) => /parakeet/i.test(c.name));
-  const engine = [whisper, parakeet].find((c) => c?.ok);
+  const envPath = env.HYPERFRAMES_WHISPER_PATH;
+  let engine = null;
+  if (whisper?.ok) engine = `whisper-cpp: ${whisper.detail}`;
+  else if (envPath && exists(envPath)) engine = `whisper-cpp: ${envPath} (HYPERFRAMES_WHISPER_PATH)`;
+  else if (docJson) {
+    const models = await hfRun(['models', 'list', '--json']);
+    try {
+      const m = JSON.parse(models.stdout.slice(models.stdout.indexOf('{'))).models?.find((x) => x.engine === 'parakeet' && x.installed);
+      if (m) engine = `parakeet: ${m.model} installed`;
+    } catch { /* no model list */ }
+  }
   out.transcribe = engine
-    ? { ok: true, detail: `${engine.name}: ${engine.detail}` }
-    : { ok: false, detail: `no transcription engine found (${whisper?.detail ?? 'hyperframes doctor did not report whisper-cpp'}); HyperFrames downloads one on first transcribe if it can` };
+    ? { ok: true, detail: engine }
+    : { ok: false, detail: `no transcription engine found (${whisper?.detail ?? 'hyperframes doctor did not report whisper-cpp'}); the demo and every transcribe need one` };
 
   out.hdr = out.ffmpeg.ok || out.ffmpeg.version ? await checkHdr(exec) : { ok: false, detail: 'unknown: ffmpeg missing' };
 
@@ -126,7 +153,9 @@ export async function runChecks({ exec = defaultExec, hfRun = defaultHf, nodeVer
 
 export const exitCode = (r) => (REQUIRED.every((k) => r[k]?.ok) ? 0 : 1);
 
-export function installHints(r, platform = process.platform) {
+export const WINDOWS_WHISPER_HINT = 'whisper.cpp: download whisper-bin-x64.zip from https://github.com/ggml-org/whisper.cpp/releases/latest, unzip it to %LOCALAPPDATA%\\elmo-edit\\whisper, then set HYPERFRAMES_WHISPER_PATH to the whisper-cli.exe inside it';
+
+export function installHints(r, platform = process.platform, { kitRoot = KIT_ROOT } = {}) {
   const hints = [];
   const needNode = !r.node.ok;
   const needFf = !r.ffmpeg.ok || !r.ffprobe.ok;
@@ -142,6 +171,13 @@ export function installHints(r, platform = process.platform) {
   }
   if (!r.hyperframes.ok) hints.push(`npx --yes hyperframes@${HF_VERSION} doctor   (needs network the first time)`);
   if (r.hyperframes.ok && !r.browser.ok) hints.push(`npx --yes hyperframes@${HF_VERSION} browser ensure`);
+  if (r.kit && !r.kit.ok) hints.push(`cd "${kitRoot}" && npm ci --no-audit --no-fund`);
+  if (r.transcribe && !r.transcribe.ok) {
+    if (platform === 'darwin') hints.push('brew install whisper-cpp');
+    else if (platform === 'win32') hints.push(WINDOWS_WHISPER_HINT);
+    else hints.push('Install whisper.cpp so whisper-cli is on PATH (or set HYPERFRAMES_WHISPER_PATH to it)');
+    hints.push(`or the model route: npx --yes hyperframes@${HF_VERSION} models install parakeet   (about 640 MB; tested on Mac)`);
+  }
   return hints;
 }
 
@@ -164,7 +200,7 @@ export async function main(argv) {
   console.log(table(r));
   const hints = installHints(r);
   if (hints.length) console.log(`\nTo fix:\n${hints.map((h) => `  ${h}`).join('\n')}`);
-  console.log(exitCode(r) === 0 ? '\nEverything required is installed.' : '\nSomething required is missing (see FAIL above).');
+  console.log(exitCode(r) === 0 ? '\nEverything required is ready.' : '\nSomething required is missing (see FAIL above).');
   return exitCode(r);
 }
 

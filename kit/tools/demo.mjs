@@ -21,6 +21,7 @@ import { KIT_ROOT, elmoHome } from './lib/paths.mjs';
 import { run } from './lib/ffmpeg.mjs';
 import { createReel } from './new.mjs';
 import { finalName } from './encode.mjs';
+import { runChecks, installHints } from './doctor.mjs';
 
 export const USAGE = 'Usage: node elmo.mjs demo';
 const DEMO_DIR = join(KIT_ROOT, 'demo');
@@ -47,6 +48,17 @@ export function fitTimeline(tl, d) {
   out.items = (out.items ?? []).filter((it) => it.start < d - 0.25)
     .map((it) => ({ ...it, end: it.end >= old - 1e-6 ? d : Math.min(it.end, d) }));
   return out;
+}
+
+// Fails before any download when there is no transcription engine or the kit packages are missing,
+// naming the fix. Pure over a doctor result; null when fine.
+export function preflightProblem(r, platform = process.platform) {
+  const bad = [];
+  if (!r.transcribe?.ok) bad.push(r.transcribe);
+  if (!r.kit?.ok) bad.push(r.kit);
+  if (!bad.length) return null;
+  const hints = installHints({ ...r, node: { ok: true }, ffmpeg: { ok: true }, ffprobe: { ok: true }, hyperframes: { ok: true }, browser: { ok: true } }, platform);
+  return `${bad.map((b) => b.detail).join('; ')}. Fix: ${hints.join(' | ')}. Then run the demo again (node elmo.mjs doctor checks it).`;
 }
 
 export const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
@@ -101,18 +113,21 @@ export async function ensureExcerpt(src, out, use) {
 
 function runStep(reel, args) {
   return new Promise((res, rej) => {
-    const child = spawn(process.execPath, [join(reel, 'tools', 'elmo.mjs'), ...args], { cwd: reel, stdio: ['ignore', 'inherit', 'inherit'] });
+    const child = spawn(process.execPath, [join(reel, 'tools', 'elmo.mjs'), ...args], { cwd: reel, env: { ...process.env, ELMO_EXAMPLE_BRAND_OK: '1' }, stdio: ['ignore', 'inherit', 'inherit'] });
     child.on('error', rej);
     child.on('close', (code) => (code === 0 ? res() : rej(new Error(`exited ${code}`))));
   });
 }
 
-export async function demo({ log = console.log } = {}) {
+export async function demo({ log = console.log, checks = runChecks } = {}) {
   const source = JSON.parse(readFileSync(join(DEMO_DIR, 'source.json'), 'utf8'));
   const p = demoPaths();
   let step = 'download';
   const at = (name) => { step = name; log(`\n== ${name}`); };
   try {
+    at('preflight');
+    const problem = preflightProblem(await checks());
+    if (problem) throw new Error(problem);
     at('download');
     const src = await ensureSource(source, p.cache, { log });
     at('excerpt');

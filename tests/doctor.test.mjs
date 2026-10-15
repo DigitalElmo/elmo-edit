@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runChecks, parseFfmpegVersion, exitCode, installHints, KEYS, REQUIRED } from '../kit/tools/doctor.mjs';
+import { runChecks, parseFfmpegVersion, exitCode, installHints, checkKit, KEYS, REQUIRED } from '../kit/tools/doctor.mjs';
 
 const HF_DOCTOR = JSON.stringify({
   ok: false,
@@ -11,6 +11,8 @@ const HF_DOCTOR = JSON.stringify({
     { name: 'Docker', ok: false, detail: 'Not found' },
   ],
 });
+
+const KIT_OK = { kitRoot: '/kit', exists: () => true, env: {} };
 
 // Fake programs: everything present and new enough unless `missing`/`over` say otherwise.
 function fakes({ missing = [], over = {} } = {}) {
@@ -31,6 +33,7 @@ function fakes({ missing = [], over = {} } = {}) {
     'doctor --json': HF_DOCTOR,
     'browser path': '/x/chrome\n',
     'telemetry status': '\n  Status:     disabled\n  Source:     env\n',
+    'models list --json': JSON.stringify({ ok: true, models: [{ engine: 'whisper', model: 'small.en', installed: true }, { engine: 'parakeet', model: 'parakeet-tdt-0.6b-v3', installed: false }] }),
     ...over.hf,
   };
   const hfRun = async (args) => {
@@ -51,7 +54,7 @@ test('parseFfmpegVersion reads release, n-prefixed, static and git builds', () =
 });
 
 test('all present: every key ok, exit 0, hdr tier and telemetry reported', async () => {
-  const r = await runChecks({ ...fakes(), nodeVersion: '22.12.0' });
+  const r = await runChecks({ ...fakes(), ...KIT_OK, nodeVersion: '22.12.0' });
   assert.deepEqual(Object.keys(r), KEYS);
   for (const k of KEYS) assert.equal(typeof r[k].ok, 'boolean', k);
   for (const k of REQUIRED) assert.equal(r[k].ok, true, `${k}: ${r[k].detail}`);
@@ -63,30 +66,71 @@ test('all present: every key ok, exit 0, hdr tier and telemetry reported', async
 });
 
 test('old node, old ffmpeg, missing encoders and missing browser each fail', async () => {
-  assert.equal((await runChecks({ ...fakes(), nodeVersion: '20.11.0' })).node.ok, false);
-  const old = await runChecks({ ...fakes({ over: { 'ffmpeg -version': 'ffmpeg version 6.1.1 Copyright\n' } }), nodeVersion: '22.1.0' });
+  assert.equal((await runChecks({ ...fakes(), ...KIT_OK, nodeVersion: '20.11.0' })).node.ok, false);
+  const old = await runChecks({ ...fakes({ over: { 'ffmpeg -version': 'ffmpeg version 6.1.1 Copyright\n' } }), ...KIT_OK, nodeVersion: '22.1.0' });
   assert.equal(old.ffmpeg.ok, false);
   assert.match(old.ffmpeg.detail, /7/);
-  const noProres = await runChecks({ ...fakes({ over: { 'ffmpeg -hide_banner -encoders': ' V....D libx264  H.264\n' } }), nodeVersion: '22.1.0' });
+  const noProres = await runChecks({ ...fakes({ over: { 'ffmpeg -hide_banner -encoders': ' V....D libx264  H.264\n' } }), ...KIT_OK, nodeVersion: '22.1.0' });
   assert.equal(noProres.ffmpeg.ok, false);
   assert.match(noProres.ffmpeg.detail, /prores_ks/);
-  const noBrowser = await runChecks({ ...fakes({ missing: ['browser path'] }), nodeVersion: '22.1.0' });
+  const noBrowser = await runChecks({ ...fakes({ missing: ['browser path'] }), ...KIT_OK, nodeVersion: '22.1.0' });
   assert.equal(noBrowser.browser.ok, false);
   assert.equal(exitCode(noBrowser), 1);
 });
 
 test('missing ffmpeg/ffprobe/hyperframes fail with install hints per OS; hdr falls back', async () => {
-  const r = await runChecks({ ...fakes({ missing: ['ffmpeg', 'ffprobe'] }), nodeVersion: '22.1.0' });
+  const r = await runChecks({ ...fakes({ missing: ['ffmpeg', 'ffprobe'] }), ...KIT_OK, nodeVersion: '22.1.0' });
   assert.equal(r.ffmpeg.ok, false);
   assert.equal(r.ffprobe.ok, false);
   assert.equal(exitCode(r), 1);
   assert.ok(installHints(r, 'darwin').some((h) => h.includes('brew install node ffmpeg')));
   assert.ok(installHints(r, 'win32').some((h) => h.includes('winget install Gyan.FFmpeg')));
-  const noHf = await runChecks({ ...fakes({ missing: ['hyperframes'] }), nodeVersion: '22.1.0' });
+  const noHf = await runChecks({ ...fakes({ missing: ['hyperframes'] }), ...KIT_OK, nodeVersion: '22.1.0' });
   assert.equal(noHf.hyperframes.ok, false);
   assert.equal(exitCode(noHf), 1);
-  const plain = await runChecks({ ...fakes({ over: { 'ffmpeg -hide_banner -filters': '', 'ffmpeg -hide_banner -hwaccels': '' } }), nodeVersion: '22.1.0' });
+  const plain = await runChecks({ ...fakes({ over: { 'ffmpeg -hide_banner -filters': '', 'ffmpeg -hide_banner -hwaccels': '' } }), ...KIT_OK, nodeVersion: '22.1.0' });
   assert.equal(plain.hdr.detail.split(' ')[0], 'fallback');
-  assert.equal(exitCode(plain), 0); // hdr and transcribe are advisory
+  assert.equal(exitCode(plain), 0); // hdr is advisory
+});
+
+const NO_WHISPER = JSON.stringify({ ok: false, checks: [{ name: 'Version', ok: true, detail: '0.8.159' }, { name: 'whisper-cpp', ok: false, detail: 'Not found' }] });
+const noWhisper = (over = {}) => fakes({ over: { hf: { 'doctor --json': NO_WHISPER, ...over } } });
+
+test('transcribe is required: no whisper-cli and no Parakeet fails with per-OS hints', async () => {
+  const r = await runChecks({ ...noWhisper(), ...KIT_OK, nodeVersion: '22.1.0' });
+  assert.equal(r.transcribe.ok, false);
+  assert.ok(REQUIRED.includes('transcribe'));
+  assert.equal(exitCode(r), 1);
+  assert.ok(installHints(r, 'darwin').some((h) => h === 'brew install whisper-cpp'));
+  const win = installHints(r, 'win32').join('\n');
+  assert.match(win, /whisper-bin-x64\.zip/);
+  assert.match(win, /ggml-org\/whisper\.cpp/);
+  assert.match(win, /HYPERFRAMES_WHISPER_PATH/);
+  assert.match(win, /elmo-edit\\whisper/);
+  assert.ok(installHints(r, 'darwin').some((h) => /models install parakeet/.test(h)));
+});
+
+test('transcribe is ok through HYPERFRAMES_WHISPER_PATH or an installed Parakeet model', async () => {
+  const viaEnv = await runChecks({ ...noWhisper(), kitRoot: '/kit', exists: (p) => p === 'C:/w/whisper-cli.exe' || true, env: { HYPERFRAMES_WHISPER_PATH: 'C:/w/whisper-cli.exe' }, nodeVersion: '22.1.0' });
+  assert.equal(viaEnv.transcribe.ok, true);
+  assert.match(viaEnv.transcribe.detail, /HYPERFRAMES_WHISPER_PATH/);
+  const envMissing = await runChecks({ ...noWhisper(), kitRoot: '/kit', exists: (p) => !p.includes('whisper-cli'), env: { HYPERFRAMES_WHISPER_PATH: 'C:/nope/whisper-cli.exe' }, nodeVersion: '22.1.0' });
+  assert.equal(envMissing.transcribe.ok, false);
+  const models = JSON.stringify({ ok: true, models: [{ engine: 'parakeet', model: 'parakeet-tdt-0.6b-v3', installed: true }] });
+  const viaParakeet = await runChecks({ ...noWhisper({ 'models list --json': models }), ...KIT_OK, nodeVersion: '22.1.0' });
+  assert.equal(viaParakeet.transcribe.ok, true);
+  assert.match(viaParakeet.transcribe.detail, /parakeet/);
+});
+
+test('kit check: needs @fontsource and gsap in kit/node_modules; hint is npm ci in the kit folder', async () => {
+  assert.equal(checkKit('/k', () => true).ok, true);
+  const noGsap = checkKit('/k', (p) => !p.endsWith('gsap'));
+  assert.equal(noGsap.ok, false);
+  assert.match(noGsap.detail, /gsap/);
+  assert.equal(checkKit('/k', () => false).ok, false);
+  const r = await runChecks({ ...fakes(), kitRoot: '/k', exists: () => false, env: {}, nodeVersion: '22.1.0' });
+  assert.equal(r.kit.ok, false);
+  assert.equal(exitCode(r), 1);
+  assert.ok(installHints(r, 'darwin', { kitRoot: '/k' }).some((h) => h.includes('npm ci') && h.includes('/k')));
 });
 
