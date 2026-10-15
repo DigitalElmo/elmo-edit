@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from './helpers/fixtures.mjs';
@@ -93,4 +93,36 @@ test('resolveSfx finds plan sfx, extras with or without prefix, and kit files', 
   assert.equal(resolveSfx('extras/pop.wav', dir), join(dir, 'sfx', 'extras', 'pop.wav'));
   assert.equal(resolveSfx('boom.wav', dir), join(ROOT, 'kit', 'sfx', 'boom.wav'));
   assert.throws(() => resolveSfx('nothing.wav', dir), /not found/);
+});
+
+test('resolveSfx rejects traversal and absolute paths, and confines to the sfx folders', () => {
+  const dir = tmpdir();
+  mkdirSync(join(dir, 'sfx'), { recursive: true });
+  writeFileSync(join(dir, 'x.wav'), '');
+  writeFileSync(join(dir, 'sfx', 'ok.wav'), '');
+  assert.throws(() => resolveSfx('../x.wav', dir), /not allowed|not found/);
+  assert.throws(() => resolveSfx('../../x.wav', dir), /not allowed/);
+  assert.throws(() => resolveSfx('sub/../../x.wav', dir), /not allowed/);
+  assert.throws(() => resolveSfx(join(dir, 'x.wav'), dir), /not allowed/);
+  assert.throws(() => resolveSfx('x.wav', dir), /not found/); // no bare planDir fallback
+  assert.equal(resolveSfx('ok.wav', dir), join(dir, 'sfx', 'ok.wav'));
+});
+
+test('resolveSfx resolves extras/ prefix against the kit dir', () => {
+  const dir = tmpdir();
+  const kitExtras = join(ROOT, 'kit', 'sfx', 'extras');
+  mkdirSync(kitExtras, { recursive: true });
+  const f = join(kitExtras, 'zz_test_pop.wav');
+  writeFileSync(f, '');
+  try {
+    assert.equal(resolveSfx('extras/zz_test_pop.wav', dir), f);
+    assert.equal(resolveSfx('zz_test_pop.wav', dir), f);
+  } finally { rmSync(f, { force: true }); }
+});
+
+test('findLibrary walk skips node_modules and .git', () => {
+  const dir = tmpdir();
+  const hit = join(dir, 'home', '.claude', 'plugins', 'cache', 'node_modules', 'media-use', 'audio', 'assets', 'sfx');
+  mkdirSync(hit, { recursive: true });
+  assert.equal(findLibrary(join(dir, 'home')), null);
 });

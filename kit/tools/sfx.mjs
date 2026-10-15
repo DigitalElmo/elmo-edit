@@ -42,6 +42,7 @@ export function findLibrary(home = homedir()) {
     if (existsSync(hit)) return hit;
     if (depth === 0) return null;
     for (const d of subdirs(dir)) {
+      if (['node_modules', '.git'].includes(basename(d))) continue;
       const r = walk(d, depth - 1);
       if (r) return r;
     }

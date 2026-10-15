@@ -13,7 +13,7 @@
 // with a loud warning (PQ refuses the approximation unless --allow-approx-hdr).
 // The camera original is decoded once and encoded once (x264 High CRF 8 slow; --draft = veryfast CRF 20).
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from '../graphics/engine/args.mjs';
 import { resolveBrand } from '../graphics/build.mjs';
@@ -47,12 +47,17 @@ export async function hdrCaps() {
 // SFX file: the plan's own sfx/ folder (then its extras/), then the kit's bundled sfx/ (then extras/).
 // Entries may say "pop.wav" or "extras/pop.wav".
 export function resolveSfx(file, planDir) {
-  const tries = [
-    resolve(planDir, 'sfx', file), resolve(planDir, 'sfx', 'extras', file), resolve(planDir, file),
-    join(KIT_ROOT, 'sfx', file), join(KIT_ROOT, 'sfx', 'extras', file),
-  ];
+  const name = String(file ?? '');
+  if (!name || isAbsolute(name) || /^[a-zA-Z]:/.test(name) || name.split(/[\\/]/).includes('..')) {
+    throw new Error(`Sound effect "${name}" not allowed: use a file name from the sfx folder (no absolute paths or "..")`);
+  }
+  const bases = [resolve(planDir, 'sfx'), resolve(planDir, 'sfx', 'extras'), join(KIT_ROOT, 'sfx'), join(KIT_ROOT, 'sfx', 'extras')];
+  const tries = bases.map((b) => resolve(b, name)).filter((p, i) => {
+    const rel = relative(bases[i], p);
+    return rel && !rel.startsWith('..') && !isAbsolute(rel);
+  });
   const hit = tries.find((p) => existsSync(p));
-  if (!hit) throw new Error(`Sound effect "${file}" not found (looked in ${tries.join(', ')})`);
+  if (!hit) throw new Error(`Sound effect "${name}" not found (looked in ${tries.join(', ')})`);
   return hit;
 }
 
