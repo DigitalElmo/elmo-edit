@@ -1,17 +1,24 @@
 import { spawn } from 'node:child_process';
+import { dirname, join } from 'node:path';
 
 export const HF_VERSION = '0.8.159';
 
+// Pure: builds the command + arg array. On Windows, run npm's npx-cli.js with node
+// directly so no shell (and no quoting of paths with spaces) is involved.
+export function hfCommand(args, platform = process.platform) {
+  const base = ['--yes', `hyperframes@${HF_VERSION}`, ...args];
+  if (platform === 'win32') {
+    const npxCli = join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js');
+    return { cmd: process.execPath, args: [npxCli, ...base] };
+  }
+  return { cmd: 'npx', args: base };
+}
+
 // Runs the pinned HyperFrames CLI through npx. Arg array only, never a shell string.
 export function hf(args, { cwd } = {}) {
-  const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  const { cmd, args: full } = hfCommand(args);
   return new Promise((resolve, reject) => {
-    const child = spawn(npx, ['--yes', `hyperframes@${HF_VERSION}`, ...args], {
-      cwd,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      // npx.cmd cannot be spawned without a shell on Node >= 22 (CVE-2024-27980 fix).
-      shell: process.platform === 'win32',
-    });
+    const child = spawn(cmd, full, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => (stdout += d));

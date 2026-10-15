@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -59,4 +59,18 @@ test('ignores brands/digital-elmo, .git, node_modules, .superpowers', () => {
 
 test('skips binary extensions', () => {
   assert.equal(scrub(project({ 'a.png': NAME })).status, 0);
+});
+
+test('fails on windows home paths with single and double backslashes', () => {
+  const one = ['C:', 'Users', 'x'].join('\\');
+  const two = ['c:', 'users', 'x'].join('\\\\');
+  assert.equal(scrub(project({ 'a.md': one })).status, 1);
+  assert.equal(scrub(project({ 'a.md': two })).status, 1);
+});
+
+test('skips lockfiles and symlinks', () => {
+  const root = project({ 'package-lock.json': NAME, 'ok.md': 'fine' });
+  const outside = project({ 'secret.md': NAME });
+  try { symlinkSync(join(outside, 'secret.md'), join(root, 'link.md')); } catch { return; }
+  assert.equal(scrub(root).status, 0);
 });

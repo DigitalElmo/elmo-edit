@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 import { run, probe, writeFilterScript, loudness } from '../kit/tools/lib/ffmpeg.mjs';
-import { HF_VERSION } from '../kit/tools/lib/hf.mjs';
+import { HF_VERSION, hfCommand } from '../kit/tools/lib/hf.mjs';
 import { slugify, elmoHome, KIT_ROOT, REPO_ROOT } from '../kit/tools/lib/paths.mjs';
 import { makeClip, tmpdir } from './helpers/fixtures.mjs';
 
@@ -36,7 +38,8 @@ test('writeFilterScript round-trips', () => {
 
 test('loudness measures a tone', async () => {
   const l = await loudness(makeClip(tmpdir(), { name: 'tone.mp4' }));
-  for (const k of ['I', 'TP', 'LRA', 'thresh', 'offset']) assert.equal(typeof l[k], 'number', k);
+  for (const k of ['I', 'TP', 'LRA', 'thresh', 'offset']) assert.ok(Number.isFinite(l[k]), k);
+  assert.ok(l.I < 0 && l.I > -70, `I ${l.I}`);
 });
 
 test('paths helpers', () => {
@@ -45,4 +48,41 @@ test('paths helpers', () => {
   assert.ok(KIT_ROOT.endsWith('kit'));
   assert.ok(REPO_ROOT.length > 0);
   assert.equal(HF_VERSION, '0.8.159');
+});
+
+test('slugify falls back to reel for empty results', () => {
+  assert.equal(slugify('!!!'), 'reel');
+  assert.equal(slugify(''), 'reel');
+});
+
+test('probe reports rotation and swaps width/height', async () => {
+  const dir = tmpdir();
+  const src = makeClip(dir, { width: 320, height: 240, name: 'src.mp4' });
+  const out = join(dir, 'rot.mp4');
+  const r = spawnSync('ffmpeg', ['-y', '-v', 'error', '-display_rotation', '90', '-i', src, '-c', 'copy', out]);
+  assert.equal(r.status, 0);
+  const p = await probe(out);
+  assert.equal(Math.abs(p.rotation), 90);
+  assert.equal(p.width, 240);
+  assert.equal(p.height, 320);
+  assert.equal((await probe(src)).rotation, 0);
+});
+
+test('loudness throws a clear error on silent input', async () => {
+  const dir = tmpdir();
+  const out = join(dir, 'silent audio.mp4');
+  const r = spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '1', '-c:a', 'aac', out]);
+  assert.equal(r.status, 0);
+  await assert.rejects(loudness(out), /silent/i);
+});
+
+test('hfCommand keeps a path with spaces as one argument', () => {
+  const arg = 'C:\\My Reels\\clip with space.mp4';
+  const win = hfCommand(['render', arg], 'win32');
+  assert.equal(win.cmd, process.execPath);
+  assert.match(win.args[0], /npx-cli\.js$/);
+  assert.deepEqual(win.args.slice(1), ['--yes', `hyperframes@${HF_VERSION}`, 'render', arg]);
+  const mac = hfCommand(['render', arg], 'darwin');
+  assert.equal(mac.cmd, 'npx');
+  assert.deepEqual(mac.args, ['--yes', `hyperframes@${HF_VERSION}`, 'render', arg]);
 });
