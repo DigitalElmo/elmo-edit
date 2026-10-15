@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches: [main, build/v1]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  HF_VERSION: 0.8.159
+  HYPERFRAMES_NO_TELEMETRY: '1'
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: kit/package-lock.json
+
+      # Chrome for HyperFrames, the whisper model and the demo clip: all downloaded once per cache key.
+      - name: Cache HyperFrames browser, whisper model and demo clip
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/hyperframes/chrome
+            ~/.cache/hyperframes/whisper/models
+            ~/.elmo-edit/demo
+          key: hf-${{ runner.os }}-${{ runner.arch }}-${{ env.HF_VERSION }}-v1
+
+      - name: Install ffmpeg and whisper.cpp (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg whisper-cpp
+
+      # Gyan's full build: ffmpeg 7+ with libx264, prores_ks and zscale.
+      - name: Install ffmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg-full -y --no-progress
+
+      # HyperFrames finds whisper-cli on PATH or through HYPERFRAMES_WHISPER_PATH; on Windows use
+      # the official prebuilt binary from the whisper.cpp releases.
+      - name: Install whisper.cpp (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'whisper'
+          $zip = Join-Path $env:RUNNER_TEMP 'whisper-bin-x64.zip'
+          Invoke-WebRequest -Uri 'https://github.com/ggml-org/whisper.cpp/releases/latest/download/whisper-bin-x64.zip' -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          $exe = Get-ChildItem -Path $dir -Recurse -Filter 'whisper-cli.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'whisper-cli.exe not found in the release zip' }
+          "HYPERFRAMES_WHISPER_PATH=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          & $exe.FullName --help | Select-Object -First 3
+
+      - name: Install kit packages
+        working-directory: kit
+        run: npm ci --no-audit --no-fund
+
+      - name: HyperFrames browser
+        run: npx --yes hyperframes@$HF_VERSION browser ensure
+
+      - name: Doctor
+        run: node kit/tools/elmo.mjs doctor
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Personal-data scrub
+        run: npm run scrub
+
+      - name: Render tests
+        run: npm run test:render
+
+      - name: Fetch demo clip (cached)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: >
+          node --input-type=module -e "import { ensureSource } from './kit/tools/demo.mjs';
+          import { readFileSync } from 'node:fs'; import { homedir } from 'node:os'; import { join } from 'node:path';
+          await ensureSource(JSON.parse(readFileSync('kit/demo/source.json', 'utf8')), join(homedir(), '.elmo-edit', 'demo'));"
+
+      - name: End-to-end demo
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: npm run test:e2e
+
+      - name: Plugin manifest validation
+        run: npx --yes @anthropic-ai/claude-code plugin validate . --strict
