@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 // Commands register here as {name: () => import('./x.mjs')}; each module exports main(argv).
 export const commands = {
   proof: () => import('./proof.mjs'),
+  transcribe: () => import('./transcribe.mjs'),
+  cut: () => import('./cut.mjs'),
 };
 
 export async function dispatch(argv) {
