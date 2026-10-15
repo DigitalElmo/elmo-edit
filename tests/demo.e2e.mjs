@@ -1,12 +1,13 @@
 // End to end: `elmo demo` downloads (or reuses) the demo clip and runs a whole Light edit.
-// ELMO_HOME is a temp folder so the run never touches the real ~/.elmo-edit work folder; the
-// download cache is reused from ELMO_DEMO_CACHE, else ~/.elmo-edit/demo when it already holds it.
+// ELMO_HOME and the download cache are temp folders, so the run never writes to ~/.elmo-edit. A
+// downloaded clip already in ELMO_DEMO_CACHE or ~/.elmo-edit/demo is copied in (demo checks its
+// sha256) to save the download; otherwise the demo downloads it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from './helpers/fixtures.mjs';
 
@@ -22,9 +23,12 @@ function probe(file) {
 
 test('demo runs a Light edit end to end and writes a FINAL at the clip size', { timeout: 20 * 60_000 }, () => {
   const home = tmpdir();
-  const sharedCache = join(homedir(), '.elmo-edit', 'demo');
-  const cache = process.env.ELMO_DEMO_CACHE
-    || (existsSync(join(sharedCache, 'demo-source.ogv')) ? sharedCache : join(home, 'demo'));
+  const cache = join(home, 'download cache');
+  mkdirSync(cache, { recursive: true });
+  const name = `demo-source${extname(new URL(SOURCE.fileUrl).pathname)}`;
+  const cached = [process.env.ELMO_DEMO_CACHE, join(homedir(), '.elmo-edit', 'demo')].filter(Boolean)
+    .map((d) => join(d, name)).find((p) => existsSync(p));
+  if (cached) copyFileSync(cached, join(cache, name));
   const r = spawnSync(process.execPath, [ELMO, 'demo'], {
     encoding: 'utf8', env: { ...process.env, ELMO_HOME: home, ELMO_DEMO_CACHE: cache }, maxBuffer: 64 * 1024 * 1024,
   });

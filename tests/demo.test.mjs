@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from './helpers/fixtures.mjs';
-import { sha256File, fitTimeline, demoPaths } from '../kit/tools/demo.mjs';
+import { sha256File, fitTimeline, demoPaths, download } from '../kit/tools/demo.mjs';
 import { COMPONENTS } from '../kit/graphics/components/index.mjs';
 import { validateTimeline } from '../kit/graphics/engine/validate.mjs';
 import { normalizeTimeline } from '../kit/graphics/engine/timeline.mjs';
@@ -64,4 +64,19 @@ test('demoPaths: work under ELMO_HOME, download cache overridable', () => {
   assert.equal(p.cache, join('h', 'home', 'demo'));
   assert.equal(p.work, join('h', 'home', 'demo', 'work'));
   assert.equal(demoPaths({ home: 'h', env: { ELMO_DEMO_CACHE: join('c', 'd') } }).cache, join('c', 'd'));
+});
+
+test('download removes the partial file on a broken stream and explains timeouts', async () => {
+  const dest = join(tmpdir(), 'clip.ogv');
+  const broken = async () => new Response(new ReadableStream({
+    start(c) { c.enqueue(new TextEncoder().encode('partial')); c.error(new Error('connection reset')); },
+  }));
+  await assert.rejects(download('https://example.invalid/x', dest, { fetchFn: broken }), /download failed \(connection reset\)/);
+  assert.equal(existsSync(`${dest}.part`), false);
+  assert.equal(existsSync(dest), false);
+  const slow = async () => { const e = new Error('timed out'); e.name = 'TimeoutError'; throw e; };
+  await assert.rejects(download('https://example.invalid/x', dest, { fetchFn: slow, timeoutMs: 60_000 }), /within 1 min/);
+  const ok = async () => new Response('whole file');
+  await download('https://example.invalid/x', dest, { fetchFn: ok });
+  assert.equal(readFileSync(dest, 'utf8'), 'whole file');
 });

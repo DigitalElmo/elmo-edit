@@ -1,15 +1,25 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 export const HF_VERSION = '0.8.159';
 
-// Pure: builds the command + arg array. On Windows, run npm's npx-cli.js with node
-// directly so no shell (and no quoting of paths with spaces) is involved.
-export function hfCommand(args, platform = process.platform) {
+// On Windows, npm's own JS entry point (npm-cli.js / npx-cli.js) run with node, so no shell (and
+// no quoting of paths with spaces) is involved. Looks next to node.exe first, then beside the
+// npm_execpath npm sets for scripts; throws naming the file when neither exists.
+export function npmCliScript(name, { execPath = process.execPath, env = process.env, exists = existsSync } = {}) {
+  const tries = [join(dirname(execPath), 'node_modules', 'npm', 'bin', name)];
+  if (env.npm_execpath) tries.push(join(dirname(env.npm_execpath), name));
+  const hit = tries.find((p) => exists(p));
+  if (!hit) throw new Error(`Cannot find npm's ${name} (looked in ${tries.join(', ')}). Reinstall Node.js LTS (it ships npm), e.g. winget install OpenJS.NodeJS.LTS`);
+  return hit;
+}
+
+// Pure (filesystem lookup injectable): builds the command + arg array.
+export function hfCommand(args, platform = process.platform, opts = {}) {
   const base = ['--yes', `hyperframes@${HF_VERSION}`, ...args];
   if (platform === 'win32') {
-    const npxCli = join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js');
-    return { cmd: process.execPath, args: [npxCli, ...base] };
+    return { cmd: opts.execPath ?? process.execPath, args: [npmCliScript('npx-cli.js', opts), ...base] };
   }
   return { cmd: 'npx', args: base };
 }

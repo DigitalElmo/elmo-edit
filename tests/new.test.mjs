@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeClip, tmpdir } from './helpers/fixtures.mjs';
@@ -42,10 +42,13 @@ test('shouldCopy leaves out installs, renders, built pages and lock files', () =
 });
 
 test('npmCommand runs npm-cli.js with node on Windows and npm elsewhere', () => {
-  const w = npmCommand(['ci'], 'win32');
+  const w = npmCommand(['ci'], 'win32', { exists: () => true });
   assert.equal(w.cmd, process.execPath);
   assert.match(w.args[0], /npm-cli\.js$/);
   assert.deepEqual(w.args.slice(1), ['ci']);
+  const viaEnv = npmCommand(['ci'], 'win32', { env: { npm_execpath: join('D:', 'npm', 'bin', 'npm-cli.js') }, exists: (p) => p.startsWith('D:') });
+  assert.equal(viaEnv.args[0], join('D:', 'npm', 'bin', 'npm-cli.js'));
+  assert.throws(() => npmCommand(['ci'], 'win32', { env: {}, exists: () => false }), /Cannot find npm's npm-cli\.js/);
   assert.deepEqual(npmCommand(['ci'], 'darwin'), { cmd: 'npm', args: ['ci'] });
 });
 
@@ -120,4 +123,41 @@ test('elmo.mjs registers new, doctor and demo', async () => {
   const { code, err } = await capture(() => dispatch(['nope']));
   assert.equal(code, 1);
   for (const c of ['new', 'doctor', 'demo']) assert.match(err, new RegExp(`\\b${c}\\b`));
+});
+
+test('overwrite only replaces an earlier reel folder', async () => {
+  const dir = join(tmpdir(), 'overwrite');
+  mkdirSync(dir, { recursive: true });
+  const clip = makeClip(dir, { seconds: 1, name: 'o.mp4' });
+  const other = join(dir, 'not a reel');
+  mkdirSync(other);
+  writeFileSync(join(other, 'keep.txt'), 'x');
+  await assert.rejects(createReel(clip, { dest: other, overwrite: true, skipInstall: true, quiet: true }), /not a reel folder/);
+  assert.ok(existsSync(join(other, 'keep.txt')));
+  const work = join(dir, 'work');
+  await createReel(clip, { dest: work, overwrite: true, skipInstall: true, quiet: true });
+  writeFileSync(join(work, 'stale.txt'), 'x');
+  await createReel(clip, { dest: work, overwrite: true, skipInstall: true, quiet: true });
+  assert.equal(existsSync(join(work, 'stale.txt')), false);
+  assert.ok(existsSync(join(work, 'reel.json')));
+});
+
+test('brand snapshot prefixes font files by role so same-named files do not collide', async () => {
+  const dir = join(tmpdir(), 'fonts clash');
+  const bdir = join(dir, 'my brand');
+  mkdirSync(join(bdir, 'a'), { recursive: true });
+  mkdirSync(join(bdir, 'b'), { recursive: true });
+  writeFileSync(join(bdir, 'a', 'font.woff2'), 'AAA');
+  writeFileSync(join(bdir, 'b', 'font.woff2'), 'BBB');
+  writeFileSync(join(bdir, 'brand.json'), JSON.stringify({ id: 'clash', fonts: {
+    display: { family: 'Disp', file: 'a/font.woff2', weights: [800] },
+    body: { family: 'Body', file: 'b/font.woff2', weights: [500] },
+  } }));
+  const clip = makeClip(dir, { seconds: 1, name: 'f.mp4' });
+  const r = await createReel(clip, { brand: bdir, skipInstall: true, quiet: true });
+  const b = JSON.parse(readFileSync(join(r.dir, 'brand', 'brand.json'), 'utf8'));
+  assert.equal(b.fonts.display.file, 'fonts/display-font.woff2');
+  assert.equal(b.fonts.body.file, 'fonts/body-font.woff2');
+  assert.equal(readFileSync(join(r.dir, 'brand', 'fonts', 'display-font.woff2'), 'utf8'), 'AAA');
+  assert.equal(readFileSync(join(r.dir, 'brand', 'fonts', 'body-font.woff2'), 'utf8'), 'BBB');
 });

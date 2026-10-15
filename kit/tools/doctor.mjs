@@ -47,13 +47,13 @@ export function parseFfmpegVersion(text) {
   return { version: m[1], major: n ? Number(n[1]) : null };
 }
 
-const firstLine = (s) => String(s).trim().split('\n').filter(Boolean).at(-1) ?? '';
+const lastLine = (s) => String(s).trim().split('\n').filter(Boolean).at(-1) ?? '';
 
 async function checkFfmpeg(exec) {
   const v = await exec('ffmpeg', ['-version']);
   if (v.code !== 0) return { ok: false, detail: 'ffmpeg not found on PATH' };
   const pv = parseFfmpegVersion(v.stdout);
-  if (!pv) return { ok: false, detail: `cannot read the ffmpeg version: ${firstLine(v.stdout)}` };
+  if (!pv) return { ok: false, detail: `cannot read the ffmpeg version: ${lastLine(v.stdout)}` };
   if (pv.major !== null && pv.major < MIN_FFMPEG) return { ok: false, version: pv.version, detail: `ffmpeg ${pv.version} is too old: version ${MIN_FFMPEG} or newer is needed` };
   const enc = await exec('ffmpeg', ['-hide_banner', '-encoders']);
   const missing = ['libx264', 'prores_ks'].filter((e) => !new RegExp(`\\s${e}\\s`).test(enc.stdout));
@@ -95,15 +95,15 @@ export async function runChecks({ exec = defaultExec, hfRun = defaultHf, nodeVer
   try { docJson = JSON.parse(doc.stdout.slice(doc.stdout.indexOf('{'))); } catch { /* not JSON */ }
   const find = (name) => docJson?.checks?.find((c) => c.name === name);
   if (!docJson) {
-    out.hyperframes = { ok: false, detail: `hyperframes@${HF_VERSION} did not run (npx needs network the first time): ${firstLine(doc.stderr || doc.stdout)}` };
+    out.hyperframes = { ok: false, detail: `hyperframes@${HF_VERSION} did not run (npx needs network the first time): ${lastLine(doc.stderr || doc.stdout)}` };
   } else {
     const ver = find('Version');
     out.hyperframes = { ok: true, version: HF_VERSION, detail: `hyperframes ${ver?.detail ?? HF_VERSION}` };
   }
 
   const br = docJson ? await hfRun(['browser', 'path']) : { code: 1, stdout: '', stderr: '' };
-  out.browser = br.code === 0 && firstLine(br.stdout)
-    ? { ok: true, detail: firstLine(br.stdout) }
+  out.browser = br.code === 0 && lastLine(br.stdout)
+    ? { ok: true, detail: lastLine(br.stdout) }
     : { ok: false, detail: `no Chrome for HyperFrames yet: run npx --yes hyperframes@${HF_VERSION} browser ensure` };
 
   const whisper = find('whisper-cpp');

@@ -16,7 +16,8 @@ import { isMain } from '../graphics/engine/args.mjs';
 import { KIT_ROOT, slugify } from './lib/paths.mjs';
 import { loadBrand } from './lib/brand.mjs';
 import { probe } from './lib/ffmpeg.mjs';
-import { makeManifest, writeManifest } from './lib/manifest.mjs';
+import { makeManifest, writeManifest, MANIFEST } from './lib/manifest.mjs';
+import { npmCliScript } from './lib/hf.mjs';
 
 export const USAGE = 'Usage: node elmo.mjs new <clip> [--title "..."] [--brand <id|path>] [--suffix] [--skip-install]';
 export const COMPRESSED_WARNING = 'This looks compressed. Ask for the camera original if you have it.';
@@ -37,9 +38,9 @@ export function shouldCopy(rel) {
 }
 
 // Same no-shell approach as hf.mjs: on Windows run npm's own npm-cli.js with node.
-export function npmCommand(args, platform = process.platform) {
+export function npmCommand(args, platform = process.platform, opts = {}) {
   if (platform === 'win32') {
-    return { cmd: process.execPath, args: [join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'), ...args] };
+    return { cmd: opts.execPath ?? process.execPath, args: [npmCliScript('npm-cli.js', opts), ...args] };
   }
   return { cmd: 'npm', args };
 }
@@ -68,11 +69,12 @@ export function snapshotBrand(brand, reelDir) {
   const snap = join(reelDir, 'brand');
   mkdirSync(snap, { recursive: true });
   const { dir, ...data } = structuredClone(brand);
-  for (const f of Object.values(data.fonts ?? {})) {
+  for (const [role, f] of Object.entries(data.fonts ?? {})) {
     if (!f?.file) continue;
     const src = isAbsolute(f.file) ? f.file : join(dir, f.file);
     if (!existsSync(src)) throw new Error(`Brand font not found: ${src}`);
-    const rel = isAbsolute(f.file) || f.file.split(/[\\/]/).includes('..') ? `fonts/${basename(src)}` : f.file.replace(/\\/g, '/');
+    // Prefixed by role (fonts/display-x.woff2) so two fonts with the same file name cannot collide.
+    const rel = `fonts/${role}-${basename(src)}`;
     const dest = join(snap, ...rel.split('/'));
     mkdirSync(dirname(dest), { recursive: true });
     copyFileSync(src, dest);
@@ -91,7 +93,11 @@ export async function createReel(clipArg, { title, brand: brandArg, suffix = fal
   const brand = loadBrand(brandArg);
   const name = title?.trim() || basename(clip, extname(clip));
   let dir = dest ? resolve(dest) : join(dirname(clip), `${slugify(name)}-edit`);
-  if (dest && overwrite) rmSync(dir, { recursive: true, force: true });
+  if (dest && overwrite && existsSync(dir)) {
+    // Only ever replaces an earlier reel folder (the demo's work folder), never anything else.
+    if (!existsSync(join(dir, MANIFEST))) throw new Error(`Refusing to replace ${dir}: it is not a reel folder (no ${MANIFEST})`);
+    rmSync(dir, { recursive: true, force: true });
+  }
   dir = pickDest(dir, suffix);
 
   const warnings = [];

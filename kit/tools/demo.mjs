@@ -49,12 +49,21 @@ export function fitTimeline(tl, d) {
   return out;
 }
 
-async function download(url, dest) {
-  const res = await fetch(url, { headers: { 'user-agent': USER_AGENT }, redirect: 'follow' });
-  if (!res.ok || !res.body) throw new Error(`download failed: HTTP ${res.status} for ${url}`);
+export const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
+
+// Streams to <dest>.part and renames on success; a failed or timed-out download leaves nothing behind.
+export async function download(url, dest, { timeoutMs = DOWNLOAD_TIMEOUT_MS, fetchFn = fetch } = {}) {
   const part = `${dest}.part`;
-  await pipeline(Readable.fromWeb(res.body), createWriteStream(part));
-  renameSync(part, dest);
+  try {
+    const res = await fetchFn(url, { headers: { 'user-agent': USER_AGENT }, redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    await pipeline(Readable.fromWeb(res.body), createWriteStream(part));
+    renameSync(part, dest);
+  } catch (e) {
+    rmSync(part, { force: true });
+    const why = e?.name === 'TimeoutError' ? `no complete download within ${Math.round(timeoutMs / 60_000)} min` : e.message;
+    throw new Error(`download failed (${why}) for ${url}. Check your internet connection and run the demo again.`);
+  }
 }
 
 // The downloaded file, verified. Re-downloads once when a cached copy does not match.
