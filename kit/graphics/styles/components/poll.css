@@ -1,0 +1,15 @@
+/* Poll: two stacked choice cards (14 px shadow), centred; wrap padded 14 px on the right. */
+.pl-wrap { position: absolute; left: 0; right: 0; padding-right: 14px; display: flex; justify-content: center; }
+.pl { width: var(--safe-w); display: flex; flex-direction: column; align-items: center; }
+.pl-tag { margin-bottom: 30px; transform: rotate(-4deg); }
+.pl-choice { position: relative; align-self: stretch; display: flex; align-items: center; gap: 26px; padding: 26px 30px; background: var(--text);
+  border: 6px solid var(--ink); border-radius: 22px; box-shadow: 14px 14px 0 var(--ink); color: var(--ink); }
+.pl-key { flex: none; width: 92px; height: 92px; border-radius: 16px; background: var(--highlight); border: 5px solid var(--ink); color: var(--ink);
+  display: flex; align-items: center; justify-content: center; font-family: var(--f-display); font-weight: 800; font-size: 60px; line-height: 1; }
+.pl-key-b { background: var(--primary); color: var(--text); }
+.pl-txt { text-wrap: balance; font-family: var(--f-display); font-weight: 800; font-size: 62px; line-height: 0.98; letter-spacing: -0.025em; color: var(--ink); text-transform: uppercase; }
+.pl-or { position: relative; z-index: 2; width: 110px; margin: -6px 0; text-align: center; background: var(--ink); color: var(--highlight);
+  border-radius: 999px; padding: 8px 0 10px; font-family: var(--f-display); font-weight: 800; font-size: 40px; line-height: 1; letter-spacing: 0.02em; }
+.pl-cta { display: flex; align-items: center; gap: 12px; margin-top: 40px; width: max-content; background: var(--ink); color: var(--text); border-radius: 999px;
+  box-shadow: 8px 8px 0 var(--primary); padding: 14px 30px 14px 34px; font-family: var(--f-display); font-weight: 800; font-size: 44px; line-height: 1; }
+.pl-arrow { color: var(--highlight); display: block; }

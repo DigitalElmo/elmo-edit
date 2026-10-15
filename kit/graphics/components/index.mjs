@@ -31,5 +31,14 @@ import hook from './hook.mjs';
 import sticker from './sticker.mjs';
 import toptitle from './toptitle.mjs';
 import tag from './tag.mjs';
+import stamp from './stamp.mjs';
+import stat from './stat.mjs';
+import quote from './quote.mjs';
+import series from './series.mjs';
+import versus from './versus.mjs';
+import checklist from './checklist.mjs';
+import endcard from './endcard.mjs';
+import poll from './poll.mjs';
+import step from './step.mjs';
 
-export const COMPONENTS = { hook, sticker, toptitle, tag };
+export const COMPONENTS = { hook, sticker, toptitle, tag, stamp, stat, quote, series, versus, checklist, endcard, poll, step };

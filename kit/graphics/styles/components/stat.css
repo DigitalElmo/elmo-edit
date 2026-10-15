@@ -1,0 +1,18 @@
+/* Stat: light card, ink border, hard shadow to the bottom-right. Centred: the wrap is padded 14 px
+   on the right so card + shadow sit centred on the canvas. */
+.stat-wrap { position: absolute; left: 0; right: 0; padding-right: 14px; display: flex; justify-content: center; }
+.stat { position: relative; width: var(--safe-w); background: var(--text); border: 6px solid var(--ink); border-radius: 22px;
+  box-shadow: 14px 14px 0 var(--ink); color: var(--ink); padding: 34px 40px 36px; text-align: center; }
+.stat-tag { font-family: var(--f-mono); font-weight: 700; font-size: 24px; line-height: 1; letter-spacing: 0.16em; text-transform: uppercase; color: var(--primary); }
+.stat-num { position: relative; display: inline-block; margin: 16px 0 18px; transform-origin: 50% 60%; font-size: 218px; }
+.stat-val { position: relative; display: block; font-family: var(--f-display); font-weight: 800; font-size: inherit; line-height: 0.86;
+  letter-spacing: -0.05em; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
+.stat-mark { position: absolute; left: -10px; right: -10px; bottom: 6px; height: 64px; background: var(--highlight); border-radius: 8px; transform-origin: 0% 50%; }
+.stat-text { display: block; margin: 18px 0 22px; }
+.stat-tl { position: relative; width: max-content; margin: 0 auto; transform-origin: 50% 70%; }
+.stat-text .stat-val { line-height: 0.9; letter-spacing: -0.045em; }
+.stat-text .stat-mark { bottom: 2px; height: 0.32em; }
+.stat-label { margin: 0 auto; text-wrap: balance; font-family: var(--f-body); font-weight: 700; font-size: 42px; line-height: 1.12;
+  color: color-mix(in srgb, var(--ink) 85%, var(--text)); max-width: 800px; }
+.stat-src { margin-top: 18px; font-family: var(--f-mono); font-weight: 700; font-size: 20px; line-height: 1; letter-spacing: 0.12em;
+  text-transform: uppercase; color: color-mix(in srgb, var(--ink) 65%, var(--text)); }

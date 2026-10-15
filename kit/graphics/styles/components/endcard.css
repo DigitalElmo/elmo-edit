@@ -1,0 +1,14 @@
+/* Endcard: verb slab with the keyword sticker overlapping it, centred on the canvas. The slab and
+   sticker carry 14-16 px shadows, so the wrap is padded 16 px on the right. */
+.ec-wrap { position: absolute; left: 0; right: 0; padding-right: 16px; display: flex; justify-content: center; }
+.ec { width: var(--safe-w); }
+.kw { display: flex; flex-direction: column; align-items: center; }
+.ec-tag { margin-bottom: 30px; transform: rotate(-4deg); }
+.kw-slab { background: var(--ink); border-radius: 24px; box-shadow: 16px 16px 0 var(--primary); padding: 30px 56px 70px; }
+.kw-verb { font-family: var(--f-display); font-weight: 800; font-size: 150px; line-height: 0.9; letter-spacing: -0.04em; color: var(--text); text-transform: uppercase; white-space: nowrap; }
+.kw-pulse { margin-top: -56px; position: relative; z-index: 2; }
+.kw-word { display: inline-block; background: var(--highlight); color: var(--ink); border: 7px solid var(--ink); border-radius: 18px; box-shadow: 14px 14px 0 var(--ink);
+  font-family: var(--f-display); font-weight: 800; font-size: 156px; line-height: 1; letter-spacing: -0.02em; text-transform: uppercase; padding: 18px 40px 26px; white-space: nowrap; }
+.ec-cta { display: flex; align-items: center; gap: 12px; margin-top: 46px; width: max-content; background: var(--ink); color: var(--text); border-radius: 999px;
+  box-shadow: 8px 8px 0 var(--primary); padding: 14px 30px 14px 34px; font-family: var(--f-display); font-weight: 800; font-size: 48px; line-height: 1; letter-spacing: -0.01em; }
+.ec-arrow { color: var(--highlight); display: block; }

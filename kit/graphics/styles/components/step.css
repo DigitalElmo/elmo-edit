@@ -1,0 +1,8 @@
+/* Step pill, centred (pill + 8 px shadow: row padded 8 px on the right). */
+.stp-row { position: absolute; left: 0; right: 0; padding-right: 8px; text-align: center; }
+.stp { display: inline-flex; align-items: center; gap: 18px; background: var(--ink); color: var(--text); border: 5px solid var(--ink);
+  border-radius: 999px; padding: 10px 34px 10px 10px; box-shadow: 8px 8px 0 var(--primary); font-family: var(--f-display);
+  font-weight: 800; text-transform: uppercase; letter-spacing: -0.01em; white-space: nowrap; }
+.stp-n { display: inline-flex; align-items: center; justify-content: center; width: 1.6em; height: 1.6em; border-radius: 50%;
+  background: var(--highlight); color: var(--ink); }
+.stp-t { line-height: 1; }

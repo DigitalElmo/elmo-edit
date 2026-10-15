@@ -1,0 +1,14 @@
+/* Pull quote: centred card + 16 px shadow (wrap padded 16 px on the right). */
+.qt-wrap { position: absolute; left: 0; right: 0; padding-right: 16px; display: flex; justify-content: center; }
+.qt-box { position: relative; width: var(--safe-w); }
+.qt { position: relative; background: var(--ink); border-radius: 24px; box-shadow: 16px 16px 0 var(--primary); padding: 70px 44px 40px; text-align: center; }
+.qt-nomark { padding-top: 44px; }
+.qt-mark { position: absolute; left: 50%; margin-left: -60px; top: -62px; width: 120px; height: 120px; border-radius: 22px; background: var(--highlight);
+  border: 6px solid var(--ink); box-shadow: 8px 8px 0 var(--ink); color: var(--ink); display: flex; align-items: center; justify-content: center; }
+.qt-txt { font-family: var(--f-display); font-weight: 800; line-height: 1.02; letter-spacing: -0.03em; color: var(--text); text-wrap: balance; }
+.qt-w { display: inline-block; }
+.qt-hl { color: var(--highlight); transform-origin: 50% 70%; }
+.qt-attr { margin-top: 22px; font-family: var(--f-mono); font-weight: 700; font-size: 22px; line-height: 1; letter-spacing: 0.14em; text-transform: uppercase;
+  color: color-mix(in srgb, var(--paper) 70%, transparent); }
+.qt-tag-row { position: absolute; left: 0; right: 0; top: -30px; padding-right: 18px; text-align: right; }
+.qt-tag { position: relative; transform: rotate(4deg); }

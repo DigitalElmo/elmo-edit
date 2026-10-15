@@ -1,0 +1,14 @@
+/* Series badge: the pill is centred on the canvas (pill + 12 px shadow). The ep sticker overhangs
+   its right end. */
+.sr-wrap { position: absolute; left: 0; right: 0; padding-right: 12px; display: flex; justify-content: center; }
+.sr { display: flex; flex-direction: column; align-items: center; }
+.sr-kick { display: inline-block; margin: 0 0 14px; font-family: var(--f-mono); font-weight: 700; font-size: 24px; line-height: 1; letter-spacing: 0.18em;
+  text-transform: uppercase; color: var(--text); background: var(--primary); border: 4px solid var(--ink); border-radius: 8px; padding: 9px 12px 8px 14px; }
+.sr-badge { position: relative; display: flex; align-items: center; width: max-content; max-width: var(--safe-w); }
+.sr-pill { background: var(--ink); border: 6px solid var(--ink); border-radius: 999px; box-shadow: 12px 12px 0 var(--primary);
+  padding: 26px 64px 28px 64px; }
+.sr-name { display: block; font-family: var(--f-display); font-weight: 800; line-height: 1; letter-spacing: -0.02em; color: var(--text);
+  text-transform: uppercase; white-space: nowrap; }
+.sr-ep { position: relative; flex: none; margin-left: -40px; display: inline-block; background: var(--highlight); color: var(--ink);
+  border: 6px solid var(--ink); border-radius: 14px; box-shadow: 10px 10px 0 var(--ink); font-family: var(--f-display); font-weight: 800; font-size: 64px;
+  line-height: 1; letter-spacing: -0.02em; text-transform: uppercase; padding: 14px 22px 18px; white-space: nowrap; transform: rotate(-8deg); }

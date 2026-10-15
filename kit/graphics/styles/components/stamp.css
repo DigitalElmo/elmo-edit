@@ -1,0 +1,14 @@
+/* Stamp: hook-style slam card with a dashed highlight border. Centred: the card carries an 18 px
+   shadow to the right, so the wrap is padded 18 px on the right and card + shadow sit centred. */
+.stamp-wrap { position: absolute; left: 0; right: 0; padding-right: 18px; display: flex; flex-direction: column; align-items: center; }
+.stamp-shake { position: relative; width: var(--safe-w); }
+.stamp { position: relative; background: var(--ink); border: 6px solid var(--ink); border-radius: 26px; box-shadow: 18px 18px 0 var(--primary);
+  padding: 14px; transform-origin: 50% 50%; overflow: hidden; }
+.stamp-inner { border: 5px dashed var(--highlight); border-radius: 16px; padding: 24px 22px 30px; }
+.stamp-l { font-family: var(--f-display); font-weight: 800; font-size: inherit; line-height: 0.9; letter-spacing: -0.04em;
+  text-transform: uppercase; white-space: nowrap; text-align: center; }
+.stamp-l1 { color: var(--text); }
+.stamp-l2 { color: var(--highlight); }
+.stamp-flash { position: absolute; inset: 0; background: var(--text); opacity: 0; }
+.stamp-tag-row { position: absolute; left: 0; right: 0; top: -34px; padding-right: 18px; text-align: center; }
+.stamp-tag { position: relative; transform: rotate(5deg); }

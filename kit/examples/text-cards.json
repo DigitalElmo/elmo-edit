@@ -1,0 +1,17 @@
+{
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "duration": 13.5,
+  "items": [
+    { "component": "stamp", "start": 0, "end": 1.5, "props": { "line1": "Read this", "line2": "before you pay", "tag": "Heads up" } },
+    { "component": "stat", "start": 1.5, "end": 3, "props": { "value": 1234567, "prefix": "$", "tag": "Example", "sublabel": "Count-up number with locale grouping", "source": "Example source" } },
+    { "component": "quote", "start": 3, "end": 4.5, "props": { "text": "Free things are rarely free", "highlight": "rarely free", "attribution": "Example author", "tag": "Quote" } },
+    { "component": "series", "start": 4.5, "end": 6, "props": { "title": "Quick fix tips", "ep": "EP 01", "kicker": "New series" } },
+    { "component": "versus", "start": 6, "end": 7.5, "props": { "title": "Same tool", "left": { "name": "Option A", "item": "Feature", "status": "off" }, "right": { "name": "Option B", "item": "Feature", "status": "on" } } },
+    { "component": "checklist", "start": 7.5, "end": 9, "props": { "title": "It blocks:", "items": ["Ads", { "text": "Trackers", "at": 7.9 }, { "text": "Pop-ups", "at": 8.3 }] } },
+    { "component": "endcard", "start": 9, "end": 10.5, "props": { "keyword": "GUIDE", "sub": "I will send you the links" } },
+    { "component": "poll", "start": 10.5, "end": 12, "props": { "choices": ["Option one?", "Option two?"], "tag": "Your call", "cta": "Comment below" } },
+    { "component": "step", "start": 12, "end": 13.5, "props": { "n": 1, "text": "Open settings" } }
+  ]
+}
