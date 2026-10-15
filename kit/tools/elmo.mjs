@@ -8,6 +8,7 @@ export const commands = {
   cut: () => import('./cut.mjs'),
   render: () => import('./render.mjs'),
   encode: () => import('./encode.mjs'),
+  sfx: () => import('./sfx.mjs'),
 };
 
 export async function dispatch(argv) {

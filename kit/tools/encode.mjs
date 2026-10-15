@@ -44,9 +44,13 @@ export async function hdrCaps() {
   return capsCache;
 }
 
-// SFX file: the plan's own sfx/ folder first, then the kit's bundled sfx/.
+// SFX file: the plan's own sfx/ folder (then its extras/), then the kit's bundled sfx/ (then extras/).
+// Entries may say "pop.wav" or "extras/pop.wav".
 export function resolveSfx(file, planDir) {
-  const tries = [resolve(planDir, 'sfx', file), resolve(planDir, file), join(KIT_ROOT, 'sfx', file)];
+  const tries = [
+    resolve(planDir, 'sfx', file), resolve(planDir, 'sfx', 'extras', file), resolve(planDir, file),
+    join(KIT_ROOT, 'sfx', file), join(KIT_ROOT, 'sfx', 'extras', file),
+  ];
   const hit = tries.find((p) => existsSync(p));
   if (!hit) throw new Error(`Sound effect "${file}" not found (looked in ${tries.join(', ')})`);
   return hit;
