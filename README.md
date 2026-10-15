@@ -139,6 +139,6 @@ MIT. See [LICENSE](LICENSE). Third-party software, fonts and media are listed in
 - Demo clip: "Message from Ibrahim for Wiki and Educon 2019" by Afifa Afrin, Wikimedia Commons, licensed CC BY-SA 4.0
 
 <!-- KOFI -->
-Support: Ko-fi link coming soon
+If Elmo Edit saves you time, you can buy me a coffee: https://ko-fi.com/digitalelmo
 
 Made by Digital Elmo: [Instagram](https://www.instagram.com/digital_elmo) and [YouTube](https://www.youtube.com/@digital_elmo).
