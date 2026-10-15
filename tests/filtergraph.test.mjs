@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildFinalGraph, fpsExpr, hdrChain, splitSpans, ZSCALE_TONEMAP, encodeArgs,
+  buildFinalGraph, fpsExpr, fpsValue, hdrChain, chooseHdrTier, splitSpans, ZSCALE_TONEMAP, VT_TONEMAP,
+  encodeArgs, offGrid, safeTitle,
 } from '../kit/tools/lib/filtergraph.mjs';
 
 // ffmpeg 9 takes colour tags from the frames, so the graph itself must tag bt709 tv.
@@ -21,29 +22,38 @@ const base = {
 const g = (o = {}) => buildFinalGraph({ ...base, ...o });
 const joined = (o) => g(o).graph.join(';\n');
 const find = (r, re) => r.graph.find((l) => re.test(l));
+// half a frame at 30 fps
+const H30 = 1 / 60;
+const n6 = (x) => String(Number(x.toFixed(6)));
 
-test('plain cut: one split of the camera original, trims with setpts, concat at the source fps, full->tv range', () => {
+test('plain cut: split of the original, trims with a half-frame margin, concat at the source fps, full->tv range', () => {
   const r = g();
   assert.deepEqual(r.inputs, [['-i', base.source], ['-i', base.audio], ['-i', base.alpha]]);
   assert.equal(r.graph[0], '[0:v]split=2[r0][r1]');
-  assert.equal(r.graph[1], '[r0]trim=start=0:end=1.5,setpts=PTS-STARTPTS[v0]');
-  assert.equal(r.graph[2], '[r1]trim=start=2.2:end=4,setpts=PTS-STARTPTS[v1]');
+  assert.equal(r.graph[1], `[r0]trim=start=0:end=${n6(1.5 - H30)},setpts=PTS-STARTPTS[v0]`);
+  assert.equal(r.graph[2], `[r1]trim=start=${n6(2.2 - H30)}:end=${n6(4 - H30)},setpts=PTS-STARTPTS[v1]`);
   assert.equal(r.graph[3], '[v0][v1]concat=n=2:v=1:a=0,fps=30,scale=in_range=full:out_range=tv,format=yuv420p[base]');
   assert.equal(find(r, /\[2:v\]/), '[2:v]format=yuva444p[fg]');
   assert.equal(r.graph.at(-2), `[base][fg]overlay=0:0:format=auto:eof_action=pass,format=yuv420p,${TAGS}[v]`);
-  assert.equal(r.graph.at(-1), '[1:a]alimiter=limit=0.89:level=false[a]');
+  assert.equal(r.graph.at(-1), '[1:a]alimiter=limit=0.89:level=false:latency=1[a]');
   assert.ok(Math.abs(r.total - 3.3) < 1e-9);
-  assert.equal(joined().includes('fps=30,'), true);
 });
 
 test('a single segment skips the split', () => {
   const r = g({ segments: [[0.5, 3]] });
-  assert.equal(r.graph[0], '[0:v]trim=start=0.5:end=3,setpts=PTS-STARTPTS[v0]');
+  assert.equal(r.graph[0], `[0:v]trim=start=${n6(0.5 - H30)}:end=${n6(3 - H30)},setpts=PTS-STARTPTS[v0]`);
   assert.match(r.graph[1], /^\[v0\]concat=n=1:v=1:a=0,/);
 });
 
 test('tv-range source keeps tv range (no level stretch)', () => {
   assert.match(joined({ range: 'tv' }), /scale=in_range=tv:out_range=tv/);
+});
+
+test('bt601 sources are converted to bt709 with colorspace; bt709 and untagged are not', () => {
+  assert.match(joined({ matrix: 'smpte170m', range: 'tv' }), /fps=30,colorspace=all=bt709:iall=bt601-6-525:irange=tv:range=tv:format=yuv420p\[base\]/);
+  assert.match(joined({ matrix: 'bt470bg' }), /colorspace=all=bt709:iall=bt601-6-625:irange=pc:range=tv:format=yuv420p/);
+  assert.ok(!joined({ matrix: 'bt709' }).includes('colorspace=all'));
+  assert.ok(!joined({ matrix: 'unknown' }).includes('colorspace=all'));
 });
 
 test('fps follows the source and NTSC rates become exact rationals', () => {
@@ -52,9 +62,18 @@ test('fps follows the source and NTSC rates become exact rationals', () => {
   assert.equal(fpsExpr(29.97), '30000/1001');
   assert.equal(fpsExpr(23.976), '24000/1001');
   assert.equal(fpsExpr(59.94), '60000/1001');
-  assert.equal(fpsExpr(60), '60');
+  assert.equal(fpsValue(29.97), 30000 / 1001);
+  assert.equal(fpsValue(30), 30);
   assert.match(joined({ fps: 29.97 }), /concat=n=2:v=1:a=0,fps=30000\/1001,/);
-  assert.match(joined({ fps: 60 }), /fps=60,/);
+  // half-frame margin uses the exact source rate
+  assert.match(joined({ fps: 29.97 }), new RegExp(`end=${n6(1.5 - 0.5 / (30000 / 1001)).replace('.', '\\.')},`));
+});
+
+test('offGrid lists cut boundaries more than 1 ms off the source frame grid (file end allowed)', () => {
+  const F = 30000 / 1001;
+  assert.deepEqual(offGrid([[0, 30 / F], [60 / F, 90 / F]], 29.97, 10), []);
+  assert.deepEqual(offGrid([[0, 1.0]], 29.97, 10), [1.0]); // 1.0 s is between frames at 29.97
+  assert.deepEqual(offGrid([[0, 9.98765]], 30, 9.98765), []); // end of file
 });
 
 test('no graphics: no alpha input and the base goes straight to yuv420p', () => {
@@ -82,8 +101,7 @@ test('ending: freeze clones the last frame and greys from the timeline duration 
   const l = find(r, /tpad/);
   assert.match(l, /tpad=stop_mode=clone:stop_duration=2,hue=s='if\(lt\(t,3\.3\),1,max\(0,1-\(t-3\.3\)\/0\.35\)\)'/);
   assert.ok(Math.abs(r.total - 5.3) < 1e-9);
-  // audio is padded with silence to the frozen length
-  assert.match(r.graph.at(-1), /alimiter=limit=0\.89:level=false,apad=whole_dur=5\.3\[a\]$/);
+  assert.match(r.graph.at(-1), /alimiter=limit=0\.89:level=false:latency=1,apad=whole_dur=5\.3\[a\]$/);
 });
 
 test('ending: "at" is not hard-coded, it moves with the timeline duration', () => {
@@ -99,32 +117,46 @@ test('ending: freeze without grey has no hue drain; no ending has neither', () =
   assert.ok(!joined().includes('apad'));
 });
 
-test('narrow split: spans become between() enables; blurred darkened frame + 864x1080 inset at 108,840', () => {
-  const r = g({ split: { layout: 'narrow', spans: [[0.5, 1.2], [2, 3]] } });
+test('narrow split (default panel 840): spans are unrounded with a half-frame margin; inset 864x1080 at 108,840', () => {
+  const r = g({ split: { layout: 'narrow', spans: [[0.51, 1.22], [2, 3]] } });
   const s = r.graph.join('\n');
   assert.match(s, /\[base\]split=3\[bm\]\[bs1\]\[bs2\]/);
   assert.match(s, /\[bs1\]scale=540:960,boxblur=20:2,scale=1080:1920,eq=brightness=-0\.10\[blur\]/);
   assert.match(s, /\[bs2\]crop=1080:1350:0:330,scale=864:1080:flags=lanczos\[sm\]/);
   assert.match(s, /\[blur\]\[sm\]overlay=108:840\[splitv\]/);
-  assert.match(s, /\[bm\]\[splitv\]overlay=0:0:enable='between\(t,0\.5000,1\.1990\)\+between\(t,2\.0000,2\.9990\)'\[base2\]/);
+  const en = `between(t,${n6(0.51 - H30)},${n6(1.22 - H30)})+between(t,${n6(2 - H30)},${n6(3 - H30)})`;
+  assert.ok(s.includes(`[bm][splitv]overlay=0:0:enable='${en}'[base2]`), s);
   assert.match(s, /\[base2\]\[fg\]overlay/);
 });
 
-test('full split: crop 1080x1160 at y440 padded under a 760 px panel', () => {
-  const s = joined({ split: { layout: 'full', spans: [[1, 2]] } });
-  assert.match(s, /\[base\]split=2\[bm\]\[bs1\]/);
-  assert.match(s, /\[bs1\]crop=1080:1160:0:440,pad=1080:1920:0:760\[splitv\]/);
-  assert.match(s, /enable='between\(t,1\.0000,1\.9990\)'/);
+test('narrow split follows panelH (one source of truth with the igpost panel)', () => {
+  const s = joined({ split: { layout: 'narrow', panelH: 760, spans: [[1, 2]] } });
+  // inset fills 760..1920: 1160 high, 928 wide (0.8), centred at x 76
+  assert.match(s, /crop=1080:1350:0:330,scale=928:1160:flags=lanczos\[sm\]/);
+  assert.match(s, /overlay=76:760\[splitv\]/);
 });
 
-test('split crop values scale by W/1080 (4K source)', () => {
+test('full split: footage fills under the panel; panelH 760 gives the legacy crop 1080x1160 at y440', () => {
+  const s = joined({ split: { layout: 'full', panelH: 760, spans: [[1, 2]] } });
+  assert.match(s, /\[base\]split=2\[bm\]\[bs1\]/);
+  assert.match(s, /\[bs1\]crop=1080:1160:0:440,pad=1080:1920:0:760\[splitv\]/);
+  assert.ok(s.includes(`enable='between(t,${n6(1 - H30)},${n6(2 - H30)})'`));
+  // default panel 840: footage starts at 840, no overlap with the panel
+  assert.match(joined({ split: { layout: 'full', spans: [[1, 2]] } }), /crop=1080:1080:0:440,pad=1080:1920:0:840/);
+});
+
+test('panelH outside the frame is rejected', () => {
+  assert.throws(() => g({ split: { layout: 'full', panelH: 1920, spans: [[1, 2]] } }), /panelH/);
+  assert.throws(() => g({ split: { layout: 'narrow', panelH: -5, spans: [[1, 2]] } }), /panelH/);
+});
+
+test('split values scale by W/1080 (4K and 720 sources)', () => {
   const n = joined({ width: 2160, height: 3840, split: { layout: 'narrow', spans: [[1, 2]] } });
   assert.match(n, /scale=1080:1920,boxblur=40:2,scale=2160:3840/);
   assert.match(n, /crop=2160:2700:0:660,scale=1728:2160:flags=lanczos/);
   assert.match(n, /overlay=216:1680\[splitv\]/);
-  const f = joined({ width: 2160, height: 3840, split: { layout: 'full', spans: [[1, 2]] } });
+  const f = joined({ width: 2160, height: 3840, split: { layout: 'full', panelH: 1520, spans: [[1, 2]] } });
   assert.match(f, /crop=2160:2320:0:880,pad=2160:3840:0:1520/);
-  // 720-wide: odd results round to even
   const s = joined({ width: 720, height: 1280, split: { layout: 'narrow', spans: [[1, 2]] } });
   assert.match(s, /crop=720:900:0:220,scale=576:720/);
   assert.match(s, /overlay=72:560\[splitv\]/);
@@ -134,16 +166,16 @@ test('split with no spans does nothing', () => {
   assert.ok(!joined({ split: { layout: 'narrow', spans: [] } }).includes('splitv'));
 });
 
-test('splitSpans: items with props.split, snapped to frames', () => {
+test('splitSpans: items with props.split, times kept as written', () => {
   const items = [
     { start: 0.51, end: 1.22, props: { split: true } },
     { start: 2, end: 3, props: {} },
     { start: 4.004, end: 5, props: { split: true } },
   ];
-  assert.deepEqual(splitSpans(items, 30), [[0.5, 1.2333], [4, 5]]);
+  assert.deepEqual(splitSpans(items), [[0.51, 1.22], [4.004, 5]]);
 });
 
-test('band split: canvas in the brand colour, video band at y120 scaled, png band, full-fit band, face crop', () => {
+test('band split: canvas colour, video band at y120, png band, full-fit band, face crop, half-frame enables', () => {
   const r = g({
     split: {
       layout: 'band',
@@ -162,17 +194,17 @@ test('band split: canvas in the brand colour, video band at y120 scaled, png ban
     ['-ss', '0', '-t', '0.800', '-i', 'b roll/b.mp4'],
   ]);
   const s = r.graph.join('\n');
+  const en = (a, b) => `between(t,${n6(a - H30)},${n6(b - H30)})`;
   assert.match(s, /\[base\]split=2\[full\]\[f2\]/);
   assert.match(s, /\[f2\]crop=1080:960:0:500\[face\]/);
   assert.match(s, /color=c=0x0E1A3A:s=1080x960:r=30:d=3\.3,format=yuv420p\[t0\]/);
   assert.match(s, /\[3:v\]fps=30,scale=1080:608:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:608,setsar=1,format=yuv420p,setpts=PTS-STARTPTS\+0\.5\/TB\[b0\]/);
-  assert.match(s, /\[t0\]\[b0\]overlay=0:120:enable='between\(t,0\.5,1\.499\)':eof_action=pass\[t1\]/);
+  assert.ok(s.includes(`[t0][b0]overlay=0:120:enable='${en(0.5, 1.5)}':eof_action=pass[t1]`));
   assert.match(s, /\[4:v\]fps=30,scale=1080:-2:flags=lanczos,format=yuv420p,setpts=PTS-STARTPTS\+1\.5\/TB\[b1\]/);
   assert.match(s, /\[t1\]\[b1\]overlay=0:0:/);
   assert.match(s, /\[5:v\]fps=30,scale=1080:960:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:960,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=10,setpts=PTS-STARTPTS\+2\.5\/TB\[b2\]/);
   assert.match(s, /\[t3\]\[face\]vstack\[split\]/);
-  assert.match(s, /\[full\]\[split\]overlay=0:0:enable='between\(t,0\.5,1\.499\)\+between\(t,1\.5,2\.499\)\+between\(t,2\.5,3\.199\)'\[base2\]/);
-  // the alpha is still input 2 and goes over the split
+  assert.ok(s.includes(`[full][split]overlay=0:0:enable='${en(0.5, 1.5)}+${en(1.5, 2.5)}+${en(2.5, 3.2)}'[base2]`));
   assert.match(s, /\[2:v\]format=yuva444p\[fg\]/);
   assert.match(s, /\[base2\]\[fg\]overlay/);
 });
@@ -188,7 +220,7 @@ test('band split scales legacy numbers and clamps the face crop', () => {
   assert.match(s, /color=c=black:s=2160x1920/);
 });
 
-test('blur boxes go on the footage before split and graphics, even-aligned, radius clamped for small boxes', () => {
+test('blur boxes go on the footage before split and graphics, even-aligned, radius clamped, half-frame enables', () => {
   const r = g({
     blur: [{ start: 1, end: 2, x: 101, y: 201, w: 301, h: 99 }, { start: 2.5, end: 3, x: 10, y: 10, w: 24, h: 24 }],
     split: { layout: 'full', spans: [[0, 1]] },
@@ -196,15 +228,14 @@ test('blur boxes go on the footage before split and graphics, even-aligned, radi
   const s = r.graph.join('\n');
   assert.match(s, /\[base\]split\[bm0\]\[bs0\]/);
   assert.match(s, /\[bs0\]crop=302:100:100:200,boxblur=luma_radius=28:luma_power=3:chroma_radius=14:chroma_power=3\[bb0\]/);
-  assert.match(s, /\[bm0\]\[bb0\]overlay=100:200:enable='between\(t,1\.000,2\.000\)'\[bo0\]/);
+  assert.ok(s.includes(`[bm0][bb0]overlay=100:200:enable='between(t,${n6(1 - H30)},${n6(2 - H30)})'[bo0]`));
   assert.match(s, /\[bs1\]crop=24:24:10:10,boxblur=luma_radius=12:luma_power=3:chroma_radius=6:chroma_power=3\[bb1\]/);
   assert.ok(s.indexOf('[bo1]') < s.indexOf('[bo1]split=2[bm][bs1]'));
   assert.ok(s.indexOf('boxblur=luma') < s.indexOf('[fg]overlay'));
 });
 
 test('blur boxes are clamped inside the frame', () => {
-  const s = joined({ blur: [{ start: 0, end: 1, x: 1000, y: 1880, w: 200, h: 100 }] });
-  assert.match(s, /crop=80:40:1000:1880/);
+  assert.match(joined({ blur: [{ start: 0, end: 1, x: 1000, y: 1880, w: 200, h: 100 }] }), /crop=80:40:1000:1880/);
 });
 
 test('sfx: each is resampled, set in dB (default -12), delayed in ms, mixed without normalise, then limited', () => {
@@ -212,30 +243,52 @@ test('sfx: each is resampled, set in dB (default -12), delayed in ms, mixed with
   assert.deepEqual(r.inputs.slice(3), [['-i', 'sfx/pop.wav'], ['-i', 'sfx/whoosh.wav']]);
   assert.equal(find(r, /\[3:a\]/), '[3:a]aresample=48000,volume=-6dB,adelay=500:all=1[s0]');
   assert.equal(find(r, /\[4:a\]/), '[4:a]aresample=48000,volume=-12dB,adelay=1234:all=1[s1]');
-  assert.equal(r.graph.at(-1), '[1:a][s0][s1]amix=inputs=3:normalize=0:duration=first,alimiter=limit=0.89:level=false[a]');
+  assert.equal(r.graph.at(-1), '[1:a][s0][s1]amix=inputs=3:normalize=0:duration=first,alimiter=limit=0.89:level=false:latency=1[a]');
 });
 
-test('hdr none adds no tone mapping', () => {
-  assert.equal(hdrChain('none', { zscale: true }), null);
-  assert.ok(!joined({ hdr: 'none' }).includes('zscale'));
+test('chooseHdrTier: zscale > VideoToolbox > colorspace; PQ refused on colorspace unless allowed', () => {
+  const caps = { zscale: true, scaleVt: true, videotoolbox: true };
+  assert.equal(chooseHdrTier('none', caps).tier, 'none');
+  assert.equal(chooseHdrTier('hlg', caps).tier, 'zscale');
+  assert.equal(chooseHdrTier('hlg', { ...caps, zscale: false }).tier, 'videotoolbox');
+  assert.equal(chooseHdrTier('hlg', { zscale: false, scaleVt: true, videotoolbox: false }).tier, 'colorspace');
+  assert.equal(chooseHdrTier('hlg', { zscale: false, scaleVt: false, videotoolbox: true }).tier, 'colorspace');
+  assert.equal(chooseHdrTier('hlg', {}).tier, 'colorspace');
+  assert.throws(() => chooseHdrTier('pq', {}), /--allow-approx-hdr/);
+  assert.equal(chooseHdrTier('pq', {}, { allowApprox: true }).tier, 'colorspace');
+  assert.equal(chooseHdrTier('pq', { ...caps, zscale: false }).tier, 'videotoolbox');
 });
 
-test('HDR with zscale: the exact tone-map chain replaces the range scale', () => {
-  assert.equal(ZSCALE_TONEMAP, 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable,zscale=t=bt709:m=bt709:r=tv,format=yuv420p');
-  const r = g({ hdr: 'hlg', zscale: true });
-  const l = find(r, /concat/);
-  assert.equal(l, `[v0][v1]concat=n=2:v=1:a=0,fps=30,${ZSCALE_TONEMAP}[base]`);
+test('HDR none adds no tone mapping', () => {
+  assert.equal(hdrChain('none', { tier: 'zscale' }), null);
+  assert.ok(!joined({ hdr: 'none', hdrTier: 'zscale' }).includes('zscale'));
+});
+
+test('HDR zscale tier: explicit input transfer/primaries/matrix per source, at the head of the graph, no range scale', () => {
+  assert.equal(ZSCALE_TONEMAP('hlg', 'tv'), 'zscale=tin=arib-std-b67:pin=bt2020:min=bt2020nc:rin=limited:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable,zscale=t=bt709:m=bt709:r=tv,format=yuv420p');
+  assert.match(ZSCALE_TONEMAP('pq', 'pc'), /^zscale=tin=smpte2084:pin=bt2020:min=bt2020nc:rin=full:t=linear/);
+  const r = g({ hdr: 'hlg', hdrTier: 'zscale', range: 'tv' });
+  assert.equal(r.graph[0], `[0:v]${ZSCALE_TONEMAP('hlg', 'tv')},split=2[r0][r1]`);
+  assert.equal(find(r, /concat/), '[v0][v1]concat=n=2:v=1:a=0,fps=30,format=yuv420p[base]');
   assert.deepEqual(r.warnings, []);
-  assert.match(joined({ hdr: 'pq', zscale: true }), /tonemap=hable/);
+  assert.deepEqual(r.inputs[0], ['-i', base.source]);
 });
 
-test('HDR without zscale: colorspace fallback with a warning', () => {
-  const r = g({ hdr: 'hlg', zscale: false, range: 'tv' });
-  assert.equal(find(r, /concat/), '[v0][v1]concat=n=2:v=1:a=0,fps=30,colorspace=all=bt709:iall=bt2020:itrc=bt2020-10:irange=tv:range=tv:format=yuv420p[base]');
+test('HDR VideoToolbox tier: hardware decode input args, scale_vt chain first, no range scale', () => {
+  assert.equal(VT_TONEMAP, 'scale_vt=color_primaries=bt709:color_transfer=bt709:color_matrix=bt709,hwdownload,format=p010le,format=yuv420p');
+  const r = g({ hdr: 'hlg', hdrTier: 'videotoolbox', segments: [[0, 2]] });
+  assert.deepEqual(r.inputs[0], ['-hwaccel', 'videotoolbox', '-hwaccel_output_format', 'videotoolbox_vld', '-i', base.source]);
+  assert.equal(r.graph[0], `[0:v]${VT_TONEMAP},trim=start=0:end=${n6(2 - H30)},setpts=PTS-STARTPTS[v0]`);
+  assert.ok(!r.graph.join('').includes('in_range'));
+  assert.deepEqual(r.warnings, []);
+});
+
+test('HDR colorspace tier: approximate conversion with a loud warning', () => {
+  const r = g({ hdr: 'hlg', hdrTier: 'colorspace', range: 'tv' });
+  assert.equal(r.graph[0], '[0:v]colorspace=all=bt709:iall=bt2020:itrc=bt2020-10:irange=tv:range=tv:format=yuv420p,split=2[r0][r1]');
   assert.equal(r.warnings.length, 1);
-  assert.match(r.warnings[0], /zscale/);
+  assert.match(r.warnings[0], /NOT TONE-MAPPED/);
   assert.ok(!r.graph.join('').includes('tonemap'));
-  assert.match(g({ hdr: 'pq', zscale: false }).warnings[0], /PQ/);
 });
 
 test('everything combined: order is cut -> hflip -> range -> ending -> blur -> split -> graphics; audio has sfx + pad', () => {
@@ -256,8 +309,7 @@ test('everything combined: order is cut -> hflip -> range -> ending -> blur -> s
     assert.ok(i > last, `${k} out of order`);
     last = i;
   }
-  assert.match(r.graph.at(-1), /amix=inputs=2:normalize=0:duration=first,alimiter=limit=0\.89:level=false,apad=whole_dur=4\.3\[a\]/);
-  // every label consumed exactly once as an input
+  assert.match(r.graph.at(-1), /amix=inputs=2:normalize=0:duration=first,alimiter=limit=0\.89:level=false:latency=1,apad=whole_dur=4\.3\[a\]/);
   const outs = [...s.matchAll(/\[([a-z]\w*)\](?=;|$|\n)/g)].map((m) => m[1]);
   for (const o of outs.filter((x) => x !== 'v' && x !== 'a')) {
     const used = s.split(`[${o}]`).length - 1;
@@ -268,6 +320,14 @@ test('everything combined: order is cut -> hflip -> range -> ending -> blur -> s
 test('buildFinalGraph rejects empty segments and unknown layouts', () => {
   assert.throws(() => g({ segments: [] }), /segments/);
   assert.throws(() => g({ split: { layout: 'diagonal', spans: [[0, 1]] } }), /layout/);
+});
+
+test('safeTitle replaces characters that are illegal in file names', () => {
+  assert.equal(safeTitle('A/B: "C" <D>|E?*\\F'), 'A-B- -C- -D--E---F');
+  assert.equal(safeTitle('tab\there\nnew'), 'tab-here-new');
+  assert.equal(safeTitle('  dots...  '), 'dots');
+  assert.equal(safeTitle('???'), 'reel');
+  assert.equal(safeTitle('FAIR WORK GTA 6'), 'FAIR WORK GTA 6');
 });
 
 test('encodeArgs: exact final settings; draft is veryfast CRF 20', () => {

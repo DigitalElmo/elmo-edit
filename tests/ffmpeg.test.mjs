@@ -20,6 +20,8 @@ test('probe reads a clip whose filename contains a space', async () => {
   assert.equal(p.hdr, 'none');
   assert.equal(p.codec, 'h264');
   assert.equal(p.range, 'tv');
+  assert.equal(p.pixFmt, 'yuv420p');
+  assert.equal(typeof p.matrix, 'string');
 });
 
 test('probe reports full range for a full-range (camera style) clip', async () => {

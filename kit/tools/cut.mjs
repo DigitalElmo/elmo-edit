@@ -9,6 +9,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from '../graphics/engine/args.mjs';
 import { run, probe, writeFilterScript, loudness, audioDuration } from './lib/ffmpeg.mjs';
+import { fpsValue } from './lib/filtergraph.mjs';
 import { planSegments, remapWords, droppedWords, cutContext, DEFAULTS } from './lib/words.mjs';
 
 export const USAGE = [
@@ -44,7 +45,7 @@ export async function plan(clip, wordsFile, outFile, opts = {}) {
   const words = readJson(existsSync(sourceCopy) ? sourceCopy : wordsFile);
   const info = await probe(clip);
   const silences = info.hasAudio ? (await detectSilences(clip, opts)).map(([a, b]) => [a, Math.min(b, info.duration)]) : undefined;
-  const segments = planSegments(words, info.duration, { ...opts, fps: info.fps, silences });
+  const segments = planSegments(words, info.duration, { ...opts, fps: fpsValue(info.fps), silences });
   const removed = [];
   for (let i = 1; i < segments.length; i++) {
     const from = segments[i - 1][1];

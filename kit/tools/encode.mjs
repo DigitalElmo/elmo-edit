@@ -3,12 +3,14 @@
 //
 //   node encode.mjs --source <raw> [--cutlist cut/cutlist.json] [--audio cut/cut_audio.wav]
 //                   [--alpha graphics/renders/graphics-alpha.mov] [--timeline graphics/timeline.json]
-//                   [--sfx sfx_plan.json] [--out "<TITLE> - FINAL.mp4"] [--draft] [--no-graphics]
+//                   [--sfx sfx_plan.json] [--out "<TITLE> - FINAL.mp4"] [--draft] [--no-graphics] [--allow-approx-hdr]
 //   node encode.mjs key-version [--project graphics] [--timeline <file>] [--title <TITLE>] [--out <file>]
 //        copies renders/graphics-key.mp4 to "<TITLE> - graphics only (key colour, for CapCut).mp4"
 //
-// Timeline keys read: split {layout: narrow|full|band, bands, faceCropY, color}, ending {freeze, grey, at},
-// mirror, blur [{start,end,x,y,w,h}], title. Blur boxes and faceCropY are timeline canvas pixels.
+// Timeline keys read: split {layout: narrow|full|band, panelH, bands, faceCropY, color}, ending {freeze, grey, at},
+// mirror, blur [{start,end,x,y,w,h}], title. Blur boxes, panelH and faceCropY are timeline canvas pixels.
+// HDR (iPhone HLG, PQ) is tone-mapped by zscale, else VideoToolbox (macOS), else an approximation
+// with a loud warning (PQ refuses the approximation unless --allow-approx-hdr).
 // The camera original is decoded once and encoded once (x264 High CRF 8 slow; --draft = veryfast CRF 20).
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
@@ -17,11 +19,11 @@ import { isMain } from '../graphics/engine/args.mjs';
 import { resolveBrand } from '../graphics/build.mjs';
 import { KIT_ROOT } from './lib/paths.mjs';
 import { run, probe, writeFilterScript } from './lib/ffmpeg.mjs';
-import { buildFinalGraph, encodeArgs, splitSpans } from './lib/filtergraph.mjs';
+import { buildFinalGraph, encodeArgs, splitSpans, chooseHdrTier, offGrid, safeTitle, fpsValue } from './lib/filtergraph.mjs';
 
 export const USAGE = [
   'Usage: node encode.mjs --source <raw> [--cutlist cut/cutlist.json] [--audio cut/cut_audio.wav] [--alpha graphics/renders/graphics-alpha.mov]',
-  '                       [--timeline graphics/timeline.json] [--sfx sfx_plan.json] [--out "<TITLE> - FINAL.mp4"] [--draft] [--no-graphics]',
+  '                       [--timeline graphics/timeline.json] [--sfx sfx_plan.json] [--out "<TITLE> - FINAL.mp4"] [--draft] [--no-graphics] [--allow-approx-hdr]',
   '       node encode.mjs key-version [--project graphics] [--timeline <file>] [--title <TITLE>] [--out <file>]',
 ].join('\n');
 
@@ -29,16 +31,17 @@ const readJson = (f, what) => {
   try { return JSON.parse(readFileSync(f, 'utf8')); } catch (e) { throw new Error(`Cannot read ${what} ${f}: ${e.message}`); }
 };
 
-export const finalName = (title) => `${title} - FINAL.mp4`;
-export const keyName = (title) => `${title} - graphics only (key colour, for CapCut).mp4`;
+export const finalName = (title) => `${safeTitle(title)} - FINAL.mp4`;
+export const keyName = (title) => `${safeTitle(title)} - graphics only (key colour, for CapCut).mp4`;
 
-let zscaleCache;
-export async function hasZscale() {
-  if (zscaleCache === undefined) {
-    const { stdout } = await run(['-hide_banner', '-filters']);
-    zscaleCache = / zscale /.test(stdout);
+// What this ffmpeg build can do for HDR, detected once per process.
+let capsCache;
+export async function hdrCaps() {
+  if (!capsCache) {
+    const [{ stdout: filters }, { stdout: hw }] = await Promise.all([run(['-hide_banner', '-filters']), run(['-hide_banner', '-hwaccels'])]);
+    capsCache = { zscale: / zscale /.test(filters), scaleVt: / scale_vt /.test(filters), videotoolbox: /^videotoolbox$/m.test(hw) };
   }
-  return zscaleCache;
+  return capsCache;
 }
 
 // SFX file: the plan's own sfx/ folder first, then the kit's bundled sfx/.
@@ -51,7 +54,6 @@ export function resolveSfx(file, planDir) {
 
 // Timeline -> the split/ending/mirror/blur options, in output pixels.
 export function timelineOptions(raw, { width: W, tlDir, brand }) {
-  const fps = Number(raw.fps ?? 30);
   const k = W / Number(raw.width ?? W);
   const out = { hflip: Boolean(raw.mirror), ending: null, blur: [], split: null };
   if (raw.ending && Number(raw.ending.freeze) > 0) {
@@ -59,7 +61,8 @@ export function timelineOptions(raw, { width: W, tlDir, brand }) {
   }
   out.blur = (raw.blur ?? []).map((b) => ({ start: b.start, end: b.end, x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k }));
   const sp = raw.split ?? null;
-  const spans = splitSpans(raw.items, fps);
+  const spans = splitSpans(raw.items);
+  const panelH = sp?.panelH != null ? Number(sp.panelH) * k : undefined;
   if (sp?.layout === 'band') {
     const named = sp.color && brand?.colors?.[sp.color];
     out.split = {
@@ -69,9 +72,9 @@ export function timelineOptions(raw, { width: W, tlDir, brand }) {
       bands: (sp.bands ?? []).map((b) => ({ ...b, src: resolve(tlDir, b.src) })),
     };
   } else if (spans.length) {
-    out.split = { layout: sp?.layout ?? 'narrow', spans };
+    out.split = { layout: sp?.layout ?? 'narrow', spans, panelH };
   } else if (sp?.layout && sp.layout !== 'band') {
-    out.split = { layout: sp.layout, spans: [] };
+    out.split = { layout: sp.layout, spans: [], panelH };
   }
   return out;
 }
@@ -118,29 +121,53 @@ export async function encode(o) {
   const cutLen = cutlist.segments.reduce((t, [a, b]) => t + b - a, 0);
   const freeze = tlo.ending?.freeze ?? 0;
   const duration = Number(raw.duration ?? cutLen + freeze);
-  const zscale = src.hdr !== 'none' ? await hasZscale() : false;
+  const F = fpsValue(src.fps);
+  const caps = src.hdr !== 'none' ? await hdrCaps() : {};
+  let { tier } = chooseHdrTier(src.hdr, caps, { allowApprox: o.allowApproxHdr });
 
-  const r = buildFinalGraph({
-    source, audio, alpha, alphaSize: alphaInfo && { width: alphaInfo.width, height: alphaInfo.height },
-    width: src.width, height: src.height, fps: src.fps, range: src.range,
-    segments: cutlist.segments, duration, ...tlo, hdr: src.hdr, zscale, sfx,
-  });
-  const warnings = [...r.warnings];
-  const frame = 1.5 / src.fps;
-  if (alphaInfo && Math.abs(alphaInfo.duration - r.total) > Math.max(frame, 0.1)) {
-    warnings.push(`The graphics are ${alphaInfo.duration.toFixed(2)}s but the footage is ${r.total.toFixed(2)}s: check the timeline duration (cut length + freeze) and re-render.`);
+  const pre = [];
+  const bad = offGrid(cutlist.segments, src.fps, src.duration);
+  if (bad.length) {
+    pre.push(`${bad.length} cut boundary(ies) are more than 1 ms off the source frame grid (${bad.slice(0, 5).map((t) => `${t}s`).join(', ')}${bad.length > 5 ? ' ...' : ''}); picture and sound can drift apart by up to a frame per cut. Re-plan the cut (node cut.mjs plan) so it snaps to ${F.toFixed(3)} fps.`);
   }
-  for (const w of warnings) console.warn(`WARNING: ${w}`);
 
   const outDir = join(dirname(outFile), 'out');
   mkdirSync(outDir, { recursive: true });
-  const script = writeFilterScript(outDir, `${basename(outFile, extname(outFile))}_filter.txt`, r.graph);
-  await run(encodeArgs({ script, inputs: r.inputs, out: outFile, total: r.total, draft: o.draft }));
+  const attempt = async (hdrTier) => {
+    const r = buildFinalGraph({
+      source, audio, alpha, alphaSize: alphaInfo && { width: alphaInfo.width, height: alphaInfo.height },
+      width: src.width, height: src.height, fps: src.fps, range: src.range, matrix: src.matrix,
+      segments: cutlist.segments, duration, ...tlo, hdr: src.hdr, hdrTier, sfx,
+    });
+    const script = writeFilterScript(outDir, `${basename(outFile, extname(outFile))}_filter.txt`, r.graph);
+    // Test hook: simulate a VideoToolbox failure to exercise the retry.
+    if (hdrTier === 'videotoolbox' && process.env.ELMO_TEST_FAIL_VT === '1') throw new Error('simulated VideoToolbox failure');
+    await run(encodeArgs({ script, inputs: r.inputs, out: outFile, total: r.total, draft: o.draft }));
+    return { ...r, script };
+  };
+
+  const warnings = [...pre];
+  if (alphaInfo && Math.abs(alphaInfo.duration - (cutLen + freeze)) > Math.max(1.5 / F, 0.1)) {
+    warnings.push(`The graphics are ${alphaInfo.duration.toFixed(2)}s but the footage is ${(cutLen + freeze).toFixed(2)}s: check the timeline duration (cut length + freeze) and re-render.`);
+  }
+  if (src.hdr !== 'none') console.log(`HDR (${src.hdr}) footage: tone mapping with ${tier}`);
+  let r;
+  try {
+    r = await attempt(tier);
+  } catch (e) {
+    if (tier !== 'videotoolbox') throw e;
+    console.warn(`WARNING: VideoToolbox tone mapping failed, retrying without hardware:\n${String(e.message).split('\n').slice(0, 4).join('\n')}`);
+    ({ tier } = chooseHdrTier(src.hdr, {}, { allowApprox: o.allowApproxHdr }));
+    r = await attempt(tier);
+  }
+  warnings.push(...r.warnings);
+  for (const w of warnings) console.warn(`WARNING: ${w}`);
+  const script = r.script;
 
   const fin = await probe(outFile);
   if (fin.width !== src.width || fin.height !== src.height) throw new Error(`FINAL is ${fin.width}x${fin.height} but the source is ${src.width}x${src.height}`);
   if (Math.abs(fin.duration - r.total) > 0.2) throw new Error(`FINAL is ${fin.duration.toFixed(2)}s, expected ${r.total.toFixed(2)}s`);
-  return { out: outFile, script, total: r.total, info: fin, warnings, graphics: Boolean(alpha) };
+  return { out: outFile, script, total: r.total, info: fin, warnings, graphics: Boolean(alpha), hdrTier: tier };
 }
 
 export function keyVersion({ project = 'graphics', timeline, title, out } = {}) {
@@ -169,7 +196,7 @@ export async function main(argv) {
         source: { type: 'string' }, cutlist: { type: 'string' }, audio: { type: 'string' }, alpha: { type: 'string' },
         timeline: { type: 'string' }, sfx: { type: 'string' }, out: { type: 'string' }, brand: { type: 'string' },
         project: { type: 'string' }, title: { type: 'string' },
-        draft: { type: 'boolean' }, 'no-graphics': { type: 'boolean' }, help: { type: 'boolean' },
+        draft: { type: 'boolean' }, 'no-graphics': { type: 'boolean' }, 'allow-approx-hdr': { type: 'boolean' }, help: { type: 'boolean' },
       },
       allowPositionals: false,
       strict: true,
@@ -182,7 +209,7 @@ export async function main(argv) {
       console.log(`wrote ${keyVersion(v)}`);
       return 0;
     }
-    const r = await encode({ ...v, noGraphics: v['no-graphics'] });
+    const r = await encode({ ...v, noGraphics: v['no-graphics'], allowApproxHdr: v['allow-approx-hdr'] });
     console.log(`wrote ${r.out} (${r.info.width}x${r.info.height}, ${r.info.duration.toFixed(2)}s, ${r.graphics ? 'graphics on' : 'no graphics'}${v.draft ? ', DRAFT quality' : ''})`);
     return 0;
   } catch (e) {

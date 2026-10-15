@@ -73,7 +73,9 @@ export async function render(mode, { project = 'graphics', timeline, words, bran
       await hf(renderArgs(mode, { project: dir, out: file, workers }), { cwd: dir });
       if (!existsSync(file)) throw new Error(`HyperFrames finished but wrote no file at ${file}`);
       const info = await probe(file);
-      if (mode !== 'key' && info.codec !== 'prores') throw new Error(`Expected a ProRes 4444 alpha .mov, got ${info.codec}: ${file}`);
+      if (mode !== 'key' && (info.codec !== 'prores' || info.pixFmt !== 'yuva444p12le')) {
+        throw new Error(`Expected a ProRes 4444 alpha .mov (yuva444p12le), got ${info.codec} ${info.pixFmt}: ${file}`);
+      }
       const outputs = [file];
       if (mode === 'sample') {
         const grey = join(renders, 'sample-grey.mp4');

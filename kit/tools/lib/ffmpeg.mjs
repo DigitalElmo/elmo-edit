@@ -53,6 +53,9 @@ export async function probe(file) {
     // Colour range of the camera file: 'pc' (full, e.g. Sony XAVC) or 'tv' (limited, the default).
     range: v.color_range === 'pc' || /^yuvj/.test(v.pix_fmt ?? '') ? 'pc' : 'tv',
     codec: v.codec_name,
+    pixFmt: v.pix_fmt,
+    // Colour matrix tag (bt709, smpte170m, bt470bg, bt2020nc ...) or 'unknown'.
+    matrix: v.color_space ?? 'unknown',
   };
 }
 

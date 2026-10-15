@@ -188,18 +188,145 @@ test('band split runs in ffmpeg: b-roll video + png bands over the face crop', {
   assert.ok(px[0] > 200, `top half luma ${px[0]}`);
 });
 
-test('HLG footage is converted to SDR bt709 (zscale, or colorspace fallback with a warning)', { timeout: 300_000 }, async () => {
-  const hlg = join(R.dir, 'hlg clip.mp4');
-  await run(['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1080x1920:rate=30:duration=4', '-c:v', 'libx265', '-pix_fmt', 'yuv420p10le',
-    '-x265-params', 'log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc', '-tag:v', 'hvc1', hlg]);
+// Mean luma (8-bit code value) of a crop in frame number n.
+async function lumaAt(file, n, crop) {
+  const { stderr } = await run(['-hide_banner', '-i', file, '-vf', `select=eq(n\\,${n}),crop=${crop},signalstats,metadata=print:key=lavfi.signalstats.YAVG`, '-frames:v', '1', '-f', 'null', '-']);
+  return Number(stderr.match(/YAVG=([\d.]+)/)[1]);
+}
+
+// Synthetic iPhone-style HLG clip: 10-bit HEVC, bt2020 / arib-std-b67, left half a 50% HLG signal
+// (10-bit Y 504), right half a 75% HLG signal (Y 724, the BT.2408 HDR reference-white level).
+async function hlgClip(name, transfer = 'arib-std-b67') {
+  const f = join(R.dir, name);
+  await run(['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x808080:s=1080x1920:r=30:d=4', '-f', 'lavfi', '-i', 'color=c=0xC0C0C0:s=540x1920:r=30:d=4',
+    '-filter_complex', '[0:v][1:v]overlay=540:0,format=yuv420p10le[v]', '-map', '[v]', '-c:v', 'libx265', '-pix_fmt', 'yuv420p10le',
+    '-x265-params', `log-level=error:colorprim=bt2020:transfer=${transfer}:colormatrix=bt2020nc`, '-tag:v', 'hvc1', f]);
+  return f;
+}
+const hasVT = () => {
+  const f = spawnSync('ffmpeg', ['-hide_banner', '-filters'], { encoding: 'utf8' }).stdout;
+  const h = spawnSync('ffmpeg', ['-hide_banner', '-hwaccels'], { encoding: 'utf8' }).stdout;
+  return / scale_vt /.test(f) && /^videotoolbox$/m.test(h);
+};
+const hasZ = () => / zscale /.test(spawnSync('ffmpeg', ['-hide_banner', '-filters'], { encoding: 'utf8' }).stdout);
+
+test('HLG is tone-mapped to SDR (VideoToolbox on this Mac): bt709 tv tags and sane mid-grey', { timeout: 300_000, skip: hasZ() || !hasVT() ? 'needs VideoToolbox and no zscale' : false }, async () => {
+  const hlg = await hlgClip('hlg clip.mp4');
   assert.equal(streams(hlg).v.color_transfer, 'arib-std-b67');
+  const plain = join(R.dir, 'plain.json');
   const out = join(R.dir, 'HLG - FINAL.mp4');
-  const tlFree = join(R.dir, 'plain.json');
-  assert.equal(await dispatch(['encode', '--source', hlg, '--cutlist', R.cutlist, '--audio', R.audio, '--timeline', tlFree, '--no-graphics', '--draft', '--out', out]), 0);
+  const { encode } = await import('../kit/tools/encode.mjs');
+  const r = await encode({ source: hlg, cutlist: R.cutlist, audio: R.audio, timeline: plain, noGraphics: true, out });
+  assert.equal(r.hdrTier, 'videotoolbox');
+  assert.deepEqual(r.warnings, []);
   const { v } = streams(out);
   assert.equal(v.pix_fmt, 'yuv420p');
-  assert.equal(v.color_transfer, 'bt709');
   assert.equal(v.color_range, 'tv');
+  assert.equal(v.color_primaries, 'bt709');
+  assert.equal(v.color_transfer, 'bt709');
+  assert.equal(v.color_space, 'bt709');
+  // Measured on this Mac: 50% HLG -> Y 99, 75% HLG -> Y 148. Bounds: a 50% HLG signal sits just
+  // above HLG mid-grey (38%, BT.2408), so in SDR it must land in the mid-tones (Y 85-115 of 16-235);
+  // the reference-white patch must be brighter but not clipped (Y 130-170). The untouched
+  // colorspace approximation gives Y 126 / 181, outside both ranges, so this proves a real tone map.
+  const mid = await lumaAt(out, 15, '200:200:170:860');
+  const white = await lumaAt(out, 15, '200:200:710:860');
+  console.log(`HLG tone map: 50% -> Y ${mid}, 75% -> Y ${white}`);
+  assert.ok(mid >= 85 && mid <= 115, `50% HLG mapped to Y ${mid}`);
+  assert.ok(white >= 130 && white <= 170 && white > mid + 20, `75% HLG mapped to Y ${white}`);
+});
+
+test('VideoToolbox failure retries once on the colorspace approximation, with a loud warning', { timeout: 300_000, skip: hasZ() || !hasVT() ? 'needs VideoToolbox and no zscale' : false }, async () => {
+  const hlg = join(R.dir, 'hlg clip.mp4');
+  if (!existsSync(hlg)) await hlgClip('hlg clip.mp4');
+  const { encode } = await import('../kit/tools/encode.mjs');
+  process.env.ELMO_TEST_FAIL_VT = '1';
+  try {
+    const r = await encode({ source: hlg, cutlist: R.cutlist, audio: R.audio, timeline: join(R.dir, 'plain.json'), noGraphics: true, draft: true, out: join(R.dir, 'HLG retry.mp4') });
+    assert.equal(r.hdrTier, 'colorspace');
+    assert.match(r.warnings.join('\n'), /NOT TONE-MAPPED/);
+    assert.equal(streams(r.out).v.color_transfer, 'bt709');
+    // PQ is refused on the approximation unless allowed
+    const pq = await hlgClip('pq clip.mp4', 'smpte2084');
+    const args = ['encode', '--source', pq, '--cutlist', R.cutlist, '--audio', R.audio, '--timeline', join(R.dir, 'plain.json'), '--no-graphics', '--draft', '--out', join(R.dir, 'PQ.mp4')];
+    assert.equal(await dispatch(args), 1);
+    assert.equal(await dispatch([...args, '--allow-approx-hdr']), 0);
+  } finally {
+    delete process.env.ELMO_TEST_FAIL_VT;
+  }
+});
+
+test('29.97 fps: the first frame of a split span is included and the frame after its end is not', { timeout: 300_000 }, async () => {
+  const F = 30000 / 1001;
+  const clip = makeClip(R.dir, { seconds: 5, fps: '30000/1001', name: 'ntsc clip.mp4', tone: false });
+  const cutlist = join(R.dir, 'cut', 'ntsc-cutlist.json');
+  writeFileSync(cutlist, JSON.stringify({ segments: [[0, 120 / F]] }));
+  const audio = join(R.dir, 'ntsc.wav');
+  await run(['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=frequency=440:sample_rate=48000:duration=${120 / F}`, audio]);
+  // Span written as an author would (3 decimals): frames 30..59 (1.001 s .. 2.002 s). Full layout,
+  // default panel 840: while the span is on, the top of the frame is the black pad.
+  const tl = join(R.dir, 'ntsc.json');
+  writeFileSync(tl, JSON.stringify({ width: 1080, height: 1920, fps: 30, duration: 4, split: { layout: 'full' },
+    items: [{ component: 'tag', start: 1.001, end: 2.002, props: { split: true, text: 'x' } }] }));
+  const out = join(R.dir, 'NTSC - FINAL.mp4');
+  assert.equal(await dispatch(['encode', '--source', clip, '--cutlist', cutlist, '--audio', audio, '--timeline', tl, '--no-graphics', '--draft', '--out', out]), 0);
+  assert.equal(streams(out).v.r_frame_rate, '30000/1001');
+  const top = '1080:600:0:100';
+  const [f29, f30, f59, f60] = [await lumaAt(out, 29, top), await lumaAt(out, 30, top), await lumaAt(out, 59, top), await lumaAt(out, 60, top)];
+  assert.ok(f30 < 20 && f59 < 20, `span frames should be the black pad: frame 30 Y ${f30}, frame 59 Y ${f59}`);
+  assert.ok(f29 > 40 && f60 > 40, `frames outside the span should be footage: frame 29 Y ${f29}, frame 60 Y ${f60}`);
+});
+
+test('A/V sync over 12 cuts at 29.97 fps: flash and beep stay within a frame to the end of the file', { timeout: 300_000 }, async () => {
+  const F = 30000 / 1001;
+  const events = Array.from({ length: 12 }, (_, i) => 15 + 30 * i); // source frame numbers
+  const src = join(R.dir, 'sync clip.mp4');
+  const flash = events.map((k) => `eq(n\\,${k})`).join('+');
+  const beep = events.map((k) => `between(t,${(k / F).toFixed(6)},${(k / F + 0.1).toFixed(6)})`).join('+');
+  await run(['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=black:s=1080x1920:r=30000/1001:d=13',
+    '-f', 'lavfi', '-i', `aevalsrc=exprs='0.5*sin(2*PI*1000*t)*(${beep})':s=48000:d=13`,
+    '-filter_complex', `[0:v]drawbox=c=white:t=fill:enable='${flash}'[v]`, '-map', '[v]', '-map', '1:a',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'pcm_s16le', src.replace('.mp4', '.mov')]);
+  const clip = src.replace('.mp4', '.mov');
+  // Each kept segment runs from 6 frames before an event to 12 frames after it (on the frame grid).
+  const segments = events.map((k) => [Number(((k - 6) / F).toFixed(6)), Number(((k + 12) / F).toFixed(6))]);
+  const dir = join(R.dir, 'sync');
+  mkdirSync(dir, { recursive: true });
+  const cutlist = join(dir, 'cutlist.json');
+  writeFileSync(cutlist, JSON.stringify({ segments }));
+  assert.equal(await dispatch(['cut', 'render', clip, '--cutlist', cutlist]), 0);
+  const out = join(R.dir, 'SYNC - FINAL.mp4');
+  assert.equal(await dispatch(['encode', '--source', clip, '--cutlist', cutlist, '--audio', join(dir, 'cut_audio.wav'),
+    '--timeline', join(R.dir, 'plain.json'), '--no-graphics', '--out', out]), 0);
+  // video: frames whose mean luma jumps (the flash); audio: ends of silence (beep onsets)
+  const meta = join(R.dir, 'sync-luma.txt');
+  await run(['-v', 'error', '-i', out, '-vf', `signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=${meta.replace(/\\/g, '/').replace(/:/g, '\\:')}`, '-f', 'null', '-']);
+  const lines = readFileSync(meta, 'utf8').split('\n');
+  const flashes = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/pts_time:([\d.]+)/);
+    const y = lines[i + 1]?.match(/YAVG=([\d.]+)/);
+    if (m && y && Number(y[1]) > 100) flashes.push(Number(m[1]));
+  }
+  const { stderr } = await run(['-hide_banner', '-i', out, '-vn', '-af', 'silencedetect=n=-30dB:d=0.05', '-f', 'null', '-']);
+  // (the closing silence at the end of the file also reports a silence_end: drop it)
+  const end = streams(out).duration;
+  const beeps = [...stderr.matchAll(/silence_end: ([\d.]+)/g)].map((m) => Number(m[1])).filter((t) => t < end - 0.05);
+  assert.equal(flashes.length, 12, `flashes at ${flashes}`);
+  assert.equal(beeps.length, 12, `beeps at ${beeps}`);
+  flashes.forEach((t, i) => assert.ok(Math.abs(t - beeps[i]) < 1 / F, `event ${i}: flash ${t} beep ${beeps[i]}`));
+  assert.ok(Math.abs(flashes.at(-1) - beeps.at(-1)) < 1 / F);
+  // Tighter: alimiter's 5 ms lookahead used to delay all audio (legacy did too); latency=1 removes it.
+  flashes.forEach((t, i) => assert.ok(Math.abs(t - beeps[i]) < 0.002, `event ${i}: offset ${((beeps[i] - t) * 1000).toFixed(2)} ms`));
+  console.log(`A/V offsets (ms): ${flashes.map((t, i) => ((beeps[i] - t) * 1000).toFixed(2)).join(' ')}`);
+});
+
+test('encode warns when cut boundaries are off the source frame grid', { timeout: 120_000 }, async () => {
+  const off = join(R.dir, 'cut', 'offgrid.json');
+  writeFileSync(off, JSON.stringify({ segments: [[0, 1.512], [2.2, 4]] }));
+  const { encode } = await import('../kit/tools/encode.mjs');
+  const r = await encode({ source: R.clip, cutlist: off, audio: R.audio, timeline: join(R.dir, 'plain.json'), noGraphics: true, draft: true, out: join(R.dir, 'offgrid.mp4') });
+  assert.match(r.warnings.join('\n'), /off the source frame grid \(1\.512s\)/);
 });
 
 test('render key + key-version: graphics on the brand key colour, copied under the CapCut name', { timeout: 600_000 }, async () => {
@@ -218,10 +345,12 @@ test('render key + key-version: graphics on the brand key colour, copied under t
   process.chdir(R.dir);
   try {
     assert.equal(await dispatch(['encode', 'key-version', '--project', 'graphics']), 0);
+    assert.equal(await dispatch(['encode', 'key-version', '--project', 'graphics', '--title', 'Q/A: real?']), 0);
   } finally {
     process.chdir(prev);
   }
   assert.ok(existsSync(join(R.dir, 'TEST REEL - graphics only (key colour, for CapCut).mp4')));
+  assert.ok(existsSync(join(R.dir, 'Q-A- real- - graphics only (key colour, for CapCut).mp4')));
 });
 
 test('render sample: first seconds as alpha + a grey composite', { timeout: 600_000 }, async () => {
