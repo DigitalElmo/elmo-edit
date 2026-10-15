@@ -111,7 +111,8 @@ test('FINAL: source resolution, cut length + freeze, -14 LUFS, h264 yuv420p tv r
   assert.match(sei, /crf=8\.0/);
   assert.match(sei, /subme=8 /);
   assert.match(sei, / ref=5 /);
-  const script = readFileSync(join(R.dir, 'out', 'TEST REEL - FINAL_filter.txt'), 'utf8');
+  const script = readFileSync(join(R.dir, 'graphics', '.work', 'TEST REEL - FINAL_filter.txt'), 'utf8');
+  assert.equal(existsSync(join(R.dir, 'out')), false, 'no out/ folder in the reel root');
   for (const k of ['hflip', 'tpad=stop_mode=clone:stop_duration=0.5', 'hue=s=', 'boxblur=luma', 'split=3', 'adelay=1000:all=1']) {
     assert.ok(script.includes(k), `filter script lacks ${k}`);
   }

@@ -140,7 +140,8 @@ export async function encode(o) {
     pre.push(`${bad.length} cut boundary(ies) are more than 1 ms off the source frame grid (${bad.slice(0, 5).map((t) => `${t}s`).join(', ')}${bad.length > 5 ? ' ...' : ''}); picture and sound can drift apart by up to a frame per cut. Re-plan the cut (node cut.mjs plan) so it snaps to ${F.toFixed(3)} fps.`);
   }
 
-  const outDir = join(dirname(outFile), 'out');
+  // The filter script is a working file: keep it under graphics/.work/, not in the reel root.
+  const outDir = join(dirname(outFile), 'graphics', '.work');
   mkdirSync(outDir, { recursive: true });
   const attempt = async (hdrTier) => {
     const r = buildFinalGraph({
