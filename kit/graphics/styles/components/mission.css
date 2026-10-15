@@ -1,0 +1,10 @@
+/* Mission band: full canvas width (left and width set from code), dark centre fading to clear edges. */
+.ms { position: absolute; display: flex; flex-direction: column; align-items: center; padding: 46px 0 50px; }
+.ms-band { position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--accent-shade) 72%, transparent) 18%, color-mix(in srgb, var(--accent-shade) 72%, transparent) 82%, transparent 100%); }
+.ms-title { position: relative; font-family: var(--f-accent); font-weight: 400; line-height: 1; text-transform: uppercase; white-space: nowrap;
+  -webkit-text-stroke: 5px var(--accent-shade); paint-order: stroke fill; text-shadow: 0 6px 0 var(--accent-shade); }
+.ms-gold { color: var(--accent-gold); }
+.ms-red { color: var(--accent-red); }
+.ms-sub { position: relative; margin-top: 14px; font-family: var(--f-display); font-weight: 800; font-size: 52px; line-height: 1; color: var(--accent-light);
+  text-transform: uppercase; letter-spacing: 0.02em; -webkit-text-stroke: 3px var(--accent-shade); paint-order: stroke fill; }

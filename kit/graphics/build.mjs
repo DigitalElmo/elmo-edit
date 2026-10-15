@@ -64,8 +64,12 @@ async function background(bg, opts, q, duration) {
   };
 }
 
-function componentCss(used) {
+// base.css, then each shared style pack a used component names (`pack`, loaded once), then the
+// per-component stylesheets.
+export function componentCss(used) {
   const parts = [readFileSync(join(HERE, 'styles', 'base.css'), 'utf8')];
+  const packs = [...new Set(used.map((name) => COMPONENTS[name]?.pack).filter(Boolean))];
+  for (const pack of packs) parts.push(readFileSync(join(HERE, 'styles', 'packs', `${pack}.css`), 'utf8'));
   for (const name of used) {
     const f = join(HERE, 'styles', 'components', `${name}.css`);
     if (existsSync(f)) parts.push(readFileSync(f, 'utf8'));

@@ -1,0 +1,11 @@
+{
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "duration": 14,
+  "items": [
+    {"component": "lowerthird", "start": 0, "end": 4, "props": {"text": "@example_handle", "kicker": "Example kicker", "sub": "Example sub line", "tag": "Example tag"}},
+    {"component": "lowerthird", "start": 4, "end": 7, "props": {"text": "@example_handle", "avatar": "assets/test-card.png"}},
+    {"component": "timer", "start": 7, "end": 14, "props": {"seconds": 6, "label": "Example", "sub": "countdown"}}
+  ]
+}

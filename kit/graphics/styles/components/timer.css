@@ -1,0 +1,15 @@
+/* Countdown dial. Ring geometry lives in the SVG (viewBox units); only colours and fonts here. */
+.tm { position: absolute; transform-origin: 50% 50%; }
+.tm-dial { position: absolute; left: 0; top: 0; overflow: visible; }
+.tm-shadow { fill: var(--ink); }
+.tm-face-bg { fill: var(--primary); stroke: var(--ink); }
+.tm-track { stroke: var(--ink); }
+.tm-ring { stroke: var(--highlight); }
+.tm-ring-warn { stroke: var(--alert); }
+.tm-face { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.tm-label { display: block; font-family: var(--f-mono); font-weight: 700; font-size: 22px; line-height: 1; letter-spacing: 0.18em; padding-left: 0.18em; color: var(--highlight); text-transform: uppercase; white-space: nowrap; }
+.tm-row { display: flex; align-items: baseline; justify-content: center; margin: 14px 0 16px; line-height: 1; }
+.tm-digits { display: block; font-family: var(--f-display); font-weight: 800; letter-spacing: -0.04em; color: var(--text); font-variant-numeric: tabular-nums; }
+.tm-unit { display: block; font-family: var(--f-display); font-weight: 800; font-size: 0.46em; color: var(--highlight); margin-left: 4px; }
+.tm-done { position: absolute; left: 50%; top: 50%; display: block; white-space: nowrap; opacity: 0; background: var(--good); color: var(--ink); border: 5px solid var(--ink); border-radius: 14px;
+  font-family: var(--f-display); font-weight: 800; font-size: 50px; line-height: 1; letter-spacing: -0.01em; padding: 16px 28px; }

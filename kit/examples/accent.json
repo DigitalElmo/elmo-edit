@@ -1,0 +1,13 @@
+{
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "duration": 14,
+  "items": [
+    {"component": "gtatitle", "start": 0, "end": 3, "props": {"lines": ["Example", "Title"], "kicker": "Kicker"}},
+    {"component": "wanted", "start": 3, "end": 6, "props": {"stars": 5, "label": "Wanted"}},
+    {"component": "mission", "start": 6, "end": 9, "props": {"title": "Example title", "sub": "Gold means passed"}},
+    {"component": "mission", "start": 9, "end": 11.5, "props": {"title": "Example failed", "sub": "Red means failed", "color": "red"}},
+    {"component": "igpost", "start": 11.5, "end": 14, "props": {"handle": "example_handle", "slides": ["assets/test-card.png"], "split": true, "panel": "sunset"}}
+  ]
+}

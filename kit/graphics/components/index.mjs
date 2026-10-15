@@ -7,6 +7,7 @@
 //     requires: ['line1'],      // props that must be present (validation error names item + component)
 //     defaults: {},             // non-copy defaults merged under item.props; never reel-specific text
 //     validate(props, T),       // optional: extra checks, returns string[] (prefixed with item + component)
+//     pack: 'accent',          // optional: shared style pack (styles/packs/<pack>.css), loaded once when any user is on the page
 //     broll: 'window' | 'full', // optional: how item.broll is staged ('full' = cropped to the canvas)
 //     brollRequired: true,      // optional: the item must carry a b-roll file (cutaway)
 //     assets(props) -> [paths], // optional: image files named in props (receipt image, igpost slides); validated
@@ -35,6 +36,12 @@
 //         1080-grid design px and always go through ctx.u(). POSITION props (x, y, zones,
 //         captions.y) are canvas px used exactly as written. A default position the component
 //         makes up itself is a design value, so it goes through u() (e.g. tag x/y default u(40)).
+//   Hex colours: components never contain hex literals. The one exception is a style pack's own
+//         palette: styles/packs/accent.css declares the GTA-style accent palette once, as named custom
+//         properties in one :root block (--accent-sunset-1..5, --accent-outline, --accent-gold ...).
+//         Components use them by name (var(--accent-...)); a brand can later override the names
+//         (planned: optional brand.colors.accentPalette). The accent font is brand.fonts.accent
+//         (--f-accent); with no accent font the pack falls back to --f-display and returns a warning.
 //   CSS:  styles/components/<name>.css, authored on the 1080 grid (px are multiplied by K),
 //         colours and fonts only from brand tokens. Loaded only when the component is used.
 import hook from './hook.mjs';
@@ -59,6 +66,12 @@ import ios from './ios.mjs';
 import igpost from './igpost.mjs';
 import wave from './wave.mjs';
 import tap from './tap.mjs';
+import gtatitle from './gtatitle.mjs';
+import wanted from './wanted.mjs';
+import mission from './mission.mjs';
+import lowerthird from './lowerthird.mjs';
+import timer from './timer.mjs';
 
 export const COMPONENTS = { hook, sticker, toptitle, tag, stamp, stat, quote, series, versus, checklist, endcard, poll, step,
-  beat, receipt, chart, cutaway, appgrid, ios, igpost, wave, tap };
+  beat, receipt, chart, cutaway, appgrid, ios, igpost, wave, tap,
+  gtatitle, wanted, mission, lowerthird, timer };

@@ -1,0 +1,16 @@
+/* Follow lower third: brand bar with a hard shadow, avatar tile, name block and a two-state pill.
+   The bar fills the safe area; its left and width are set from code. */
+.lt { position: absolute; }
+.lt-bar { display: flex; align-items: center; gap: 20px; background: var(--primary); border: 6px solid var(--ink); border-radius: 28px; box-shadow: 14px 14px 0 var(--ink); padding: 22px 24px 22px 22px; }
+.lt-av { flex: none; display: flex; align-items: center; justify-content: center; width: 112px; height: 112px; overflow: hidden; background: var(--highlight); border: 5px solid var(--ink); border-radius: 26px; }
+.lt-av img { width: 100%; height: 100%; object-fit: cover; }
+.lt-init { font-family: var(--f-display); font-weight: 800; font-size: 72px; line-height: 1; color: var(--ink); }
+.lt-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.lt-kick { font-family: var(--f-mono); font-weight: 700; font-size: 22px; line-height: 1; letter-spacing: 0.16em; text-transform: uppercase; color: var(--highlight); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lt-name { font-family: var(--f-display); font-weight: 800; font-size: 44px; line-height: 1; letter-spacing: -0.02em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lt-sub { font-family: var(--f-body); font-weight: 500; font-size: 26px; line-height: 1.1; color: color-mix(in srgb, var(--paper) 85%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lt-pill { flex: none; display: grid; align-items: center; justify-items: center; border: 5px solid var(--ink); border-radius: 999px; background: var(--highlight); padding: 14px 22px; }
+.lt-pill-a, .lt-pill-b { grid-area: 1 / 1; display: flex; align-items: center; gap: 12px; font-family: var(--f-mono); font-weight: 700; font-size: 24px; line-height: 1; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink); white-space: nowrap; }
+.lt-pill-b { opacity: 0; }
+.lt-pill-b::before { content: ""; width: 9px; height: 18px; border-right: 4px solid var(--ink); border-bottom: 4px solid var(--ink); transform: translateY(-3px) rotate(45deg); }
+.lt-tag { position: absolute; right: 6px; top: -34px; z-index: 2; transform: rotate(-4deg); }

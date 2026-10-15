@@ -1,0 +1,19 @@
+/* Accent pack palette (GTA-style look). This is the pack's own theme, the one declared exception to
+   "brand tokens only": hex colours live here, in this single block, and nowhere else. Components use
+   the names below (var(--accent-...)). A brand can restyle the pack later by redefining these custom
+   properties (planned: optional brand.colors.accentPalette). Fonts still come from the brand:
+   --f-accent, which falls back to --f-display when the brand has no accent font. */
+:root {
+  --accent-sunset-1: #FFE08A;
+  --accent-sunset-2: #FFB061;
+  --accent-sunset-3: #FF6F7D;
+  --accent-sunset-4: #E64FB4;
+  --accent-sunset-5: #8C4DE8;
+  --accent-outline: #1A0B2E;
+  --accent-star-ink: #0B0716;
+  --accent-gold: #F6C343;
+  --accent-red: #E8352B;
+  --accent-shade: #000000;
+  --accent-light: #FFFFFF;
+  --accent-sunset: linear-gradient(180deg, var(--accent-sunset-1) 0%, var(--accent-sunset-2) 30%, var(--accent-sunset-3) 58%, var(--accent-sunset-4) 80%, var(--accent-sunset-5) 100%);
+}

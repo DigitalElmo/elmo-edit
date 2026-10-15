@@ -3,7 +3,8 @@
 // props: slides (required; image paths), handle (required), width (square size, design px, 800),
 // y (default zones.top), steps [{at, slide, zoom, origin, zoomDur}] (abs seconds; the first step is
 // the starting slide), split (true = an opaque panel behind the card and captions move to the split
-// position while this item is up; panel height is timeline.split.panelH in canvas px, default 840 design px).
+// position while this item is up; panel height is timeline.split.panelH in canvas px, default 840 design px),
+// panel ('brand' default | 'sunset': the accent pack palette instead of brand colours on the split panel).
 import { isImage } from '../engine/media.mjs';
 
 const BORDER = 6;
@@ -12,12 +13,14 @@ const SHADOW = 14;
 export default {
   name: 'igpost',
   track: 4,
+  pack: 'accent',
   requires: ['slides', 'handle'],
-  defaults: { width: 800, split: false },
+  defaults: { width: 800, split: false, panel: 'brand' },
   assets: (p) => (Array.isArray(p.slides) ? p.slides.filter((s) => typeof s === 'string') : []),
   validate(p) {
     if (!Array.isArray(p.slides) || p.slides.length === 0) return ['"slides" must be a non-empty list of image paths'];
-    const errs = p.slides.flatMap((s, i) => (typeof s === 'string' && isImage(s) ? [] : [`slides[${i}] must be an image path (.png, .jpg, .jpeg, .webp)`]));
+    const errs = ['brand', 'sunset'].includes(p.panel) ? [] : ['"panel" must be "brand" or "sunset"'];
+    errs.push(...p.slides.flatMap((s, i) => (typeof s === 'string' && isImage(s) ? [] : [`slides[${i}] must be an image path (.png, .jpg, .jpeg, .webp)`])));
     (p.steps ?? []).forEach((s, i) => {
       if (!Number.isFinite(s?.at)) errs.push(`steps[${i}].at must be a number of seconds`);
       if (!Number.isInteger(s?.slide) || s.slide < 0 || s.slide >= p.slides.length) errs.push(`steps[${i}].slide must be a slide index from 0 to ${p.slides.length - 1}`);
@@ -68,7 +71,7 @@ export default {
     const nums = p.slides.map((_, i) => `<span class="ig-n ig-n-${i}">${i + 1}/${n}</span>`).join('');
     const panelH = T?.split?.panelH ?? u(840);
     if (p.split) js.push(`tl.fromTo("${sel} .sp-bg", {backgroundPosition:"0px 0px"}, {backgroundPosition:"0px ${u(-60)}px", duration:${q(end - start)}, ease:"none"}, ${q(start)});`);
-    const html = `${p.split ? `<div class="sp-panel" style="height:${panelH}px"><div class="sp-bg"></div><div class="sp-seam"></div></div>` : ''}
+    const html = `${p.split ? `<div class="sp-panel${p.panel === 'sunset' ? ' sp-sunset' : ''}" style="height:${panelH}px"><div class="sp-bg"></div><div class="sp-seam"></div></div>` : ''}
 <div class="ig" style="top:${y}px;left:${left}px;width:${boxW}px">
   <div class="ig-head"><span class="ig-av"></span><span class="ig-name">${esc(p.handle)}</span><span class="ig-count">${nums}</span></div>
   <div class="ig-view" style="height:${Wd}px"><div class="ig-strip" style="width:${Wd * n}px">${imgs}</div></div>

@@ -22,3 +22,7 @@
     linear-gradient(180deg, color-mix(in srgb, var(--highlight) 70%, var(--text)) 0%, var(--highlight) 30%, var(--alert) 58%,
       color-mix(in srgb, var(--alert) 50%, var(--primary)) 80%, var(--primary) 100%); }
 .sp-seam { position: absolute; left: 0; right: 0; bottom: 0; height: 10px; background: var(--ink); }
+
+/* Sunset panel (props.panel = "sunset"): the accent pack palette instead of brand colours. */
+.sp-sunset .sp-bg { background: radial-gradient(circle, color-mix(in srgb, var(--accent-outline) 16%, transparent) 2.2px, transparent 2.6px) 0 0 / 18px 18px, var(--accent-sunset); }
+.sp-sunset .sp-seam { background: var(--accent-outline); }
