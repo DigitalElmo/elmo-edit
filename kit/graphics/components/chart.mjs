@@ -13,6 +13,7 @@ const GAP = 18;
 
 export default {
   name: 'chart',
+  summary: 'Horizontal bar chart whose values count up; use the moment the speaker says numbers to compare.',
   track: 5,
   requires: ['bars'],
   defaults: { sourceLabel: '' },

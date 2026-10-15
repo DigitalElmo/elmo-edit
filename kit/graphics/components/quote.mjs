@@ -17,6 +17,7 @@ export function markWords(words, highlight) {
 
 export default {
   name: 'quote',
+  summary: 'Pull quote card whose words reveal in order with highlighted words popping; mark:false for the creator\'s own line.',
   track: 5,
   requires: ['text'],
   defaults: { stagger: 0.07 },

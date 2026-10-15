@@ -10,6 +10,7 @@ const MAX_STAR = 132;
 
 export default {
   name: 'wanted',
+  summary: 'Row of stars that fill on cue then flash (game-style wanted level).',
   track: 6,
   pack: 'accent',
   requires: [],

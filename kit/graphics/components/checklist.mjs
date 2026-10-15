@@ -3,6 +3,7 @@
 // props: items (required; strings or {text, at}), title, tag, y (default zones.top).
 export default {
   name: 'checklist',
+  summary: 'Checklist whose lines tick in one by one, each on its spoken word.',
   track: 5,
   requires: ['items'],
   defaults: {},

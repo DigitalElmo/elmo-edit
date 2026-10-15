@@ -7,6 +7,7 @@ const CAP_EM = 0.62; // display font caps are about 0.62 em wide
 
 export default {
   name: 'hook',
+  summary: 'Hook slam card (white line over a highlight line), centred; the frame-0 cover of a Full edit.',
   track: 2,
   requires: ['line1'],
   defaults: { instant: false },

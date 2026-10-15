@@ -13,6 +13,7 @@ export const commands = {
   doctor: () => import('./doctor.mjs'),
   demo: () => import('./demo.mjs'),
   carousel: () => import('./carousel.mjs'),
+  brand: () => import('./brand.mjs'),
 };
 
 export async function dispatch(argv) {

@@ -11,7 +11,8 @@ const PATTERNS = [
   ['owner first name', new RegExp(j('\\bab', 'dul'), 'i')],
   ['owner handle', new RegExp(j('ab', 'dulelmir'), 'i')],
   ['business name', new RegExp(j('sip', 'her'), 'i')],
-  ['email address', /[\w.+-]+@[\w-]+\.[\w.]+/g],
+  // A real address ends in a letter top-level domain, so pinned versions (pkg@1.2.3) and ffmpeg colours (red@0.5) pass.
+  ['email address', /[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b/g],
 ];
 const EMAIL_ALLOWED = [j('noreply', '@anthropic.com'), j('@users.noreply', '.github.com')];
 

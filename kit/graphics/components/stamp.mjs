@@ -6,6 +6,7 @@ const CAP_EM = 0.62;
 
 export default {
   name: 'stamp',
+  summary: 'Bigger hook card with a dashed border, slammed down with a flash and shake.',
   track: 2,
   requires: ['line1'],
   defaults: { rotate: -3 },

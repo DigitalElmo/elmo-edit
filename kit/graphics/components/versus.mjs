@@ -4,6 +4,7 @@
 // y (default zones.top).
 export default {
   name: 'versus',
+  summary: 'Two columns, loser struck through and winner ticked, with a VS disc.',
   track: 5,
   requires: ['left', 'right'],
   defaults: { rightDelay: 0.6, vsLabel: 'VS' },

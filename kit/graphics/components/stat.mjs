@@ -13,6 +13,7 @@ export function formatNumber(v, decimals, locale) {
 
 export default {
   name: 'stat',
+  summary: 'Big number that counts up (or big text that slams in line by line), with an optional source.',
   track: 5,
   requires: [],
   defaults: { prefix: '', unit: '', sourceLabel: '' },

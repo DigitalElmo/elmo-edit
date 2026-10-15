@@ -4,6 +4,7 @@
 // stamp, stampAt (s after start, 0.35), tag, instant (true = no entry animation), y (default zones.lower).
 export default {
   name: 'wave',
+  summary: 'Voice clip card with a live waveform from a loudness curve, an optional quote and stamp.',
   track: 4,
   requires: ['env'],
   defaults: { bars: 32, stampAt: 0.35, instant: false },

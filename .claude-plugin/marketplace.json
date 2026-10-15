@@ -1,7 +1,16 @@
 {
   "name": "elmo-edit",
-  "owner": { "name": "Digital Elmo" },
+  "owner": {
+    "name": "Digital Elmo"
+  },
   "plugins": [
-    { "name": "elmo-edit", "source": "./", "description": "Edit short-form reels, write scripts and build carousels in one brand look, from Claude Code." }
-  ]
+    {
+      "name": "elmo-edit",
+      "source": "./",
+      "description": "Edit short-form reels, write scripts and build carousels in one brand look, from Claude Code."
+    }
+  ],
+  "metadata": {
+    "description": "Elmo Edit: edit short-form reels, write scripts and build carousels in one brand look, from Claude Code."
+  }
 }

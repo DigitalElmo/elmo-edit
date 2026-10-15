@@ -9,6 +9,7 @@ const LIGHT = new Set(['highlight', 'good', 'paper', 'text', 'key']); // light t
 
 export default {
   name: 'appgrid',
+  summary: 'Two-column grid of app tiles (name, what it replaces) that stagger in; for "apps that replace X" lists.',
   track: 5,
   requires: ['apps'],
   defaults: { stagger: 0.07, replacesLabel: '' },

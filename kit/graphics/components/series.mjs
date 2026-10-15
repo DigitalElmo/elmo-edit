@@ -7,6 +7,7 @@ const FIT_W = 560; // pill text room beside the ep sticker, 1080 grid
 
 export default {
   name: 'series',
+  summary: 'Series badge pill with an optional tilted episode sticker.',
   track: 6,
   requires: ['title'],
   defaults: { rotate: -8 },

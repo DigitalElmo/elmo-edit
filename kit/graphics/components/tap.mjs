@@ -4,6 +4,7 @@
 // pad (design px, 10).
 export default {
   name: 'tap',
+  summary: 'Tap highlight for screen recordings: a ring locks onto a button and ripples on the tap.',
   track: 9,
   requires: ['box'],
   defaults: { radius: 22, pad: 10 },

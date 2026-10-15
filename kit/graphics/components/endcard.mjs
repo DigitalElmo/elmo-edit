@@ -7,6 +7,7 @@ import { oddRepeat } from '../engine/html.mjs';
 
 export default {
   name: 'endcard',
+  summary: 'Closing call to action: VERB "KEYWORD" in a highlight sticker with a bouncing arrow (Full edits).',
   track: 7,
   requires: ['keyword'],
   defaults: { rotate: -4 },

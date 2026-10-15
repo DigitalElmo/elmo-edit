@@ -32,6 +32,7 @@ const bandProblem = (b) => {
 
 export default {
   name: 'receipt',
+  summary: 'Screenshot card (title bar, image, source line) for proof: articles, posts, documents.',
   track: 4,
   requires: ['image'],
   defaults: { imageHeight: 520, imagePosition: '50% 0%', sourceLabel: '' },

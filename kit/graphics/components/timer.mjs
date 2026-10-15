@@ -14,6 +14,7 @@ const CIRC = Number((2 * Math.PI * 160).toFixed(2));
 
 export default {
   name: 'timer',
+  summary: 'Countdown dial that drains with whole-second digits and an optional done stamp.',
   track: 9,
   requires: ['seconds'],
   defaults: { unit: 's', doneLabel: 'Done', side: 'right' },

@@ -3,6 +3,7 @@
 // instant (no entrance: on screen from its first frame, e.g. a title pinned from 0).
 export default {
   name: 'toptitle',
+  summary: 'Pinned outlined headline across the top; the frame-0 title of a Light edit.',
   track: 3,
   requires: ['text'],
   defaults: { size: 64, instant: false },

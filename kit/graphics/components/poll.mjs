@@ -6,6 +6,7 @@ import { oddRepeat } from '../engine/html.mjs';
 
 export default {
   name: 'poll',
+  summary: 'A-or-B end card with two choices and an optional call-to-action line.',
   track: 7,
   requires: ['choices'],
   defaults: { orLabel: 'OR' },

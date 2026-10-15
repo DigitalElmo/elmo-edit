@@ -9,6 +9,7 @@ const FIT_W = 860;
 
 export default {
   name: 'gtatitle',
+  summary: 'Game-style sunset title in the accent font that slams in with a shake.',
   track: 6,
   pack: 'accent',
   requires: ['lines'],

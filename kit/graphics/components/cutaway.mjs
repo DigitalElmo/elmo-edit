@@ -2,6 +2,7 @@
 // with an optional credit chip. No props; the item itself carries broll, brollStart and credit.
 export default {
   name: 'cutaway',
+  summary: 'Full-screen b-roll (clip or image) with an optional credit chip; hide captions over it.',
   track: 8,
   requires: [],
   broll: 'full',

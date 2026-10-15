@@ -9,6 +9,7 @@ const BOTTOM_MARGIN = 160;
 
 export default {
   name: 'ios',
+  summary: 'iPhone Settings panel: breadcrumb taps in, then toggles and values change on cue (settings how-tos).',
   track: 6,
   requires: ['rows'],
   defaults: { n: 1 },

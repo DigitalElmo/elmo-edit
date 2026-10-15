@@ -10,6 +10,7 @@ import { finiteProp } from '../engine/accent.mjs';
 
 export default {
   name: 'lowerthird',
+  summary: 'Follow lower third: avatar, name and a Follow pill that flips to Following.',
   track: 5,
   requires: [],
   defaults: { label: 'Follow', doneLabel: 'Following' },

@@ -3,6 +3,7 @@
 // from the top-left scaled with the canvas (only defaults are K-scaled).
 export default {
   name: 'tag',
+  summary: 'Small mono chip, e.g. a clip credit or source, placed by x and y.',
   track: 5,
   requires: ['text'],
   defaults: { rotate: -2 },

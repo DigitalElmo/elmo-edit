@@ -12,6 +12,7 @@ const SHADOW = 14;
 
 export default {
   name: 'igpost',
+  summary: 'Instagram carousel post card that slides between images; set split:true when it would cover the face.',
   track: 4,
   pack: 'accent',
   requires: ['slides', 'handle'],

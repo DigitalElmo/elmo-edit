@@ -4,6 +4,7 @@ import { colorToken, colorVar, COLOR_TOKENS } from '../engine/colors.mjs';
 // default 60% of the canvas height), rotate (deg), size (design px), color (brand colour name).
 export default {
   name: 'sticker',
+  summary: 'Tilted word sticker for a punchline; one on screen at a time.',
   track: 6,
   requires: ['text'],
   defaults: { rotate: -8, size: 88, color: 'highlight' },

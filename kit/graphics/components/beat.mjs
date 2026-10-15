@@ -8,6 +8,7 @@ const pad2 = (n) => String(n).padStart(2, '0');
 
 export default {
   name: 'beat',
+  summary: 'Numbered beat card (1, 2, 3 ...) with an optional 16:9 b-roll window above it; one per point in a Full edit.',
   track: 3,
   requires: [],
   broll: 'window',

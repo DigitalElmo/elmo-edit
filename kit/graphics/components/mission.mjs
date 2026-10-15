@@ -10,6 +10,7 @@ const FIT_W = 1000;
 
 export default {
   name: 'mission',
+  summary: 'Full-width mission banner with a big accent-font title (gold = passed, red = failed).',
   track: 7,
   pack: 'accent',
   requires: ['title'],

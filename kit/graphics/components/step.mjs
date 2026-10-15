@@ -2,6 +2,7 @@
 // props: n (required), text (required), y (default zones.top), size (design px, default 40).
 export default {
   name: 'step',
+  summary: 'Small step pill (number disc and label) that labels a section; the Light edit section card.',
   track: 3,
   requires: ['n', 'text'],
   defaults: { size: 40 },

@@ -46,6 +46,14 @@ test('fails on an email address but allows noreply addresses', () => {
   assert.equal(scrub(project({ 'a.md': `Co-Authored-By: X <${ok}>\n` })).status, 0);
 });
 
+test('pinned package versions and ffmpeg colour alphas are not email addresses', () => {
+  const pinned = ['npx --yes hyperframes', '0.8.159 skills'].join('@');
+  const colour = ['drawbox=color=red', '0.28'].join('@');
+  assert.equal(scrub(project({ 'a.md': `${pinned}\n${colour}\n` })).status, 0);
+  const sub = ['someone', 'mail.example.co.uk'].join('@');
+  assert.equal(scrub(project({ 'b.md': `${sub}\n` })).status, 1);
+});
+
 test('ignores brands/digital-elmo, .git, node_modules, .superpowers', () => {
   const root = project({
     'brands/digital-elmo/brand.json': `${NAME} ${MAIL}`,
