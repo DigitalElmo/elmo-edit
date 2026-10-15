@@ -1,11 +1,12 @@
 // Versus: two columns, the loser struck through and greyed with a cross, the winner ticked.
 // props: left, right (required; each {name, item, status, ok}; left defaults to ok:false, right
-// to ok:true), title, tag, rightDelay (s, default 0.6), y (default zones.top).
+// to ok:true), title, tag, vsLabel (centre disc text, default "VS"), rightDelay (s, default 0.6),
+// y (default zones.top).
 export default {
   name: 'versus',
   track: 5,
   requires: ['left', 'right'],
-  defaults: { rightDelay: 0.6 },
+  defaults: { rightDelay: 0.6, vsLabel: 'VS' },
   validate(p) {
     const errs = [];
     for (const k of ['left', 'right']) {
@@ -54,7 +55,7 @@ export default {
     ${head}
     <div class="vs-row">
       ${col(L, 'l')}
-      <div class="vs-vs">VS</div>
+      <div class="vs-vs">${esc(p.vsLabel)}</div>
       ${col(R, 'r')}
     </div>
   </div>

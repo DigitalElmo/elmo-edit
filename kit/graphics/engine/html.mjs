@@ -2,6 +2,16 @@
 export const esc = (s) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
+// A value as a JavaScript literal that is safe inside an inline <script>: JSON with <, >, & and the
+// two JS line separators written as \\uXXXX escapes, so text can never close the script tag.
+export const jsLiteral = (v) => JSON.stringify(v)
+  .replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
+  .replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+
+// Repeat count for a yoyo tween that must end back at rest: a yoyo with `repeat: r` makes r + 1
+// passes, so r must be odd for an even number of passes. Rounds the wanted count up to odd, min 1.
+export const oddRepeat = (n) => Math.max(1, Math.floor(n)) | 1;
+
 export function makeIcons(u) {
   const svg = (size, body) => `<svg class="ico" viewBox="0 0 24 24" width="${u(size)}" height="${u(size)}" aria-hidden="true">${body}</svg>`;
   return {

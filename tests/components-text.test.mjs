@@ -5,7 +5,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeScale } from '../kit/graphics/engine/scale.mjs';
 import { makeIcons } from '../kit/graphics/engine/html.mjs';
-import { esc } from '../kit/graphics/engine/html.mjs';
+import { esc, jsLiteral } from '../kit/graphics/engine/html.mjs';
 import { colorVar } from '../kit/graphics/engine/colors.mjs';
 import { normalizeTimeline } from '../kit/graphics/engine/timeline.mjs';
 import { validateTimeline } from '../kit/graphics/engine/validate.mjs';
@@ -20,7 +20,7 @@ const HEX = /#[0-9a-fA-F]{3,6}\b/;
 
 function ctxFor(b = brand(), width = 1080) {
   const { u, q } = makeScale({ width, fps: 30 });
-  return { u, q, esc, sel: '#it0', idx: 0, id: 'it0', brand: b, zones: { top: 220, lower: 1400, center: 220 }, icons: makeIcons(u), colorVar, W: width, H: 1920 };
+  return { u, q, esc, jsLiteral, sel: '#it0', idx: 0, id: 'it0', brand: b, zones: { top: 220, lower: 1400, center: 220 }, icons: makeIcons(u), colorVar, W: width, H: 1920 };
 }
 const run = (name, props, b) => {
   const c = COMPONENTS[name];

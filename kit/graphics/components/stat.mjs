@@ -1,7 +1,8 @@
 // Big number card. Number mode: value (+ prefix, unit, decimals) counts up. Text mode: text
 // ("\n" breaks lines) slams in line by line with the highlight marker under the last one.
 // props: value or text (one required), prefix, unit, decimals, numSize / textSize (design px),
-// tag, sublabel (alias label), source, y (default zones.center). Numbers use brand.locale.
+// tag, sublabel (alias label), source + sourceLabel (text shown before the source, e.g. "Source:";
+// default empty = none), y (default zones.center). Numbers use brand.locale.
 const FIT_W = 790; // inner card width on the 1080 grid
 const CAP_EM = 0.6;
 
@@ -14,13 +15,13 @@ export default {
   name: 'stat',
   track: 5,
   requires: [],
-  defaults: { prefix: '', unit: '' },
+  defaults: { prefix: '', unit: '', sourceLabel: '' },
   validate(p) {
     return p.value == null && p.text == null ? ['needs "value" (a number) or "text"'] : [];
   },
   render(item, ctx) {
     const { props: p, start, end } = item;
-    const { u, q, esc, sel, zones, brand } = ctx;
+    const { u, q, esc, sel, zones, brand, jsLiteral } = ctx;
     const locale = brand.locale;
     const y = p.y ?? zones.center;
     const isText = p.text != null || (p.value != null && !Number.isFinite(Number(p.value)));
@@ -48,7 +49,7 @@ export default {
       const widest = pre.length + formatNumber(value, dec, locale).length + unit.length;
       const nSize = u(p.numSize ?? Math.min(218, Math.floor(FIT_W / (widest * CAP_EM))));
       js.push(`tl.fromTo("${sel} .stat-mark", {scaleX:0}, {scaleX:1, duration:0.5, ease:"power3.out"}, ${q(start + 0.2)});`);
-      js.push(`(function(){const o={v:0};const el=document.querySelector("${sel} .stat-val");tl.to(o,{v:${value},duration:0.9,ease:"power2.out",onUpdate:function(){el.textContent=${JSON.stringify(pre)}+o.v.toLocaleString(${JSON.stringify(locale)},{minimumFractionDigits:${dec},maximumFractionDigits:${dec}})+${JSON.stringify(unit)};}},${q(start + 0.2)});})();`);
+      js.push(`(function(){const o={v:0};const el=document.querySelector("${sel} .stat-val");tl.to(o,{v:${value},duration:0.9,ease:"power2.out",onUpdate:function(){el.textContent=${jsLiteral(pre)}+o.v.toLocaleString(${jsLiteral(locale)},{minimumFractionDigits:${dec},maximumFractionDigits:${dec}})+${jsLiteral(unit)};}},${q(start + 0.2)});})();`);
       js.push(`tl.fromTo("${sel} .stat-num", {scale:1}, {scale:1.07, duration:0.08, ease:"power2.out", yoyo:true, repeat:1}, ${q(start + 1.1)});`);
       labelAt = start + 0.35;
       numHtml = `<div class="stat-num" style="font-size:${nSize}px"><span class="stat-mark"></span><span class="stat-val">${esc(pre)}${esc(formatNumber(0, dec, locale))}${esc(unit)}</span></div>`;
@@ -61,7 +62,7 @@ export default {
     ${p.tag ? `<div class="stat-tag">${esc(p.tag)}</div>` : ''}
     ${numHtml}
     ${label ? `<div class="stat-label">${esc(label)}</div>` : ''}
-    ${p.source ? `<div class="stat-src">Source: ${esc(p.source)}</div>` : ''}
+    ${p.source ? `<div class="stat-src">${p.sourceLabel ? `${esc(p.sourceLabel)} ` : ''}${esc(p.source)}</div>` : ''}
   </div>
 </div>`;
     return { html, js: js.join('\n') };

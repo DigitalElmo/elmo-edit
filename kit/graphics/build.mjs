@@ -20,7 +20,7 @@ import { readJson, normalizeTimeline } from './engine/timeline.mjs';
 import { validateTimeline } from './engine/validate.mjs';
 import { buildCaptions, wordsFrom } from './engine/captions.mjs';
 import { stageMedia, stageItems } from './engine/media.mjs';
-import { esc, makeIcons, placeholderBox, mediaHtml, wrapItem, renderPage } from './engine/html.mjs';
+import { esc, jsLiteral, makeIcons, placeholderBox, mediaHtml, wrapItem, renderPage } from './engine/html.mjs';
 import { colorVar } from './engine/colors.mjs';
 import { COMPONENTS } from './components/index.mjs';
 
@@ -101,7 +101,7 @@ export async function build({ timeline, words, brand: brandArg, bg, out }) {
   const staged = await stageItems(T.items, COMPONENTS, stageOpts);
   const bgParts = await background(BG, stageOpts, q, T.duration);
   const icons = makeIcons(u);
-  const base = { K, u, q, T, brand, W, H, SAFE_L: u(safeLeft(brand)), SAFE_W: u(brand.layout.safeWidth), zones: T.zones, esc, icons, colorVar };
+  const base = { K, u, q, T, brand, W, H, SAFE_L: u(safeLeft(brand)), SAFE_W: u(brand.layout.safeWidth), zones: T.zones, esc, icons, colorVar, jsLiteral };
 
   const htmlParts = [];
   const jsParts = [];
@@ -118,7 +118,8 @@ export async function build({ timeline, words, brand: brandArg, bg, out }) {
       credit: () => (item.credit ? `<div class="credit">${esc(item.credit)}</div>` : ''),
       placeholder: placeholderBox,
     };
-    const { html, js } = comp.render(item, ctx);
+    const { html, js, warnings } = comp.render(item, ctx);
+    for (const w of warnings ?? []) console.warn(`  ! ${w}`);
     // Only a wrapper whose component actually placed the timed <video> gives up its own timing.
     const ownsVideo = media?.kind === 'video' && html.includes(`id="it${it.idx}-v"`);
     htmlParts.push(wrapItem(item, comp.track, html, { ownsVideo, q }));

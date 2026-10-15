@@ -5,7 +5,7 @@
   "duration": 13.5,
   "items": [
     { "component": "stamp", "start": 0, "end": 1.5, "props": { "line1": "Read this", "line2": "before you pay", "tag": "Heads up" } },
-    { "component": "stat", "start": 1.5, "end": 3, "props": { "value": 1234567, "prefix": "$", "tag": "Example", "sublabel": "Count-up number with locale grouping", "source": "Example source" } },
+    { "component": "stat", "start": 1.5, "end": 3, "props": { "value": 1234567, "prefix": "$", "tag": "Example", "sublabel": "Count-up number with locale grouping", "source": "Example source", "sourceLabel": "Source:" } },
     { "component": "quote", "start": 3, "end": 4.5, "props": { "text": "Free things are rarely free", "highlight": "rarely free", "attribution": "Example author", "tag": "Quote" } },
     { "component": "series", "start": 4.5, "end": 6, "props": { "title": "Quick fix tips", "ep": "EP 01", "kicker": "New series" } },
     { "component": "versus", "start": 6, "end": 7.5, "props": { "title": "Same tool", "left": { "name": "Option A", "item": "Feature", "status": "off" }, "right": { "name": "Option B", "item": "Feature", "status": "on" } } },

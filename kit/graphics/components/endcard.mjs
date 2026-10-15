@@ -3,6 +3,8 @@
 // props: keyword (required), verb (default brand.endcard.verb), sub (default brand.endcard.sub),
 // quotes (false drops the curly quotes), verbSize / keywordSize (design px), tag, rotate (deg,
 // default -4), y (default zones.center).
+import { oddRepeat } from '../engine/html.mjs';
+
 export default {
   name: 'endcard',
   track: 7,
@@ -21,9 +23,10 @@ export default {
     ];
     if (p.tag) js.push(`tl.fromTo("${sel} .ec-tag", {opacity:0, scale:0.6, rotation:-12}, {opacity:1, scale:1, rotation:-4, duration:0.24, ease:"back.out(2.2)"}, ${q(start + 0.05)});`);
     js.push(`tl.fromTo("${sel} .ec-cta", {opacity:0, y:${u(20)}}, {opacity:1, y:0, duration:0.2, ease:"power3.out"}, ${q(start + 0.45)});`);
+    // Pulse and arrow are yoyo tweens: odd repeat counts (oddRepeat) make them finish at rest.
     const span = end - start - 1.0;
-    if (span > 0.9) js.push(`tl.fromTo("${sel} .kw-pulse", {scale:1}, {scale:1.06, duration:0.45, ease:"sine.inOut", yoyo:true, repeat:${Math.max(1, Math.floor(span / 0.45) - 1) | 1}}, ${q(start + 0.6)});`);
-    js.push(`tl.fromTo("${sel} .ec-arrow", {y:${u(-6)}}, {y:${u(6)}, duration:0.45, ease:"sine.inOut", yoyo:true, repeat:${Math.max(1, Math.floor((end - start - 0.8) / 0.45))}}, ${q(start + 0.65)});`);
+    if (span > 0.9) js.push(`tl.fromTo("${sel} .kw-pulse", {scale:1}, {scale:1.06, duration:0.45, ease:"sine.inOut", yoyo:true, repeat:${oddRepeat(span / 0.45 - 1)}}, ${q(start + 0.6)});`);
+    js.push(`tl.fromTo("${sel} .ec-arrow", {y:${u(-6)}}, {y:${u(6)}, duration:0.45, ease:"sine.inOut", yoyo:true, repeat:${oddRepeat((end - start - 0.8) / 0.45)}}, ${q(start + 0.65)});`);
     const kw = esc(p.keyword);
     const html = `<div class="ec-wrap" style="top:${y}px">
   <div class="ec kw">

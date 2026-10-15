@@ -8,7 +8,11 @@ export default {
   defaults: {},
   validate(p) {
     if (!Array.isArray(p.items) || p.items.length === 0) return ['"items" must be a non-empty list'];
-    return p.items.flatMap((r, i) => (typeof r === 'string' || (r && r.text != null) ? [] : [`items[${i}] needs text`]));
+    return p.items.flatMap((r, i) => {
+      if (typeof r === 'string') return [];
+      if (!r || r.text == null || r.text === '') return [`items[${i}] needs text`];
+      return r.at == null || Number.isFinite(r.at) ? [] : [`items[${i}].at must be a number of seconds`];
+    });
   },
   render(item, ctx) {
     const { props: p, start, end } = item;
@@ -17,10 +21,11 @@ export default {
     const rows = p.items.map((r, i) => (typeof r === 'string'
       ? { text: r, at: start + 0.45 + i * 0.5 }
       : { ...r, at: r.at ?? start + 0.45 + i * 0.5 }));
+    const warnings = [];
     const js = [`tl.fromTo("${sel} .cl", {opacity:0, y:${u(40)}, rotation:-1.2}, {opacity:1, y:0, rotation:0, duration:0.22, ease:"power3.out"}, ${q(start)});`];
     rows.forEach((r, i) => {
       const at = Math.max(start + 0.15, Math.min(r.at, end - 0.4));
-      if (r.at !== at) console.warn(`  ! item ${item.idx} checklist line ${i} "${r.text}" at ${r.at}s clamped to ${at.toFixed(2)}s`);
+      if (r.at !== at) warnings.push(`item ${item.idx} (checklist): line ${i} "${r.text}" at ${r.at}s clamped to ${at.toFixed(2)}s`);
       js.push(`tl.fromTo("${sel} .cl-row-${i}", {opacity:0, x:${u(-40)}}, {opacity:1, x:0, duration:0.18, ease:"power3.out"}, ${q(at)});`);
       js.push(`tl.fromTo("${sel} .cl-row-${i} .cl-fill", {opacity:0, scale:0.5}, {opacity:1, scale:1, duration:0.22, ease:"back.out(2.8)"}, ${q(at + 0.06)});`);
       js.push(`tl.fromTo("${sel} .cl-row-${i} .cl-tick", {strokeDashoffset:30}, {strokeDashoffset:0, duration:0.2, ease:"power2.out"}, ${q(at + 0.1)});`);
@@ -37,6 +42,6 @@ export default {
     </div>
   </div>
 </div>`;
-    return { html, js: js.join('\n') };
+    return { html, js: js.join('\n'), warnings };
   },
 };

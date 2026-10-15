@@ -8,14 +8,21 @@
 //     defaults: {},             // non-copy defaults merged under item.props; never reel-specific text
 //     validate(props, T),       // optional: extra checks, returns string[] (prefixed with item + component)
 //     broll: 'window' | 'full', // optional: how item.broll is staged ('full' = cropped to the canvas)
-//     render(item, ctx) -> { html, js },
+//     render(item, ctx) -> { html, js, warnings? },
 //   }
 //   item = {component, start, end, props (defaults merged), idx, broll?, brollStart?, credit?, hideCaptions?}
 //   ctx  = {K, u(px), q(t), T, brand, W, H, SAFE_L, SAFE_W, zones, idx, esc(str), icons,
 //           id ('it<idx>'), sel ('#it<idx>'), media() (b-roll html), credit() (credit chip html),
-//           placeholder(label), colorVar(name)}
+//           placeholder(label), colorVar(name), jsLiteral(value)}
+//   jsLiteral(v): JSON for inline script that is safe against </script> (escapes < > & and U+2028/9);
+//         use it for any user text that goes into js. oddRepeat(n) (engine/html.mjs): yoyo repeat count
+//         rounded to odd, so a looping tween ends at rest.
+//   Generic UI labels are props with neutral defaults, never reel copy: poll orLabel ("OR"), versus
+//         vsLabel ("VS"), stat sourceLabel ("", none), endcard verb/sub from brand.endcard.
 //   Brand colour names for props: ink primary highlight alert good paper key text
 //         (legacy aliases navy cobalt yellow orange green white also accepted).
+//   warnings: optional string[] returned by render (never console.warn inside render); the engine
+//         prints each as "  ! <text>". Start messages with "item <idx> (<component>): ".
 //   html: the item's inner markup. The engine wraps it in <div id="it<idx>" class="clip layer" ...>
 //         with the timing and track (left untimed when the item owns a b-roll <video>).
 //   js:   GSAP statements on the shared paused timeline `tl`, times snapped with q(). Select
