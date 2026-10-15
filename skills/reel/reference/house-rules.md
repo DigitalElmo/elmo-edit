@@ -50,7 +50,8 @@ The presets in `presets/full.json` and `presets/light.json` (inside the reel fol
   the top for the item's time, centres the card in it when you leave out `y` (a receipt is shrunk to fit), the footage goes
   below it and the captions move to the seam. Leave `y` out on split items. Full-screen b-roll cutaways stay full screen (the
   face is not shown then). Small cards above the head are fine.
-- Cards below the captions start at y 1450 or lower on the 1080 grid (the caption row is about 1250 to 1415).
+- Cards below the captions start at y 1450 or lower on the 1080 grid (the caption row is about 1250 to 1415); the default
+  `lower` card zone is 1450, so leaving `y` out on a lower card is safe.
 - Graphics are symmetric: equal margins left and right. Never left-leaning. The proof symmetry check measures it (4 px).
 - Every position is in canvas pixels. On a clip wider than 1080, multiply 1080-grid positions by width / 1080.
 

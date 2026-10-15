@@ -10,6 +10,7 @@ import { isImage } from '../engine/media.mjs';
 const BORDER = 6;
 const SHADOW = 14;
 
+import { panelHeight } from '../engine/split.mjs';
 export default {
   name: 'igpost',
   summary: 'Instagram carousel post card that slides between images; set split:true when it would cover the face.',
@@ -71,7 +72,7 @@ export default {
     }).join('');
     const dots = p.slides.map((_, i) => `<span class="ig-dot ig-dot-${i}"><span class="ig-df"></span></span>`).join('');
     const nums = p.slides.map((_, i) => `<span class="ig-n ig-n-${i}">${i + 1}/${n}</span>`).join('');
-    const panelH = T?.split?.panelH ?? u(840);
+    const panelH = panelHeight(T, ctx.K ?? u(1000) / 1000);
     if (p.split) js.push(`tl.fromTo("${sel} .sp-bg", {backgroundPosition:"0px 0px"}, {backgroundPosition:"0px ${u(-60)}px", duration:${q(end - start)}, ease:"none"}, ${q(start)});`);
     const html = `${p.split ? `<div class="sp-panel${p.panel === 'sunset' ? ' sp-sunset' : ''}" style="height:${panelH}px"><div class="sp-bg"></div><div class="sp-seam"></div></div>` : ''}
 <div class="ig" style="top:${y}px;left:${left}px;width:${boxW}px">

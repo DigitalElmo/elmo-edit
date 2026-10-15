@@ -134,7 +134,8 @@ export async function build({ timeline, words, brand: brandArg, bg, out, only, c
 
   const htmlParts = [];
   const jsParts = [];
-  const panelH = panelHeight(T, u);
+  const panelH = panelHeight(T, K);
+  const panelHtml = []; // every split panel goes before every card, so a later panel never covers an earlier card
   let anySplit = false;
   let anySunset = false;
   for (const it of drawn) {
@@ -149,7 +150,7 @@ export async function build({ timeline, words, brand: brandArg, bg, out, only, c
         for (const w of placed.warnings) console.warn(`  ! ${w}`);
         if (!noPanels) {
           const pp = panelParts(item, { q, u, panelH });
-          htmlParts.push(pp.html);
+          panelHtml.push(pp.html);
           jsParts.push(instantAll ? instantWrap(pp.js) : pp.js);
         }
       }
@@ -174,6 +175,7 @@ export async function build({ timeline, words, brand: brandArg, bg, out, only, c
     if (js) jsParts.push(instantAll ? instantWrap(js) : js);
   }
 
+  htmlParts.unshift(...panelHtml);
   const wordList = wordsPath ? wordsFrom(readJson(wordsPath, 'words')) : [];
   const noCaps = only != null || noCaptions;
   const caps = noCaps ? { html: '', js: '' } : buildCaptions(wordList, T, { q, u, esc });

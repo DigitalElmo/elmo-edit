@@ -186,7 +186,7 @@ test('igpost split makes captionY return the split position during its span only
   assert.equal(split, 868);
   // a split panel is drawn only when split is on, and its height comes from timeline.split.panelH (canvas px)
   const on = run('igpost', { handle: 'h', slides: ['a.png'], split: true }, { T: { fps: 30, split: { panelH: 777 } } }).html;
-  assert.match(on, /class="sp-panel" style="height:777px"/);
+  assert.match(on, /class="sp-panel" style="height:778px"/, "panelH 777 rounds to even 778, like the encode");
   assert.match(run('igpost', { handle: 'h', slides: ['a.png'], split: true }).html, /sp-panel" style="height:840px"/);
   assert.doesNotMatch(run('igpost', { handle: 'h', slides: ['a.png'] }).html, /sp-panel/);
   assert.match(on, /sp-bg/);

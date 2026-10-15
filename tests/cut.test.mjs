@@ -134,3 +134,12 @@ test('trimSegment uses measured silences touching the clip edges, and only those
   assert.deepEqual(trimSegment([], 7, { silences: [[2.5, 4.0]] }), [[0, 7]], 'no edge silence: nothing trimmed');
   assert.deepEqual(trimSegment([], 7, { silences: [[0, 0.3]] }), [[0.15, 7]]);
 });
+
+test('trimSegment on a fully silent clip keeps the whole clip and warns', () => {
+  const warns = [];
+  assert.deepEqual(trimSegment([], 7, { silences: [[0, 7]], warn: (m) => warns.push(m) }), [[0, 7]]);
+  assert.match(warns[0], /no speech/i);
+  const w2 = [];
+  assert.deepEqual(trimSegment([], 6, { warn: (m) => w2.push(m) }), [[0, 6]]);
+  assert.match(w2[0], /no speech/i);
+});

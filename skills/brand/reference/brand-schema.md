@@ -40,7 +40,7 @@ Each new reel copies the brand into its own folder (`<reel>/brand/`), so changin
 | `layout.faceZone` | `[top, bottom]` rows (1080-wide grid) where the face usually is. Proof fails cards that cover more than 30 % of it. | `[600, 1230]` |
 | `layout.captionY` | Caption row (1080 grid), normally just under the chin. | `1250` |
 | `layout.splitCaptionY` | Caption row during a split screen (the seam). | `868` |
-| `layout.cardZone` | `{ "top", "lower", "center" }` default card rows (1080 grid). `top` must sit above the face. | `220 / 1400 / 220` |
+| `layout.cardZone` | `{ "top", "lower", "center" }` default card rows (1080 grid). `top` must sit above the face. | `220 / 1450 / 220` |
 | `layout.safeWidth`, `layout.shadow` | Card width and shadow offset (1080 grid); keep the defaults unless cards must be narrower. | `884`, `14` |
 | `captions` | `{ "maxWords": 3, "maxChars": 18, "gap": 0.4, "case": "upper" }`: words per chunk, characters per chunk, pause that starts a new chunk, `upper` or anything else for as-spoken. | as shown |
 | `endcard` | `{ "verb": "COMMENT", "sub": "" }`: the end card reads VERB "KEYWORD", then the sub-line. | as shown |

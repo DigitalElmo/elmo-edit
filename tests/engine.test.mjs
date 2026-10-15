@@ -79,10 +79,10 @@ test('normalizeTimeline takes canvas and zones from the brand when missing', () 
   assert.equal(T.width, 1080);
   assert.equal(T.height, 1920);
   assert.equal(T.fps, 30);
-  assert.deepEqual(T.zones, { top: 220, lower: 1400, center: 220 });
+  assert.deepEqual(T.zones, { top: 220, lower: 1450, center: 220 });
   const T2 = normalizeTimeline({ duration: 2, zones: { top: 300 }, items: [] }, brand());
   assert.equal(T2.zones.top, 300);
-  assert.equal(T2.zones.lower, 1400);
+  assert.equal(T2.zones.lower, 1450);
 });
 
 test('validateTimeline names the item for missing props, unknown component, bad times, missing b-roll', () => {
@@ -233,4 +233,10 @@ test('unit rule: tag default position is K-scaled, explicit x/y are canvas px', 
   assert.match(dflt, /left:53px;top:53px/);
   const given = tag.render({ start: 0, end: 1, props: { ...tag.defaults, text: 'A', x: 40, y: 60 } }, ctx).html;
   assert.match(given, /left:40px;top:60px/);
+});
+
+test('default lower card zone sits below the default caption row (no overlap)', () => {
+  const b = brand();
+  assert.equal(b.layout.cardZone.lower, 1450);
+  assert.ok(b.layout.cardZone.lower >= b.layout.captionY + 165 + 30, 'caption row (about 165 px tall) plus a gap fits above it');
 });

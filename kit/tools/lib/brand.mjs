@@ -29,7 +29,7 @@ export const DEFAULT_BRAND = {
     safeWidth: 884,
     shadow: 14,
     faceZone: [600, 1230],
-    cardZone: { top: 220, lower: 1400, center: 220 },
+    cardZone: { top: 220, lower: 1450, center: 220 },
     captionY: 1250,
     splitCaptionY: 868,
   },

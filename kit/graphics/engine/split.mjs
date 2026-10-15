@@ -13,7 +13,11 @@ export const PANEL_MARGIN = 40; // design px kept clear above and below a centre
 const PANEL_TRACK = 500; // panel clip tracks: 500 + item index (b-roll videos use 20 + index)
 
 export const isSplit = (item) => Boolean(item?.props?.split);
-export const panelHeight = (T, u) => (T?.split?.panelH != null ? Number(T.split.panelH) : u(840));
+// Same even-pixel rounding as the encode (filtergraph: even(panelH) or ev(840)), so panel and footage line up.
+export const panelHeight = (T, K = 1) => {
+  const even = (n) => 2 * Math.round(n / 2);
+  return T?.split?.panelH != null ? even(Number(T.split.panelH)) : even(840 * K);
+};
 
 // Panel element for an item (an untimed inner + a timed wrapper on its own track) and its drift tween.
 export function panelParts(item, { q, u, panelH }) {

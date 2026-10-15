@@ -47,7 +47,7 @@ export async function plan(clip, wordsFile, outFile, opts = {}) {
   const info = await probe(clip);
   const silences = info.hasAudio ? (await detectSilences(clip, opts)).map(([a, b]) => [a, Math.min(b, info.duration)]) : undefined;
   const segments = opts.trimOnly
-    ? trimSegment(words, info.duration, { ...opts, fps: fpsValue(info.fps), silences })
+    ? trimSegment(words, info.duration, { ...opts, fps: fpsValue(info.fps), silences, warn: (m) => console.warn(`WARNING: ${m}`) })
     : planSegments(words, info.duration, { ...opts, fps: fpsValue(info.fps), silences });
   const removed = [];
   for (let i = 1; i < segments.length; i++) {

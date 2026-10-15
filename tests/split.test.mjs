@@ -54,7 +54,7 @@ test('panel height follows timeline.split.panelH and scales with a 2160-wide can
   assert.match(a.html, /class="sp-panel" style="height:900px"/);
   const b = await buildItems([receipt()], { width: 2160, height: 3840 });
   assert.match(b.html, /class="sp-panel" style="height:1680px"/);
-  assert.equal(panelHeight({}, (v) => v * 2), 1680);
+  assert.equal(panelHeight({}, 2), 1680);
 });
 
 test('a tall receipt is shrunk to fit the panel, with a warning', async () => {
@@ -127,4 +127,19 @@ test('a split beat with a b-roll window: the window top and the card follow, all
   const cardTop = Number(r.html.match(/class="bt-wrap" style="top:(\d+)px/)[1]);
   assert.ok(winTop >= PANEL_MARGIN, `window starts inside the panel (${winTop})`);
   assert.equal(cardTop - winTop, Math.round(884 * 9 / 16) + 30, 'card sits under the window');
+});
+
+test('panelHeight rounds to even pixels exactly like the encode filtergraph', () => {
+  assert.equal(panelHeight({}, 1), 840);
+  assert.equal(panelHeight({}, 1081 / 1080), 2 * Math.round((840 * 1081 / 1080) / 2));
+  assert.equal(panelHeight({ split: { panelH: 777 } }, 1), 778);
+  assert.equal(panelHeight({ split: { panelH: 900 } }, 1), 900);
+});
+
+test('every split panel comes before every card in the DOM, so a later panel never covers an earlier card', async () => {
+  const r = await buildItems([receipt({}, { start: 0, end: 3 }), receipt({ title: 'Second' }, { start: 1, end: 4 })]);
+  assert.deepEqual(r.errors, []);
+  const lastPanel = Math.max(r.html.indexOf('id="sp0"'), r.html.indexOf('id="sp1"'));
+  const firstCard = Math.min(r.html.indexOf('id="it0"'), r.html.indexOf('id="it1"'));
+  assert.ok(lastPanel > 0 && lastPanel < firstCard);
 });

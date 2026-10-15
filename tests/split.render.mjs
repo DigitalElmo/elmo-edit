@@ -57,3 +57,36 @@ test('the worked example in skills/reel/reference/timeline.md passes proof', { t
   const { r, fails } = proof(dir, src);
   assert.equal(r.status, 0, `${fails.join('\n')}\n${r.stderr}`);
 });
+
+test('two overlapping split items: both cards stay visible over both panels', { timeout: 300_000 }, async () => {
+  const { build } = await import('../kit/graphics/build.mjs');
+  const { readRgba } = await import('../kit/tools/lib/image.mjs');
+  const { hf } = await import('../kit/tools/lib/hf.mjs');
+  const { readdirSync } = await import('node:fs');
+  const dir = reel({
+    title: 'TWO', width: 1080, height: 1920, fps: 30, duration: 3,
+    items: [
+      { component: 'stat', start: 0, end: 3, props: { split: true, value: 42, y: 60 } },
+      { component: 'stat', start: 1, end: 3, props: { split: true, text: 'LATER', y: 420 } },
+    ],
+  });
+  const out = join(dir, 'graphics', 'snap');
+  mkdirSync(out, { recursive: true });
+  const r = await build({ timeline: join(dir, 'graphics', 'timeline.json'), bg: 'transparent', out: join(out, 'index.html'), noCaptions: true });
+  assert.deepEqual(r.errors, []);
+  await hf(['snapshot', out, '--at', '2', '--no-end', '--describe', 'false', '-o', join(out, 'shots')]);
+  const png = readdirSync(join(out, 'shots')).find((f) => f.endsWith('.png'));
+  const img = await readRgba(join(out, 'shots', png));
+  // Both stat cards are white (--text); the panels are a coloured gradient with no pure white. The first card
+  // (y 60..) must not be painted over by the second item's panel, which starts later and covers the same rows.
+  const white = (x0, y0, y1) => {
+    let n = 0;
+    for (let y = y0; y < y1; y += 2) for (let x = x0; x < x0 + 40; x += 4) {
+      const i = (y * img.width + x) * 4;
+      if (img.data[i] > 245 && img.data[i + 1] > 245 && img.data[i + 2] > 245) n++;
+    }
+    return n;
+  };
+  assert.ok(white(150, 80, 380) > 200, `first card visible (${white(150, 80, 380)} white px)`);
+  assert.ok(white(150, 440, 740) > 200, `second card visible (${white(150, 440, 740)} white px)`);
+});

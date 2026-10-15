@@ -78,7 +78,7 @@ render again.
       "props": { "split": true, "image": "../broll/article.png", "title": "What the report found", "source": "example.com", "sourceLabel": "Source:" } },
     { "component": "chart", "start": 11.2, "end": 15.0, "props": { "split": true, "title": "Apps with mic access", "bars": [
       { "label": "Before", "value": 12 }, { "label": "After", "value": 2 } ] } },
-    { "component": "beat", "start": 15.2, "end": 20.6, "props": { "n": 2, "total": 3, "name": "Turn it off", "line": "Settings, Privacy, Microphone", "y": 1450 } },
+    { "component": "beat", "start": 15.2, "end": 20.6, "props": { "n": 2, "total": 3, "name": "Turn it off", "line": "Settings, Privacy, Microphone" } },
     { "component": "endcard", "start": 21.0, "end": 24.5, "props": { "keyword": "MIC" } }
   ]
 }

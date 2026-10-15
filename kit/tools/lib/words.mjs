@@ -66,9 +66,16 @@ export function trimSegment(words, duration, opts = {}) {
     a = head ? head[1] : 0;
     b = tail ? tail[0] : end;
   } else {
-    if (!words?.length) return Number.isFinite(end) ? [[0, end]] : [];
+    if (!words?.length) {
+      opts.warn?.('no speech found (no words): keeping the whole clip');
+      return Number.isFinite(end) ? [[0, end]] : [];
+    }
     a = words[0].start;
     b = words[words.length - 1].end;
+  }
+  if (!(b > a)) {
+    opts.warn?.('no speech found (the clip is silent): keeping the whole clip');
+    return Number.isFinite(end) ? [[0, end]] : [];
   }
   let s0 = Math.max(0, fps ? Math.floor((a - pre) * fps + 1e-6) / fps : a - pre);
   let s1 = fps ? Math.ceil((b + post) * fps - 1e-6) / fps : b + post;
