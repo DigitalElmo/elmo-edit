@@ -1,15 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync, existsSync, symlinkSync, mkdirSync, copyFileSync, cpSync, realpathSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from './helpers/fixtures.mjs';
 import { makeScale } from '../kit/graphics/engine/scale.mjs';
 import { chunkWords, captionY } from '../kit/graphics/engine/captions.mjs';
 import { normalizeTimeline } from '../kit/graphics/engine/timeline.mjs';
 import { validateTimeline } from '../kit/graphics/engine/validate.mjs';
-import { parseArgs } from '../kit/graphics/engine/args.mjs';
+import { parseArgs, isMain } from '../kit/graphics/engine/args.mjs';
 import { COMPONENTS } from '../kit/graphics/components/index.mjs';
 import { DEFAULT_BRAND } from '../kit/tools/lib/brand.mjs';
 
@@ -102,8 +102,60 @@ test('validateTimeline names the item for missing props, unknown component, bad 
   assert.match(all, /item 1.*unknown component "nope"/);
   assert.match(all, /item 2 \(sticker\).*end.*start/);
   assert.match(all, /item 3 \(tag\).*beyond.*duration/);
-  assert.match(all, /item 4 \(toptitle\).*missing clip\.mp4/);
+  assert.match(all, /item 4 \(toptitle\): toptitle does not take b-roll/);
   assert.equal(errs.length, 5);
+});
+
+test('validateTimeline reports a missing b-roll file for a component that takes b-roll', () => {
+  const win = { name: 'win', track: 4, requires: [], defaults: {}, broll: 'window', render: () => ({ html: '', js: '' }) };
+  const T = normalizeTimeline({ duration: 5, items: [{ component: 'win', start: 0, end: 1, broll: 'missing clip.mp4' }] }, brand());
+  assert.deepEqual(validateTimeline(T, { ...COMPONENTS, win }, { baseDir: tmpdir() }), ['item 0 (win): b-roll file not found: missing clip.mp4']);
+});
+
+test('isMain matches through symlinks', () => {
+  const d = tmpdir();
+  const real = join(d, 'real.mjs');
+  writeFileSync(real, '');
+  const link = join(d, 'link.mjs');
+  symlinkSync(real, link);
+  assert.equal(isMain(pathToFileURL(real).href, link), true);
+  assert.equal(isMain(pathToFileURL(link).href, real), true);
+  assert.equal(isMain(pathToFileURL(real).href, join(d, 'other.mjs')), false);
+  assert.equal(isMain(pathToFileURL(real).href, undefined), false);
+});
+
+test('base styles use brand tokens only: no literal white/black, no unused card/tag', () => {
+  const css = readFileSync(join(GRAPHICS, 'styles', 'base.css'), 'utf8');
+  assert.doesNotMatch(css, /(?<!-)\b(white|black)\b(?!-)/);
+  assert.doesNotMatch(css, /^\.(card|tag)\s*\{/m);
+  assert.doesNotMatch(readFileSync(BUILD, 'utf8'), /'(white|black)'/);
+});
+
+test('build.mjs defaults --out to the graphics project folder, and --bg video resolves against cwd', () => {
+  const d = tmpdir();
+  const proj = join(d, 'graphics');
+  mkdirSync(proj);
+  for (const f of ['build.mjs', 'hyperframes.json', 'meta.json']) copyFileSync(join(GRAPHICS, f), join(proj, f));
+  cpSync(join(GRAPHICS, 'engine'), join(proj, 'engine'), { recursive: true });
+  cpSync(join(GRAPHICS, 'components'), join(proj, 'components'), { recursive: true });
+  cpSync(join(GRAPHICS, 'styles'), join(proj, 'styles'), { recursive: true });
+  // The copy needs the kit helpers one level up, as in the real kit layout.
+  symlinkSync(join(ROOT, 'kit', 'tools'), join(d, 'tools'));
+  symlinkSync(join(ROOT, 'kit', 'node_modules'), join(d, 'node_modules'));
+  const ex = join(d, 'examples');
+  mkdirSync(ex);
+  copyFileSync(join(EXAMPLES, 'hook.json'), join(ex, 'hook.json'));
+  copyFileSync(join(EXAMPLES, 'captions-words.json'), join(ex, 'captions-words.json'));
+  const r = spawnSync(process.execPath, [join(proj, 'build.mjs'), '--timeline', join('..', 'examples', 'hook.json'),
+    '--brand', join(ROOT, 'brands', 'digital-elmo'), '--bg', 'transparent'], { cwd: proj, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(existsSync(join(proj, 'index.html')));
+  assert.equal(existsSync(join(ex, 'index.html')), false);
+  // --bg relative path is taken from cwd, not from the timeline folder.
+  const r2 = spawnSync(process.execPath, [join(proj, 'build.mjs'), '--timeline', join(ex, 'hook.json'),
+    '--brand', join(ROOT, 'brands', 'digital-elmo'), '--bg', 'bg clip.mp4'], { cwd: d, encoding: 'utf8' });
+  assert.equal(r2.status, 1);
+  assert.ok(r2.stderr.includes(`background video not found: ${join(realpathSync(d), 'bg clip.mp4')}`), r2.stderr);
 });
 
 test('validateTimeline passes the example and rejects an unknown sticker colour', () => {
@@ -171,4 +223,14 @@ test('build.mjs writes a composition with fonts, gsap, brand tokens and captions
   assert.match(html, /id="cap0"/);
   assert.match(html, /cssVar\("--highlight"\)/);
   assert.doesNotMatch(html, /tl\.fromTo\("#it0 \.hook"/); // instant: no entry animation
+});
+
+test('unit rule: tag default position is K-scaled, explicit x/y are canvas px', () => {
+  const { u, q } = makeScale({ width: 1440, fps: 30 });
+  const ctx = { u, q, esc: (s) => String(s), sel: '#it0' };
+  const tag = COMPONENTS.tag;
+  const dflt = tag.render({ start: 0, end: 1, props: { ...tag.defaults, text: 'A' } }, ctx).html;
+  assert.match(dflt, /left:53px;top:53px/);
+  const given = tag.render({ start: 0, end: 1, props: { ...tag.defaults, text: 'A', x: 40, y: 60 } }, ctx).html;
+  assert.match(given, /left:40px;top:60px/);
 });

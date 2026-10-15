@@ -28,7 +28,8 @@ export function validateTimeline(T, COMPONENTS, { baseDir = process.cwd() } = {}
     for (const k of comp.requires) {
       if (props[k] == null || props[k] === '') errs.push(`${label}: missing required prop "${k}"`);
     }
-    if (it.broll && !existsSync(resolve(baseDir, it.broll))) errs.push(`${label}: b-roll file not found: ${it.broll}`);
+    if (it.broll && !comp.broll) errs.push(`${label}: ${name} does not take b-roll`);
+    else if (it.broll && !existsSync(resolve(baseDir, it.broll))) errs.push(`${label}: b-roll file not found: ${it.broll}`);
     if (typeof comp.validate === 'function') {
       for (const m of comp.validate(props, T) ?? []) errs.push(`${label}: ${m}`);
     }

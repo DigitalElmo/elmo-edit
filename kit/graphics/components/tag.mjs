@@ -1,5 +1,6 @@
-// Small mono source chip, e.g. "CLIP: @someone". props: text (required), x, y (canvas px;
-// default 40 design px from the top-left), rotate (deg).
+// Small mono source chip, e.g. "CLIP: @someone". props: text (required), rotate (deg),
+// x, y: canvas px used as written; when omitted the default is u(40), i.e. 40 design px
+// from the top-left scaled with the canvas (only defaults are K-scaled).
 export default {
   name: 'tag',
   track: 5,

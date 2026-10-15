@@ -16,6 +16,7 @@ export const DEFAULT_BRAND = {
     good: '#3DD68C',
     paper: '#EEF0FB',
     key: '#FF00FF',
+    text: '#FFFFFF',
   },
   fonts: {
     display: { family: 'Inter Tight', package: 'inter-tight', weights: [800] },
@@ -36,7 +37,7 @@ export const DEFAULT_BRAND = {
   endcard: { verb: 'COMMENT', sub: '' },
 };
 
-const COLOR_KEYS = ['ink', 'primary', 'highlight', 'alert', 'good', 'paper', 'key'];
+const COLOR_KEYS = ['ink', 'primary', 'highlight', 'alert', 'good', 'paper', 'key', 'text'];
 const FONT_KEYS = ['display', 'body', 'mono', 'accent'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
@@ -85,13 +86,20 @@ function readBrandFile(file) {
   return raw;
 }
 
-function resolveBrandFile(idOrPath) {
+// Resolution order:
+//   1. explicit argument: a path (has a separator or ends in .json) or an id looked up in
+//      <ELMO_HOME>/brands/<id> then <repo>/brands/<id>
+//   2. reel snapshot <kitRoot>/brand/brand.json (written when a reel copy of the kit is made)
+//   3. activeBrand in <ELMO_HOME>/config.json (as an id, same lookup as 1)
+//   4. the shipped example brand <repo>/brands/digital-elmo
+// kitRoot / repoRoot are injectable for tests.
+function resolveBrandFile(idOrPath, { kitRoot = KIT_ROOT, repoRoot = REPO_ROOT } = {}) {
   const home = elmoHome();
   const asFile = (p) => {
     if (!existsSync(p)) return null;
     return statSync(p).isDirectory() ? join(p, 'brand.json') : p;
   };
-  const shipped = (id) => join(REPO_ROOT, 'brands', id, 'brand.json');
+  const shipped = (id) => join(repoRoot, 'brands', id, 'brand.json');
   const fromId = (id) => {
     for (const p of [join(home, 'brands', id, 'brand.json'), shipped(id)]) if (existsSync(p)) return p;
     return null;
@@ -103,6 +111,8 @@ function resolveBrandFile(idOrPath) {
     if (found && existsSync(found)) return found;
     throw new Error(`Brand not found: ${idOrPath}`);
   }
+  const snapshot = join(kitRoot, 'brand', 'brand.json');
+  if (existsSync(snapshot)) return snapshot;
   const cfg = join(home, 'config.json');
   if (existsSync(cfg)) {
     let active;
@@ -113,11 +123,19 @@ function resolveBrandFile(idOrPath) {
       return p;
     }
   }
-  return shipped('digital-elmo');
+  const fallback = shipped('digital-elmo');
+  if (existsSync(fallback)) return fallback;
+  throw new Error([
+    'No brand found. Tried:',
+    `- reel snapshot ${snapshot}`,
+    `- activeBrand in ${cfg}`,
+    `- shipped brand ${fallback}`,
+    'Pass --brand <id|path> or set activeBrand in config.json.',
+  ].join('\n'));
 }
 
-export function loadBrand(idOrPath) {
-  const file = resolveBrandFile(idOrPath);
+export function loadBrand(idOrPath, opts) {
+  const file = resolveBrandFile(idOrPath, opts);
   const brand = deepMerge(DEFAULT_BRAND, readBrandFile(file));
   brand.dir = resolve(dirname(file));
   const errs = validateBrand(brand);
@@ -174,7 +192,7 @@ export function brandCss(brand, { K = 1 } = {}) {
   const px = (n) => `${Math.round(n * K)}px`;
   const root = [
     `--ink:${c.ink}`, `--primary:${c.primary}`, `--highlight:${c.highlight}`, `--alert:${c.alert}`,
-    `--good:${c.good}`, `--paper:${c.paper}`, `--key:${c.key}`,
+    `--good:${c.good}`, `--paper:${c.paper}`, `--key:${c.key}`, `--text:${c.text}`,
     `--f-display:${q(brand.fonts.display.family)}, sans-serif`,
     `--f-body:${q(brand.fonts.body.family)}, sans-serif`,
     `--f-mono:${q(brand.fonts.mono.family)}, monospace`,

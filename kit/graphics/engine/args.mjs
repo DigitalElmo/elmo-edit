@@ -1,4 +1,7 @@
 import { parseArgs as nodeParseArgs } from 'node:util';
+import { realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const USAGE = 'Usage: node build.mjs --timeline <file> [--words <file>] [--brand <id|path>] '
   + '[--bg transparent|key|grey|<video file>] [--out index.html]';
@@ -19,4 +22,16 @@ export function parseArgs(argv) {
     allowPositionals: false,
   });
   return { ...values };
+}
+
+// True when the module at importMetaUrl is the script node was started with. Both sides go
+// through realpath (symlinked kit folders) and are compared case-insensitively on Windows.
+export function isMain(importMetaUrl, argv1 = process.argv[1]) {
+  if (!argv1) return false;
+  const real = (p) => {
+    let r;
+    try { r = realpathSync(p); } catch { r = resolve(p); }
+    return process.platform === 'win32' ? r.toLowerCase() : r;
+  };
+  return real(fileURLToPath(importMetaUrl)) === real(argv1);
 }

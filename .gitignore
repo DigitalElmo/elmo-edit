@@ -4,3 +4,5 @@ kit/sfx/extras/
 renders/
 *.render.lock
 .DS_Store
+kit/graphics/index.html
+kit/graphics/assets/

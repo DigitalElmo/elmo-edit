@@ -58,7 +58,7 @@ export function buildCaptions(words, T, { q, u, esc }) {
   const chunks = chunkWords(shown, c);
   const D = T.duration;
   const html = [];
-  const js = ['const CAP_ON = cssVar("--highlight"), CAP_OFF = cssVar("--white");'];
+  const js = ['const CAP_ON = cssVar("--highlight"), CAP_OFF = cssVar("--text");'];
   const caseCls = c.case === 'upper' ? ' cap-upper' : '';
   chunks.forEach((ch, ci) => {
     const s = q(ch.start);

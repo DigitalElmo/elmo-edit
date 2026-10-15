@@ -6,14 +6,15 @@
 //                  [--bg transparent|key|grey|<video file>] [--out index.html]
 //
 // Every time and every bit of copy lives in the timeline JSON; this script turns it into
-// HTML plus one paused GSAP timeline. --out defaults to index.html next to the timeline.
+// HTML plus one paused GSAP timeline. --out defaults to index.html in this graphics project
+// folder (the folder holding build.mjs), whatever the cwd.
 // Invalid timelines print every problem and exit 1 without writing anything.
 import { existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { KIT_ROOT } from '../tools/lib/paths.mjs';
 import { loadBrand, brandCss, fontAssets, safeLeft } from '../tools/lib/brand.mjs';
-import { parseArgs, USAGE } from './engine/args.mjs';
+import { parseArgs, isMain, USAGE } from './engine/args.mjs';
 import { makeScale, scaleCss } from './engine/scale.mjs';
 import { readJson, normalizeTimeline } from './engine/timeline.mjs';
 import { validateTimeline } from './engine/validate.mjs';
@@ -55,10 +56,10 @@ function copyAssets(outDir, brand) {
 async function background(bg, opts, q, duration) {
   if (bg === 'transparent') return { css: 'transparent', html: '' };
   if (bg === 'key' || bg === 'magenta') return { css: 'var(--key)', html: '<div class="bg-fill bg-key"></div>' };
-  if (bg === 'grey' || bg === 'gray') return { css: 'var(--grey-bg)', html: '<div class="bg-fill bg-grey"></div>' };
+  if (bg === 'grey' || bg === 'gray') return { css: 'var(--preview-grey)', html: '<div class="bg-fill bg-grey"></div>' };
   const { rel } = await stageMedia(bg, { ...opts, keepAudio: true });
   return {
-    css: 'black',
+    css: 'var(--ink)',
     html: `<video id="bg-video" class="clip" src="${esc(rel)}" playsinline data-has-audio="true" data-start="0" data-duration="${q(duration)}" data-track-index="0" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></video>`,
   };
 }
@@ -78,10 +79,12 @@ export async function build({ timeline, words, brand: brandArg, bg, out }) {
   const raw = readJson(timelinePath, 'timeline');
   const brand = resolveBrand(brandArg, raw, tlDir);
   const T = normalizeTimeline(raw, brand);
-  const BG = String(bg ?? T.background ?? 'key');
+  // A --bg video path is relative to cwd (like --timeline); a timeline "background" to the timeline.
+  let BG = String(bg ?? T.background ?? 'key');
+  if (!BG_KEYWORDS.has(BG)) BG = bg ? resolve(BG) : resolve(tlDir, BG);
 
   const errors = validateTimeline(T, COMPONENTS, { baseDir: tlDir });
-  if (!BG_KEYWORDS.has(BG) && !existsSync(resolve(tlDir, BG))) errors.push(`background video not found: ${BG}`);
+  if (!BG_KEYWORDS.has(BG) && !existsSync(BG)) errors.push(`background video not found: ${BG}`);
   const wordsPath = words ? resolve(words) : T.words ? resolve(tlDir, T.words) : null;
   if (wordsPath && !existsSync(wordsPath)) errors.push(`words file not found: ${wordsPath}`);
   if (errors.length) return { errors };
@@ -89,7 +92,7 @@ export async function build({ timeline, words, brand: brandArg, bg, out }) {
   const W = T.width;
   const H = T.height;
   const { K, u, q } = makeScale({ width: W, fps: T.fps });
-  const outPath = resolve(out ?? join(tlDir, 'index.html'));
+  const outPath = resolve(out ?? join(HERE, 'index.html'));
   const outDir = dirname(outPath);
   mkdirSync(outDir, { recursive: true });
   copyAssets(outDir, brand);
@@ -161,6 +164,6 @@ async function main(argv) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   process.exitCode = await main(process.argv.slice(2));
 }

@@ -133,3 +133,28 @@ test('fontAssets gives unique file names when basenames collide', () => {
   const css = brandCss(b);
   assert.match(css, /url\('assets\/fonts\/brand-accent-font\.woff2'\)/);
 });
+
+test('reel snapshot <kitRoot>/brand/brand.json wins when no brand is named', () => withHome((home) => {
+  const kit = tmpdir();
+  mkdirSync(join(kit, 'brand'));
+  writeFileSync(join(kit, 'brand', 'brand.json'), JSON.stringify({ handle: '@snapshot' }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ activeBrand: 'ghost' }));
+  assert.equal(loadBrand(undefined, { kitRoot: kit }).handle, '@snapshot');
+  assert.equal(loadBrand('digital-elmo', { kitRoot: kit }).handle, '@digital_elmo'); // explicit arg first
+}));
+
+test('nothing resolves: error names every place tried', () => withHome(() => {
+  const kit = tmpdir();
+  assert.throws(() => loadBrand(undefined, { kitRoot: kit, repoRoot: tmpdir() }), (e) => {
+    assert.match(e.message, /No brand found/);
+    assert.ok(e.message.includes(join(kit, 'brand', 'brand.json')));
+    assert.match(e.message, /config\.json/);
+    assert.match(e.message, /digital-elmo/);
+    return true;
+  });
+}));
+
+test('brand text token defaults to white and reaches the CSS', () => {
+  assert.equal(DEFAULT_BRAND.colors.text, '#FFFFFF');
+  assert.match(brandCss({ ...structuredClone(DEFAULT_BRAND), dir: tmpdir() }), /--text:#FFFFFF/);
+});

@@ -14,11 +14,17 @@
 //   ctx  = {K, u(px), q(t), T, brand, W, H, SAFE_L, SAFE_W, zones, idx, esc(str), icons,
 //           id ('it<idx>'), sel ('#it<idx>'), media() (b-roll html), credit() (credit chip html),
 //           placeholder(label), colorVar(name)}
+//   Brand colour names for props: ink primary highlight alert good paper key text
+//         (legacy aliases navy cobalt yellow orange green white also accepted).
 //   html: the item's inner markup. The engine wraps it in <div id="it<idx>" class="clip layer" ...>
 //         with the timing and track (left untimed when the item owns a b-roll <video>).
 //   js:   GSAP statements on the shared paused timeline `tl`, times snapped with q(). Select
 //         inside the item with ctx.sel. Colours only via CSS vars; JS that needs a colour value
 //         calls cssVar('--highlight') (defined by the page).
+//   Units: SIZE props (size, captions.size, zone size, font sizes, any design spacing) are
+//         1080-grid design px and always go through ctx.u(). POSITION props (x, y, zones,
+//         captions.y) are canvas px used exactly as written. A default position the component
+//         makes up itself is a design value, so it goes through u() (e.g. tag x/y default u(40)).
 //   CSS:  styles/components/<name>.css, authored on the 1080 grid (px are multiplied by K),
 //         colours and fonts only from brand tokens. Loaded only when the component is used.
 import hook from './hook.mjs';

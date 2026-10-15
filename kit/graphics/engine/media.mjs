@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, copyFileSync, statSync } from 'node:fs';
 import { join, resolve, relative, extname, basename, sep } from 'node:path';
 import { run } from '../../tools/lib/ffmpeg.mjs';
@@ -13,14 +14,16 @@ const webPath = (p) => p.split(sep).join('/');
 export async function stageMedia(src, { baseDir, outDir, W, H, fps, keepAudio = false, fitPortrait = false }) {
   const abs = resolve(baseDir, src);
   if (!existsSync(abs)) throw new Error(`Media not found: ${src}`);
+  // A short hash of the absolute source path keeps same-named files from different folders apart.
+  const ext = extname(abs);
+  const hash = createHash('sha256').update(abs).digest('hex').slice(0, 8);
   if (isImage(abs)) {
-    const out = join(outDir, 'assets', 'img', basename(abs));
+    const out = join(outDir, 'assets', 'img', `${basename(abs, ext)}-${hash}${ext}`);
     mkdirSync(join(outDir, 'assets', 'img'), { recursive: true });
     if (abs !== out) copyFileSync(abs, out);
     return { rel: webPath(relative(outDir, out)), kind: 'image' };
   }
-  const ext = extname(abs);
-  const base = basename(abs, ext).replace(/[^\w.-]+/g, '_');
+  const base = `${basename(abs, ext).replace(/[^\w.-]+/g, '_')}-${hash}`;
   const tag = keepAudio ? '' : `-${fitPortrait ? `${W}x${H}` : 'win'}-silent`;
   const dir = join(outDir, 'assets', 'media');
   mkdirSync(dir, { recursive: true });
