@@ -95,7 +95,7 @@ function findSource(lib, stem) {
 async function listDir(dir, source, rows) {
   if (!existsSync(dir)) return;
   for (const f of readdirSync(dir).filter((n) => n.endsWith('.wav')).sort()) {
-    rows.push([basename(f, '.wav'), await audioDuration(join(dir, f)), source]);
+    try { rows.push([basename(f, '.wav'), await audioDuration(join(dir, f)), source]); } catch { /* unreadable or half-written file: not listed */ }
   }
 }
 
