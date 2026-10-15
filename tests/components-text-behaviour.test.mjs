@@ -145,3 +145,8 @@ test('endcard repeat maths: pulse and arrow repeat counts are odd (yoyo ends at 
     assert.ok(r % 2 === 1, `poll arrow repeat ${r} at ${dur}s`);
   }
 });
+
+test('toptitle: instant draws on frame 0 with no entry animation (frame0 proof check)', () => {
+  assert.match(run('toptitle', { text: 'A' }).js, /tl\.fromTo\("#it0 \.tt"/);
+  assert.doesNotMatch(run('toptitle', { text: 'A', instant: true }).js, /fromTo/);
+});

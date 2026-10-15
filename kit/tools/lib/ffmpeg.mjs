@@ -48,6 +48,8 @@ export async function probe(file) {
     rotation,
     fps: Math.round(rate * 1000) / 1000,
     duration: Number(j.format.duration ?? v.duration),
+    // Whole-file bit rate in bits per second (NaN when ffprobe does not report one).
+    bitRate: Number(j.format.bit_rate ?? NaN),
     hasAudio: j.streams.some((s) => s.codec_type === 'audio'),
     hdr,
     // Colour range of the camera file: 'pc' (full, e.g. Sony XAVC) or 'tv' (limited, the default).

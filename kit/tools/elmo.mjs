@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../graphics/engine/args.mjs';
 
 // Commands register here as {name: () => import('./x.mjs')}; each module exports main(argv).
 export const commands = {
@@ -9,6 +9,9 @@ export const commands = {
   render: () => import('./render.mjs'),
   encode: () => import('./encode.mjs'),
   sfx: () => import('./sfx.mjs'),
+  new: () => import('./new.mjs'),
+  doctor: () => import('./doctor.mjs'),
+  demo: () => import('./demo.mjs'),
 };
 
 export async function dispatch(argv) {
@@ -23,6 +26,7 @@ export async function dispatch(argv) {
   return typeof code === 'number' ? code : 0;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// isMain realpaths both sides: a reel under a symlinked folder (macOS /var -> /private/var) still runs.
+if (isMain(import.meta.url)) {
   process.exitCode = await dispatch(process.argv.slice(2));
 }

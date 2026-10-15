@@ -1,0 +1,21 @@
+{
+  "name": "full",
+  "description": "Full edit in the house style: a hook card on the first frame, numbered beat cards for each point, receipts with captions hidden, stickers on the punchlines, a chart where numbers come up, and an end card asking for a comment. About 15 sound effects.",
+  "include": ["hook", "beat", "receipt", "sticker", "chart", "stat", "tag", "endcard"],
+  "sfxDensity": 15,
+  "hookCard": true,
+  "endCard": true,
+  "stickers": true,
+  "captions": { "activeWord": "highlight" },
+  "rules": [
+    "The hook card is on screen from frame 0 and is centred; it states the reel's promise in a few words.",
+    "Each point the speaker makes gets a numbered beat card (1, 2, 3 ...) that appears as the point starts.",
+    "Receipts (screenshots, documents, posts) go full width with hideCaptions on that item so nothing overlaps.",
+    "Stickers land on punchlines only, never more than one on screen at a time.",
+    "When the speaker says numbers, show them as a chart or a stat count-up at that moment.",
+    "End with an end card asking for a comment with a keyword; nothing else on screen with it.",
+    "About 15 sound effects: a whoosh on each card entrance, a hit on punchlines, nothing under speech peaks.",
+    "Captions on, with the active word in the brand highlight colour (yellow).",
+    "Keep every card off the face zone; the proof check must pass before encoding."
+  ]
+}

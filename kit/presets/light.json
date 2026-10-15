@@ -1,0 +1,19 @@
+{
+  "name": "light",
+  "description": "Light edit: a pinned title across the top, captions, 4 to 5 small cards above the head that label each section, one cutaway, and about 5 quiet sound effects. No hook card, no stickers, no end card.",
+  "include": ["toptitle", "step", "tag", "cutaway"],
+  "sfxDensity": 5,
+  "hookCard": false,
+  "endCard": false,
+  "stickers": false,
+  "captions": { "activeWord": "highlight" },
+  "rules": [
+    "A toptitle is pinned from 0 to the end of the reel; it is the only thing on screen at frame 0.",
+    "Captions on for the whole reel.",
+    "4 to 5 small cards (step pills or tags) label the sections; place them clear of the face, above the head when there is room, otherwise below the captions.",
+    "One cutaway, where the speaker describes something the viewer should see.",
+    "About 5 quiet sound effects (soft whooshes on card entrances), mixed low.",
+    "No hook card, no stickers, no end card: the reel ends on the speaker with only the title and captions.",
+    "Keep every card off the face zone; the proof check must pass before encoding."
+  ]
+}

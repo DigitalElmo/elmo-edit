@@ -1,0 +1,19 @@
+{
+  "title": "Message from Ibrahim for Wiki and Educon 2019",
+  "pageUrl": "https://commons.wikimedia.org/wiki/File:Message_from_Ibrahim_for_Wiki_and_Educon_2019.ogv",
+  "fileUrl": "https://upload.wikimedia.org/wikipedia/commons/a/a3/Message_from_Ibrahim_for_Wiki_and_Educon_2019.ogv",
+  "licence": "CC BY-SA 4.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "credit": "\"Message from Ibrahim for Wiki and Educon 2019\" by Afifa Afrin, Wikimedia Commons, licensed CC BY-SA 4.0",
+  "width": 1080,
+  "height": 1920,
+  "duration": 34.1,
+  "bytes": 21916656,
+  "sha256": "2c96afa8394a5e9a896a034d937fea9d25afefc00f6664944e394d60ee0d3ce1",
+  "use": { "start": 0, "end": 21.4 },
+  "notes": [
+    "Pexels and Mixkit publish every video without sound (Pexels help centre: 'all videos on Pexels are published without audio'; every Mixkit talking clip checked had no audio stream), so neither can feed a transcript. This Wikimedia Commons clip is a vertical 1080x1920 talking head with clear English speech and a licence that allows edits.",
+    "The demo uses the first 21.4 s (up to the end of a sentence) so the demo stays under 30 s. It makes that excerpt once as an H.264 working copy because HyperFrames transcribe does not accept .ogv; the downloaded file itself is left as downloaded.",
+    "CC BY-SA 4.0: the demo FINAL is an adaptation. If you share it, credit the line above and share it under CC BY-SA 4.0. The clip is downloaded on demand and never committed to this repository."
+  ]
+}

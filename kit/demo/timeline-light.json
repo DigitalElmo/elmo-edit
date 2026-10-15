@@ -1,0 +1,15 @@
+{
+ "title": "DEMO EDIT",
+ "width": 1080,
+ "height": 1920,
+ "fps": 30,
+ "duration": 21,
+ "words": "../cut/words.json",
+ "items": [
+  { "component": "toptitle", "start": 0, "end": 21, "props": { "text": "DEMO EDIT", "highlight": "EDIT", "y": 100, "instant": true } },
+  { "component": "step", "start": 0.3, "end": 2.4, "props": { "n": 1, "text": "INTRO", "y": 1480 } },
+  { "component": "step", "start": 2.6, "end": 7.6, "props": { "n": 2, "text": "THE IDEA", "y": 1480 } },
+  { "component": "step", "start": 7.9, "end": 13.2, "props": { "n": 3, "text": "THE QUESTION", "y": 1480 } },
+  { "component": "step", "start": 13.5, "end": 19.5, "props": { "n": 4, "text": "THE TAKEAWAY", "y": 1480 } }
+ ]
+}

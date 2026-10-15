@@ -1,0 +1,123 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { makeClip, tmpdir } from './helpers/fixtures.mjs';
+import { main, shouldCopy, npmCommand, createReel, COMPRESSED_WARNING } from '../kit/tools/new.mjs';
+import { readManifest } from '../kit/tools/lib/manifest.mjs';
+import { dispatch } from '../kit/tools/elmo.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const KIT_VERSION = readFileSync(join(ROOT, 'kit', 'KIT_VERSION'), 'utf8').trim();
+
+let prevHome;
+before(() => {
+  prevHome = process.env.ELMO_HOME;
+  process.env.ELMO_HOME = join(tmpdir(), 'elmo home'); // no config.json: shipped brand
+});
+after(() => {
+  if (prevHome === undefined) delete process.env.ELMO_HOME; else process.env.ELMO_HOME = prevHome;
+});
+
+async function capture(fn) {
+  const out = [];
+  const err = [];
+  const o = { log: console.log, warn: console.warn, error: console.error };
+  console.log = (...a) => out.push(a.join(' '));
+  console.warn = (...a) => err.push(a.join(' '));
+  console.error = (...a) => err.push(a.join(' '));
+  try { return { code: await fn(), out: out.join('\n'), err: err.join('\n') }; } finally { Object.assign(console, o); }
+}
+
+test('shouldCopy leaves out installs, renders, built pages and lock files', () => {
+  for (const rel of ['node_modules', join('node_modules', 'gsap'), join('graphics', 'renders'), join('graphics', 'index.html'),
+    join('graphics', 'assets'), join('graphics', '.hyperframes'), join('sfx', 'extras'), join('graphics', '.render.lock'),
+    'brand', 'demo', join('graphics', 'timeline.json'), 'reel.json']) {
+    assert.equal(shouldCopy(rel), false, rel);
+  }
+  for (const rel of ['tools', join('tools', 'elmo.mjs'), join('graphics', 'build.mjs'), join('sfx', 'boom.wav'), 'package.json', 'package-lock.json', 'presets']) {
+    assert.equal(shouldCopy(rel), true, rel);
+  }
+});
+
+test('npmCommand runs npm-cli.js with node on Windows and npm elsewhere', () => {
+  const w = npmCommand(['ci'], 'win32');
+  assert.equal(w.cmd, process.execPath);
+  assert.match(w.args[0], /npm-cli\.js$/);
+  assert.deepEqual(w.args.slice(1), ['ci']);
+  assert.deepEqual(npmCommand(['ci'], 'darwin'), { cmd: 'npm', args: ['ci'] });
+});
+
+test('new copies the kit, writes reel.json + brand snapshot + timeline skeleton, never touches the clip', async () => {
+  const dir = join(tmpdir(), 'clips folder');
+  mkdirSync(dir, { recursive: true });
+  const clip = makeClip(dir, { seconds: 2, width: 720, height: 1280, fps: 25, name: 'My Clip.mp4' });
+  const before = statSync(clip);
+  const { code, out, err } = await capture(() => main([clip, '--title', 'Big News!', '--skip-install']));
+  assert.equal(code, 0, err);
+  const reel = join(dir, 'big-news-edit');
+  assert.ok(existsSync(join(reel, 'tools', 'elmo.mjs')));
+  assert.ok(existsSync(join(reel, 'graphics', 'build.mjs')));
+  assert.ok(existsSync(join(reel, 'presets', 'light.json')));
+  assert.equal(existsSync(join(reel, 'node_modules')), false);
+  assert.equal(existsSync(join(reel, 'graphics', 'renders')), false);
+  assert.equal(existsSync(join(reel, 'demo')), false);
+
+  const m = readManifest(reel);
+  assert.equal(m.clip, clip);
+  assert.equal(m.title, 'Big News!');
+  assert.equal(m.brand, 'digital-elmo');
+  assert.equal(m.kitVersion, KIT_VERSION);
+  assert.equal(m.style, null);
+  assert.ok(!Number.isNaN(Date.parse(m.createdAt)));
+
+  const b = JSON.parse(readFileSync(join(reel, 'brand', 'brand.json'), 'utf8'));
+  assert.equal(b.id, 'digital-elmo');
+  assert.equal(b.dir, undefined);
+
+  const tl = JSON.parse(readFileSync(join(reel, 'graphics', 'timeline.json'), 'utf8'));
+  assert.equal(tl.width, 720);
+  assert.equal(tl.height, 1280);
+  assert.equal(tl.fps, 25);
+  assert.ok(Math.abs(tl.duration - 2) < 0.1, `duration ${tl.duration}`);
+  assert.deepEqual(tl.items, []);
+  assert.equal(tl.title, 'Big News!');
+
+  const after = statSync(clip);
+  assert.equal(after.size, before.size);
+  assert.equal(after.mtimeMs, before.mtimeMs);
+  assert.match(out, /Next/);
+  // testsrc2 compresses to well under 8 Mbps.
+  assert.ok(err.includes(COMPRESSED_WARNING), err);
+});
+
+test('new refuses an existing folder, --suffix picks the next free name', async () => {
+  const dir = join(tmpdir(), 'clips again');
+  mkdirSync(dir, { recursive: true });
+  const clip = makeClip(dir, { seconds: 1, name: 'take one.mp4' });
+  assert.equal((await capture(() => main([clip, '--skip-install']))).code, 0);
+  assert.ok(existsSync(join(dir, 'take-one-edit', 'reel.json')));
+  const again = await capture(() => main([clip, '--skip-install']));
+  assert.equal(again.code, 1);
+  assert.match(again.err, /already exists/);
+  assert.equal((await capture(() => main([clip, '--skip-install', '--suffix']))).code, 0);
+  assert.ok(existsSync(join(dir, 'take-one-edit-2', 'reel.json')));
+});
+
+test('new snapshots a named brand and fails on a missing clip', async () => {
+  const dir = join(tmpdir(), 'brand pick');
+  mkdirSync(dir, { recursive: true });
+  const clip = makeClip(dir, { seconds: 1, name: 'b.mp4' });
+  const r = await createReel(clip, { brand: 'digital-elmo', skipInstall: true, quiet: true });
+  assert.equal(JSON.parse(readFileSync(join(r.dir, 'brand', 'brand.json'), 'utf8')).id, 'digital-elmo');
+  const missing = await capture(() => main([join(dir, 'nope.mp4'), '--skip-install']));
+  assert.equal(missing.code, 1);
+  assert.match(missing.err, /not found/i);
+});
+
+test('elmo.mjs registers new, doctor and demo', async () => {
+  const { code, err } = await capture(() => dispatch(['nope']));
+  assert.equal(code, 1);
+  for (const c of ['new', 'doctor', 'demo']) assert.match(err, new RegExp(`\\b${c}\\b`));
+});
