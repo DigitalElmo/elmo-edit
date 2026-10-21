@@ -34,7 +34,7 @@ Ask once, listing exactly what will be installed. Then, by system (`node -p proc
 | HyperFrames renderer | `npx --yes hyperframes@0.8.159 doctor` (downloads the pinned version) | same |
 | Its browser | `npx --yes hyperframes@0.8.159 browser ensure` | same |
 | Kit packages (`kit` not ok) | `cd "${CLAUDE_PLUGIN_ROOT}/kit" && npm ci --no-audit --no-fund` | same |
-| Transcription (`transcribe` not ok): whisper.cpp, the speech-to-text engine | `brew install whisper-cpp` | Download `whisper-bin-x64.zip` from the official releases at https://github.com/ggml-org/whisper.cpp/releases/latest, unzip it to `%LOCALAPPDATA%\elmo-edit\whisper`, then set `HYPERFRAMES_WHISPER_PATH` to the `whisper-cli.exe` inside it (`setx HYPERFRAMES_WHISPER_PATH "<full path>"`, then restart Claude Code) |
+| Transcription (`transcribe` not ok): whisper.cpp, the speech-to-text engine | `brew install whisper-cpp` | Download `whisper-bin-x64.zip` from https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip (the official build; the plain "latest" release page has no Windows files), unzip it to `%LOCALAPPDATA%\elmo-edit\whisper`, then set `HYPERFRAMES_WHISPER_PATH` to the `whisper-cli.exe` inside it (`setx HYPERFRAMES_WHISPER_PATH "<full path>"`, then restart Claude Code) |
 
 - No Homebrew on a Mac: it comes from https://brew.sh; the user runs its installer themselves (it asks for their password).
 - After winget installs, a new terminal (or restarting Claude Code) may be needed before `node` and `ffmpeg` are found.

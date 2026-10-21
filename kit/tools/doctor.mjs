@@ -153,7 +153,7 @@ export async function runChecks({ exec = defaultExec, hfRun = defaultHf, nodeVer
 
 export const exitCode = (r) => (REQUIRED.every((k) => r[k]?.ok) ? 0 : 1);
 
-export const WINDOWS_WHISPER_HINT = 'whisper.cpp: download whisper-bin-x64.zip from https://github.com/ggml-org/whisper.cpp/releases/latest, unzip it to %LOCALAPPDATA%\\elmo-edit\\whisper, then set HYPERFRAMES_WHISPER_PATH to the whisper-cli.exe inside it';
+export const WINDOWS_WHISPER_HINT = 'whisper.cpp: download https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip (pinned: newer whisper.cpp releases keep the Windows files on numbered builds), unzip it to %LOCALAPPDATA%\\elmo-edit\\whisper, then set HYPERFRAMES_WHISPER_PATH to the whisper-cli.exe inside it';
 
 export function installHints(r, platform = process.platform, { kitRoot = KIT_ROOT } = {}) {
   const hints = [];

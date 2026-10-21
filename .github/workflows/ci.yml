@@ -65,7 +65,7 @@ jobs:
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'whisper'
           $zip = Join-Path $env:RUNNER_TEMP 'whisper-bin-x64.zip'
-          Invoke-WebRequest -Uri 'https://github.com/ggml-org/whisper.cpp/releases/latest/download/whisper-bin-x64.zip' -OutFile $zip
+          Invoke-WebRequest -Uri 'https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip' -OutFile $zip
           Expand-Archive -Path $zip -DestinationPath $dir -Force
           $exe = Get-ChildItem -Path $dir -Recurse -Filter 'whisper-cli.exe' | Select-Object -First 1
           if (-not $exe) { throw 'whisper-cli.exe not found in the release zip' }

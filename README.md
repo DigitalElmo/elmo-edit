@@ -89,7 +89,7 @@ Desktop editors (Premiere, Final Cut, DaVinci) can use the transparent `.mov` di
 - Node 22 or newer, ffmpeg 7 or newer and a transcription engine (whisper.cpp). `/elmo-edit:setup` checks all three and,
   with your OK, installs them on a Mac with Homebrew (`brew install node ffmpeg whisper-cpp`). On Windows it installs Node
   and ffmpeg with winget, but whisper.cpp is a manual download: grab `whisper-bin-x64.zip` from the
-  [whisper.cpp releases](https://github.com/ggml-org/whisper.cpp/releases/latest), unzip it to
+  [official whisper.cpp build](https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip), unzip it to
   `%LOCALAPPDATA%\elmo-edit\whisper` and set `HYPERFRAMES_WHISPER_PATH` to the `whisper-cli.exe` inside it. Setup
   guides you through it.
 
