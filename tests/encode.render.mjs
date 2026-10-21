@@ -301,7 +301,7 @@ test('A/V sync over 12 cuts at 29.97 fps: flash and beep stay within a frame to 
     '--timeline', join(R.dir, 'plain.json'), '--no-graphics', '--out', out]), 0);
   // video: frames whose mean luma jumps (the flash); audio: ends of silence (beep onsets)
   const meta = join(R.dir, 'sync-luma.txt');
-  await run(['-v', 'error', '-i', out, '-vf', `signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=${meta.replace(/\\/g, '/').replace(/:/g, '\\:')}`, '-f', 'null', '-']);
+  await run(['-v', 'error', '-i', out, '-vf', `signalstats,metadata=print:key=lavfi.signalstats.YAVG:file='${meta.replace(/\\/g, '/').replace(/:/g, '\\:')}'`, '-f', 'null', '-']);
   const lines = readFileSync(meta, 'utf8').split('\n');
   const flashes = [];
   for (let i = 0; i < lines.length; i++) {

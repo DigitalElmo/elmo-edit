@@ -36,7 +36,8 @@ export function hf(args, { cwd } = {}) {
     child.on('error', reject);
     child.on('close', (code) => {
       if (code === 0) resolve({ stdout, stderr });
-      else reject(new Error(`hyperframes ${args.join(' ')} exited ${code}\n${stderr.slice(-2000)}`));
+      // With --json, HyperFrames prints its error to stdout as {"ok":false,"error":"..."}, not to stderr.
+      else reject(new Error(`hyperframes ${args.join(' ')} exited ${code}\n${stderr.slice(-2000)}${stdout.trim() ? `\n${stdout.slice(-2000)}` : ''}`));
     });
   });
 }
