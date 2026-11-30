@@ -1,7 +1,7 @@
 // Real HyperFrames run: two planned cards (a chapter card, and a time skip) in a 6 s draft.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, readFileSync, readdirSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from './helpers/fixtures.mjs';
@@ -50,7 +50,7 @@ test('two planned cards land at their start times in a 6 s draft, and a second r
     assert.equal(info.width, 1920);
     assert.equal(frameCount(join(dir, c.file)), want[i], c.file);
   }
-  assert.deepEqual(readdirSync(join(dir, '.work', 'cards')), [], 'scratch projects are cleaned up');
+  assert.equal(existsSync(join(dir, '.work', 'cards')), false, 'scratch projects are cleaned up');
 
   const again = await cards({ edit: editPath, brand, log: () => {} });
   assert.equal(again.rendered, 0);

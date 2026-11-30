@@ -652,41 +652,43 @@ export async function cards({ edit: editPath = 'edit.json', brand, only, log = c
   const dir = join(base, 'cards');
   mkdirSync(dir, { recursive: true });
   const { keep, stale } = matchExisting(plan, readdirSync(dir));
-  if (only === undefined) for (const f of stale) rmSync(join(dir, f), { force: true });
-  let rendered = 0;
-  let reused = 0;
-  const entries = [];
-  for (const [i, c] of plan.entries()) {
-    const final = join(dir, c.name);
-    if (keep.has(i)) {
-      if (keep.get(i) !== c.name) renameSync(join(dir, keep.get(i)), final); // only its number changed
-      reused++;
-    } else if (only === undefined || only === i + 1) {
+  // 1. Draw every new card first. Nothing on disk or in edit.json changes until all of them worked.
+  const scratch = join(base, '.work', 'cards');
+  const fresh = new Map(); // plan index -> finished temp file
+  try {
+    for (const [i, c] of plan.entries()) {
+      if (keep.has(i) || (only !== undefined && only !== i + 1)) continue;
       log(`Drawing card ${i + 1} of ${plan.length} (${c.type} at ${c.start}s, ${c.dur}s)...`);
-      const proj = join(base, '.work', 'cards', String(i + 1).padStart(2, '0'));
+      const proj = join(scratch, String(i + 1).padStart(2, '0'));
       rmSync(proj, { recursive: true, force: true });
       mkdirSync(proj, { recursive: true });
       const tl = join(proj, 'timeline.json');
       const tmp = join(proj, 'card.mov');
       writeFileSync(tl, JSON.stringify(cardTimeline(c, { fps })));
-      try {
-        try { await renderFn('alpha', { project: proj, timeline: tl, brand, out: tmp }); }
-        catch (e) { throw new Error(`I couldn't draw card ${i + 1} (${c.type} at ${c.start}s): ${e.message}`); }
-        if (!existsSync(tmp)) throw new Error(`I couldn't draw card ${i + 1} (${c.type} at ${c.start}s): the renderer finished but made no file.`);
-        const got = Math.round((await probeFn(tmp)).duration * fps);
-        if (got !== c.frames) throw new Error(`Card ${i + 1} (${c.type}) came out ${got} frames long but should be ${c.frames}, so I didn't use it. Run the cards step again.`);
-        renameSync(tmp, final);
-      } finally { rmSync(proj, { recursive: true, force: true }); }
-      rendered++;
-    } else continue;
-    entries.push({ start: c.start, file: `cards/${c.name}` });
-  }
-  // Cards that aren't ours (a hand-made clip somebody added) stay where they are.
+      try { await renderFn('alpha', { project: proj, timeline: tl, brand, out: tmp }); }
+      catch (e) { throw new Error(`I couldn't draw card ${i + 1} (${c.type} at ${c.start}s): ${e.message}`); }
+      if (!existsSync(tmp)) throw new Error(`I couldn't draw card ${i + 1} (${c.type} at ${c.start}s): the renderer finished but made no file.`);
+      const got = Math.round((await probeFn(tmp)).duration * fps);
+      if (got !== c.frames) throw new Error(`Card ${i + 1} (${c.type}) came out ${got} frames long but should be ${c.frames}, so I didn't use it. Run the cards step again.`);
+      fresh.set(i, tmp);
+    }
+    // 2. Everything worked: renumber the kept files (via temporary names so none can collide), then move the new ones in.
+    const moved = [];
+    for (const [i, old] of keep) if (old !== plan[i].name) { renameSync(join(dir, old), join(dir, `.moving-${i}`)); moved.push(i); }
+    for (const i of moved) renameSync(join(dir, `.moving-${i}`), join(dir, plan[i].name));
+    for (const [i, tmp] of fresh) renameSync(tmp, join(dir, plan[i].name));
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
+  // 3. Save edit.cards. Cards that aren't ours (a hand-made clip) stay where they are.
+  const entries = plan.map((c, i) => (keep.has(i) || fresh.has(i) ? { start: c.start, file: `cards/${c.name}` } : null)).filter(Boolean);
   const ours = (f) => /^cards[\\/]/.test(String(f ?? '')) && CARD_FILE.test(String(f).replace(/^cards[\\/]/, ''));
   const foreign = (edit.cards ?? []).filter((c) => !ours(c.file));
   edit.cards = [...foreign, ...entries].sort((a, b) => a.start - b.start);
   writeFileSync(editPath, JSON.stringify(edit, null, 1));
-  log(`${rendered ? `Rendered ${rendered} new card${rendered === 1 ? '' : 's'}` : 'Rendered no new cards'}, reused ${reused}.${only === undefined && stale.length ? ` Removed ${stale.length} old card file${stale.length === 1 ? '' : 's'}.` : ''}`);
+  // 4. Only now remove the files nothing wants any more.
+  if (only === undefined) for (const f of stale) rmSync(join(dir, f), { force: true });
+  const rendered = fresh.size;
+  const reused = keep.size;
+  log(`${rendered ? `Rendered ${rendered} new card${rendered === 1 ? '' : 's'}` : 'Rendered no new cards'}, reused ${reused}.${only === undefined && stale.length ? ` Removed ${stale.length} old card file${stale.length === 1 ? '' : 's'}.` : ''}${only !== undefined ? ' The other cards were left as they were.' : ''}`);
   return { rendered, reused, removed: only === undefined ? stale.length : 0, cards: entries };
 }
 

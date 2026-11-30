@@ -48,7 +48,7 @@ export function planCards(edit, { fps, total = null, look, version = kitVersion(
     }
     if (frames(dur, fps) < 1) throw new Error(`${name} is shorter than one frame at ${r3(fps)} frames per second.`);
     const spec = { type: c.type, dur: r3(dur), props: c.props ?? {} };
-    out.push({ ...spec, start: r3(start), frames: frames(dur, fps), hash: cardHash(spec, { look, fps, version }) });
+    out.push({ ...spec, start: r3(start), frames: frames(spec.dur, fps), hash: cardHash(spec, { look, fps, version }) });
   }
   out.sort((a, b) => a.start - b.start);
   const pad = Math.max(2, String(out.length).length);

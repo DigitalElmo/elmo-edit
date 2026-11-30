@@ -181,3 +181,35 @@ test('planCards: hash ignores key order, changes with fps and kit version', () =
   assert.notEqual(planCards(e, { fps: 30, look: LOOK, version: '1' })[0].hash, a);
   assert.notEqual(planCards(e, { fps: 25, look: LOOK, version: '2' })[0].hash, a);
 });
+
+test('a render that fails on a re-run leaves old card files, their names and edit.json exactly as they were', async () => {
+  const { dir, editPath, edit } = setup();
+  await run(editPath, fakes());
+  const files = readdirSync(join(dir, 'cards')).sort();
+  const editBefore = readFileSync(editPath, 'utf8');
+  // change card 1 (renders new), drop another (would be stale), add an early card (would renumber), and make the last render fail
+  edit.cardPlan[0].props.title = 'Changed';
+  edit.cardPlan.push({ type: 'lf-price', start: 0.5, dur: 2, props: { value: '$1', source: 'x' } });
+  edit.skips = [];
+  writeFileSync(editPath, JSON.stringify(edit));
+  const editChanged = readFileSync(editPath, 'utf8');
+  let n = 0;
+  const f = fakes();
+  const flaky = async (...a) => { if (++n === 2) throw new Error('boom'); return f.renderFn(...a); };
+  await assert.rejects(() => run(editPath, f, { renderFn: flaky }), /I couldn't draw card/);
+  assert.deepEqual(readdirSync(join(dir, 'cards')).sort(), files);
+  assert.equal(readFileSync(editPath, 'utf8'), editChanged);
+  assert.notEqual(editBefore, editChanged);
+  for (const c of saved(editPath).cards) assert.ok(existsSync(join(dir, c.file)), c.file);
+  assert.equal(existsSync(join(dir, '.work', 'cards')), false);
+});
+
+test('a folder with accents and non-Latin letters works, and --only says the others were left alone', async () => {
+  const { dir, editPath } = setup({}, 'café 動画');
+  const f = fakes();
+  await run(editPath, f);
+  for (const c of saved(editPath).cards) assert.ok(existsSync(join(dir, c.file)));
+  const lines = [];
+  await run(editPath, fakes(), { only: 1, log: (m) => lines.push(m) });
+  assert.match(lines.at(-1), /The other cards were left as they were\.$/);
+});
