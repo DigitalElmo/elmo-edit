@@ -1,4 +1,4 @@
-// The six plugin skills: frontmatter, every plugin path they name exists, every elmo.mjs command they name is
+// The seven plugin skills: frontmatter, every plugin path they name exists, every elmo.mjs command they name is
 // registered, the generated component reference is current, and the JSON examples they show are valid.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +16,7 @@ import { DEFAULT_BRAND } from '../kit/tools/lib/brand.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SKILLS = join(ROOT, 'skills');
-const NAMES = ['reel', 'script', 'carousel', 'overlay', 'setup', 'brand'];
+const NAMES = ['reel', 'script', 'carousel', 'overlay', 'setup', 'brand', 'longform'];
 
 function mdFiles(dir) {
   return readdirSync(dir).flatMap((n) => {
@@ -39,7 +39,7 @@ function frontmatter(text) {
   return out;
 }
 
-test('exactly the six skills exist', () => {
+test('exactly the seven skills exist', () => {
   const dirs = readdirSync(SKILLS).filter((n) => statSync(join(SKILLS, n)).isDirectory()).sort();
   assert.deepEqual(dirs, [...NAMES].sort());
 });
@@ -67,6 +67,7 @@ test('descriptions carry the agreed trigger phrases', () => {
     overlay: ['lower third'],
     setup: ['set up elmo edit'],
     brand: ['make my brand'],
+    longform: ['edit my YouTube video', 'long-form edit', 'edit this unboxing', 'multicam edit', 'face cam and overhead', 'podcast'],
   };
   for (const [n, phrases] of Object.entries(want)) for (const p of phrases) assert.ok(desc[n].includes(p), `${n}: "${p}"`);
 });
@@ -196,4 +197,109 @@ test('house rules: receipts are split screens, tight takes use --trim-only', () 
   }
   const full = JSON.parse(readFileSync(join(ROOT, 'kit', 'presets', 'full.json'), 'utf8'));
   assert.ok(full.rules.some((r) => /split: true/.test(r)), 'Full preset says receipts are split');
+});
+
+// ---- /elmo-edit:longform: every command, sub-command, flag and setting it names is real ----------------------------
+const LF_DIR = join(SKILLS, 'longform');
+const LF_MD = existsSync(LF_DIR) ? mdFiles(LF_DIR) : [];
+const LF_TEXT = () => LF_MD.map(read).join('\n');
+const TOOL_SRC = (cmd) => read(join(ROOT, 'kit', 'tools', `${cmd}.mjs`));
+const { LONGFORM_DEFAULTS, CHOICES, get: getPref } = await import('../kit/tools/lib/prefs.mjs');
+const { layout, fpsOf } = await import('../kit/tools/lib/longform.mjs');
+const { planCards, cardTimeline } = await import('../kit/tools/lib/lfcards.mjs');
+const { validatePlan } = await import('../kit/tools/lib/asmr.mjs');
+
+// Every "elmo.mjs" <command> <rest of the shell command> in the long-form skill files.
+function lfCalls() {
+  const out = [];
+  for (const f of LF_MD) {
+    for (const line of read(f).split('\n')) {
+      for (const m of line.matchAll(/elmo\.mjs"?\s+([a-z][\w-]*)((?:(?!&&|\||`|elmo\.mjs).)*)/g)) out.push({ file: f, cmd: m[1], rest: m[2], line });
+    }
+  }
+  return out;
+}
+
+test('longform: the skill names every long-form tool step', () => {
+  const calls = lfCalls();
+  assert.ok(calls.length > 20, 'the long-form skill runs the kit');
+  const used = (cmd) => new Set(calls.filter((c) => c.cmd === cmd).map((c) => c.rest.trim().split(/\s+/)[0]));
+  const lf = used('longform');
+  for (const s of ['inventory', 'join', 'normalise', 'init', 'drift', 'clean', 'transcribe', 'proxies', 'sheets', 'match', 'movement',
+    'segments', 'cards', 'music-level', 'encode', 'qa', 'subs', 'clip', 'prefs', 'show']) assert.ok(lf.has(s), `longform ${s} is in the skill`);
+  for (const s of ['plan', 'render', 'check']) assert.ok(used('asmr').has(s), `asmr ${s} is in the skill`);
+  for (const s of ['preview', 'save', 'describe']) assert.ok(used('looks').has(s), `looks ${s} is in the skill`);
+  assert.ok(used('cut').has('plan'), 'cut plan (gentle pause cuts on the master)');
+  assert.ok(calls.some((c) => c.cmd === 'separate'), 'separate (voice removal for ASMR)');
+});
+
+test('longform: every sub-command the skill runs exists in its tool', () => {
+  // read from each tool's main() (USAGE text can lag behind the code)
+  const handled = (cmd) => new Set([...TOOL_SRC(cmd).matchAll(/sub === '([\w-]+)'/g)].map((m) => m[1]));
+  const subs = { longform: handled('longform'), asmr: handled('asmr'), looks: handled('looks'), cut: handled('cut') };
+  for (const c of lfCalls()) {
+    if (!subs[c.cmd]) continue;
+    const sub = c.rest.trim().split(/\s+/)[0];
+    if (!sub || /^<.*>$/.test(sub) || sub.startsWith('--')) continue; // the bare `... longform` shorthand, a placeholder or a flag
+    assert.ok(subs[c.cmd].has(sub), `${c.file.slice(ROOT.length + 1)}: ${c.cmd} ${sub} is not a sub-command (${[...subs[c.cmd]].join(', ')})`);
+  }
+});
+
+test('longform: every --flag the skill passes is an option the tool reads', () => {
+  for (const c of lfCalls()) {
+    const src = TOOL_SRC(c.cmd);
+    for (const m of c.rest.matchAll(/(?<![\w-])--([a-z][\w-]*)/g)) {
+      const flag = m[1];
+      const known = new RegExp(`(^|[\\s{,])('${flag}'|${flag}): \\{ type`).test(src);
+      assert.ok(known, `${c.file.slice(ROOT.length + 1)}: ${c.cmd} --${flag} is not an option of ${c.cmd}.mjs\n  ${c.line.trim()}`);
+    }
+  }
+});
+
+test('longform: every setting the skill sets or learns exists', () => {
+  const seen = [];
+  for (const c of lfCalls().filter((x) => x.cmd === 'longform')) {
+    const m = c.rest.match(/^\s*prefs (?:set|learn|get) ([\w.]+)/);
+    if (!m) continue;
+    seen.push(m[1]);
+    assert.notEqual(getPref(LONGFORM_DEFAULTS, m[1]), undefined, `${c.file.slice(ROOT.length + 1)}: there is no long-form setting "${m[1]}"`);
+  }
+  assert.ok(seen.length >= 1, 'the skill shows a concrete prefs learn');
+});
+
+test('longform: settings.md explains every setting and every allowed value', () => {
+  const md = read(join(LF_DIR, 'reference', 'settings.md'));
+  for (const k of Object.keys(LONGFORM_DEFAULTS).filter((k) => !['version', 'history'].includes(k))) assert.ok(md.includes(`\`${k}`), `settings.md covers ${k}`);
+  for (const k of ['gear.cameras', 'gear.mics', 'gear.luts', 'shortForm.count']) assert.ok(md.includes(`\`${k}\``), `settings.md covers ${k}`);
+  for (const [k, vals] of Object.entries(CHOICES)) for (const v of vals) assert.ok(md.includes(`\`${v}\``), `settings.md covers ${k} = ${v}`);
+});
+
+test('longform: the edit.json example in edit-json.md is a valid edit with valid cards', () => {
+  const file = join(LF_DIR, 'reference', 'edit-json.md');
+  const [edit, asmrPlan] = jsonBlocks(file);
+  const { fps } = fpsOf(edit);
+  const laid = layout(edit, fps);
+  const look = JSON.parse(readFileSync(join(ROOT, 'kit', 'presets', 'looks', 'look-a.json'), 'utf8'));
+  const plan = planCards(edit, { fps, total: laid.at(-1).editEnd, look });
+  assert.ok(plan.some((c) => c.type === 'lf-endscreen') && plan.some((c) => c.type === 'lf-skip'), 'shows an end screen and a time skip');
+  const b = { ...structuredClone(DEFAULT_BRAND), dir: ROOT, longform: { look } };
+  for (const c of plan) assert.deepEqual(validateTimeline(normalizeTimeline(cardTimeline(c, { fps }), b), COMPONENTS), [], `${c.type} props`);
+  const huge = { cam: 1e5, audio: 1e5 };
+  assert.ok(validatePlan(asmrPlan, { edit, durations: huge }).shots.length > 0, 'asmr_plan example validates against the edit');
+  const md = read(file);
+  for (const k of ['title', 'width', 'height', 'fps', 'master', 'cams', 'segments', 'skips', 'blurs', 'cards', 'cardPlan', 'music', 'sfx', 'mutes', 'chapters', 'mic', 'encode',
+    'file', 'offset', 'confidence', 'audio', 'cfr', 'lut', 'family', 'grade', 'match', 'speed', 'anchors',
+    'video', 'layout', 'zoom', 'fit', 'fitWith', 'trackPoints', 'duck', 'fadeIn', 'fadeOut', 'lockDb', 'crf', 'preset', 'chunk', 'jobs']) {
+    assert.ok(md.includes(`\`${k}\``), `edit-json.md documents ${k}`);
+  }
+});
+
+test('longform: the non-negotiables are in the skill', () => {
+  const skill = read(join(LF_DIR, 'SKILL.md'));
+  const all = LF_TEXT();
+  for (const s of ['prefs get', 'prefs learn', 'asked', 'NOTICE', 'looks preview', 'one mic', 'fact-check', 'privacy', 'Mac', 'full path', '/elmo-edit:reel', 'never changed']) {
+    assert.ok(all.toLowerCase().includes(s.toLowerCase()), `the long-form skill mentions ${s}`);
+  }
+  for (const s of ['plan+draft', 'review']) assert.ok(skill.includes(s), `SKILL.md mentions ${s}`);
+  assert.match(frontmatter(skill).description, /not for short/i, 'description steers short reels to /elmo-edit:reel');
 });

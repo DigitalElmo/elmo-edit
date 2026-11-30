@@ -31,11 +31,13 @@ can see it working.
 | `/elmo-edit:setup` | Checks and installs what Elmo Edit needs, then runs a demo edit |
 | `/elmo-edit:brand` | Makes your brand: name, handle, colours, fonts, where your face sits, end-card wording and a voice guide |
 | `/elmo-edit:reel` | Edits a raw clip into a finished reel |
+| `/elmo-edit:longform` | Edits a long YouTube video from one camera or several (plus separate mics) into a finished 16:9 video with subtitles and chapters, then suggests short clips and an ASMR reel from the same shoot |
 | `/elmo-edit:script` | Writes a reel script in your own spoken voice, from an idea, notes, an article or a reference reel |
 | `/elmo-edit:carousel` | Makes an Instagram carousel (1080x1350) as images or short animated slides |
 | `/elmo-edit:overlay` | Makes a stand-alone animated graphic (lower third, countdown, title and more) to lay over any video |
 
-You can also just ask in plain words ("edit this reel", "make my brand", "make a carousel") and Claude picks the right one.
+You can also just ask in plain words ("edit this reel", "edit my YouTube video", "make my brand", "make a carousel") and
+Claude picks the right one.
 
 ### The cards
 
@@ -69,6 +71,31 @@ Nine sound effects ship with it (whoosh, scratch, riser, boom, cash, alarm, shut
 
 Your original clip is never changed, moved or re-encoded. Each edit lives in its own folder next to the clip.
 
+## Long videos for YouTube
+
+Say "edit my YouTube video" (or run `/elmo-edit:longform`) and point Claude at the folder of footage. It works with any
+setup: a phone on its own, a face cam plus an overhead phone, GoPro, DJI, mirrorless cameras and separate sound
+recorders, one camera or several.
+
+1. **Your choices, asked once.** The first time, setup asks how you like long videos done (dead time: a "time skip"
+   card, a plain cut or a speed-up; where to stop and show you the work; music; how many short clips to suggest, and
+   more) and you design your own look for name cards, chapter titles and big numbers. Every edit after that uses your
+   answers. Change your mind mid-edit and it remembers the new answer.
+2. **It lines everything up.** Cameras and recorders are matched by sound, clipped sound is repaired, phone clips with a
+   changing frame rate get steady copies, your own colour file (LUT) is applied to flat "log" footage, and the whole
+   thing is transcribed with a careful speech model.
+3. **Claude edits the story.** Gentle pause cuts, the right camera for each moment, picture-in-picture or side by side,
+   dead time handled your way, privacy blurs on anything private (box labels, emails, notifications), and cards whose
+   every fact is checked by a separate fact-checker first.
+4. **You check, it renders.** A plan check (every cut with the words either side) and a 1080p draft before the 4K final,
+   unless you chose otherwise. The draft is listened to automatically for half-words left at cuts.
+5. **You get** `<TITLE> - FINAL.mp4`, a subtitle file for YouTube and the chapter list for the description, plus short
+   clip suggestions (each picked one becomes a vertical reel) and, when there is enough quiet handling sound, an ASMR
+   reel.
+
+Long-form is Mac-first: following a face in a crop uses Apple's Vision framework and needs a Mac. On Windows everything
+else should work but has not been tested yet.
+
 ## Using a phone editor (CapCut, Edits)
 
 Elmo Edit also gives you the graphics on their own, on a solid **key colour** (magenta unless your brand picks another).
@@ -84,8 +111,10 @@ Desktop editors (Premiere, Final Cut, DaVinci) can use the transparent `.mov` di
 
 - A Mac. macOS is the tested platform. Windows is in testing: it runs in automated tests, and we call it supported once
   those are green. On Windows the transcription engine is a manual step (setup walks you through it, see below).
+  Long-form editing is Mac-first: face tracking needs a Mac, and the rest is untested on Windows.
 - [Claude Code](https://claude.com/claude-code).
-- About 2 GB of free disk space for the renderer's browser and the transcription model.
+- About 2 GB of free disk space for the renderer's browser and the transcription model (long-form adds a 1.5 GB
+  speech model, downloaded only with your OK, plus room for previews and renders beside your footage).
 - Node 22 or newer, ffmpeg 7 or newer and a transcription engine (whisper.cpp). `/elmo-edit:setup` checks all three and,
   with your OK, installs them on a Mac with Homebrew (`brew install node ffmpeg whisper-cpp`). On Windows it installs Node
   and ffmpeg with winget, but whisper.cpp is a manual download: grab `whisper-bin-x64.zip` from the
