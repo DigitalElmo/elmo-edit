@@ -26,7 +26,8 @@ import { streamPcm } from './lib/clipping.mjs';
 import { loadBrand } from './lib/brand.mjs';
 import { readPrefs } from './lib/prefs.mjs';
 import { modelPath } from './lib/hallucination.mjs';
-import { cameraPre, cameraFinish, fpsOf, offsetAt, camTime } from './lib/longform.mjs';
+import { cameraFinish, fpsOf, offsetAt, camTime, camSpeed, camGrade, pictureStage, paceFilters, blursFor } from './lib/longform.mjs';
+import { decodedSounds } from './lib/sounds.mjs';
 import {
   RATE, createDetector, voicedRanges, quietWindows, mergeRanges, totalSeconds, shortMessage, talkingLine, round2,
   surfaceMean, steadyGains, sendcmdScript, windowExpr, validatePlan,
@@ -107,8 +108,13 @@ async function soundFile(edit, name) {
   return { file, info };
 }
 
-// camera time -> master time (inverse of camTime, which is master - offset)
-const toMaster = (c, ct) => { const t0 = ct + offsetAt(c, ct); return ct + offsetAt(c, t0); };
+// a camera file's own seconds -> master time (inverse of rawTime: the clock fix, then camTime = master - offset)
+export const toMaster = (c, ct) => {
+  const k = Number(c.speed ?? 1) > 0 ? Number(c.speed ?? 1) : 1;
+  const r = ct / k;
+  const t0 = r + offsetAt(c, r);
+  return r + offsetAt(c, t0);
+};
 
 const analyseSafely = (fn, file) => fn(file).catch((e) => { throw new Error(`I couldn't listen to ${file}: ${String(e.message).split('\n')[0]}`); });
 
@@ -157,14 +163,6 @@ export async function plan({ edit: editPath = 'edit.json', cam, audio, prefs, lo
 
 // ---- render ----------------------------------------------------------------------------------------------------
 
-// The picture chain up to (and including) the final colour step, shared by the measuring pass and the render so that
-// what is measured is what is rendered.
-function pictureChain(edit, name, info, tone, fpsStr) {
-  const c = edit.cams[name];
-  const grade = [...(c.match ? [c.match] : []), ...(c.grade ? [c.grade] : [])];
-  return [...cameraPre(tone, c.lut), ...grade, `fps=${fpsStr}`, ...cameraFinish(info, tone)];
-}
-
 async function pictureSetup(edit, name) {
   const c = edit.cams[name];
   const file = c.cfr ?? c.file;
@@ -190,17 +188,21 @@ export function chunkShots(shots, size = CHUNK_SHOTS) {
 export function videoGraph({ edit, shots, pic, fps, fpsStr, size, camName, crop = true }) {
   const inputs = [], g = [], labels = [], frames = [];
   const cropW = 2 * Math.floor((pic.info.height * 9) / 32); // 1214 of 2160 (4:2:0 needs an even width)
+  const k = camSpeed(edit, camName); // a recorder's clock fix: read on its own clock, stretched onto the master's
   shots.forEach((s, i) => {
     const n = shotFrames(s, fps);
     frames.push(n);
-    const from = camTime(edit, camName, s.start);
-    inputs.push([...pic.input, '-ss', n6(Math.max(0, from)), '-t', n6(n / fps + 0.5), '-i', pic.file]);
-    const chain = [...pictureChain(edit, camName, pic.info, pic.tone, fpsStr), `trim=end_frame=${n}`, 'setpts=PTS-STARTPTS'];
+    const rawFrom = Math.max(0, camTime(edit, camName, s.start)) * k;
+    const rawDur = (n / fps) * k;
+    inputs.push([...pic.input, '-ss', n6(rawFrom), '-t', n6(rawDur + 0.5), '-i', pic.file]);
+    // the same camera steps as the long video (tone map, LUT, match, grade, privacy blurs), then the clock fix
+    const cur = pictureStage(g, { idx: i, label: `s${i}`, tone: pic.tone, lut: edit.cams[camName].lut, grade: camGrade(edit, camName), blurs: blursFor(edit, camName, rawFrom, rawDur), from: rawFrom, dur: rawDur });
+    const chain = [...paceFilters({ k, fpsStr }), ...cameraFinish(pic.info, pic.tone), `trim=end_frame=${n}`, 'setpts=PTS-STARTPTS'];
     if (crop) {
       if (pic.info.width < cropW) throw new Error(`The ${camName} picture is ${pic.info.width}x${pic.info.height}, too narrow for an upright reel.`);
       chain.push(`crop=${cropW}:${pic.info.height}:'${windowExpr(s.window, s.start, pic.info.width - cropW)}':0`, `scale=${size[0]}:${size[1]}:flags=lanczos`, 'setsar=1');
     } else chain.push('scale=64:36:flags=area:in_range=tv:in_color_matrix=bt709', 'format=rgb24');
-    g.push(`[${i}:v]${chain.join(',')}[s${i}]`);
+    g.push(`[${cur}]${chain.join(',')}[s${i}]`);
     labels.push(`[s${i}]`);
   });
   g.push(`${labels.join('')}concat=n=${shots.length}:v=1:a=0[vc]`);
@@ -243,8 +245,9 @@ export async function renderAsmr({ edit: editPath = 'edit.json', plan: planFile,
   const { edit, base } = await loadEdit(editPath);
   // footage lengths for the range check
   const durations = {}; // by role, so a camera used for both picture and sound is measured for each
-  if (raw?.cam && edit.cams[raw.cam]) durations.cam = (await probeOrExplain(edit.cams[raw.cam].cfr ?? edit.cams[raw.cam].file, `${raw.cam} camera's picture`)).duration;
-  if (raw?.audio && edit.cams[raw.audio]) durations.audio = (await probeOrExplain(edit.cams[raw.audio].audio ?? edit.cams[raw.audio].file, `${raw.audio} camera's sound`)).duration;
+  // on each camera's corrected clock (a recorder sped up by its clock fix lasts 1/speed as long)
+  if (raw?.cam && edit.cams[raw.cam]) durations.cam = (await probeOrExplain(edit.cams[raw.cam].cfr ?? edit.cams[raw.cam].file, `${raw.cam} camera's picture`)).duration / camSpeed(edit, raw.cam);
+  if (raw?.audio && edit.cams[raw.audio]) durations.audio = (await probeOrExplain(edit.cams[raw.audio].audio ?? edit.cams[raw.audio].file, `${raw.audio} camera's sound`)).duration / camSpeed(edit, raw.audio);
   const p = validatePlan(raw, { edit, durations });
   if (steadyArg) {
     const box = String(steadyArg).split(',').map(Number);
@@ -261,13 +264,15 @@ export async function renderAsmr({ edit: editPath = 'edit.json', plan: planFile,
   const out = join(base, `${title} ASMR - ${draft ? 'DRAFT' : 'FINAL'}.mp4`);
 
   // 1. Sound: the one mic, light touch (compress the transients, limit, two-pass loudness). No denoise, gate or high-pass.
+  // The mic's sound is decoded once from the start (seeking some OBS .mov audio on the input misreads it) to a wav on
+  // the master's clock (its clock fix applied), shared with the long video; each shot reads its own stretch of it.
+  const wav = (await decodedSounds(edit, [p.audio], join(base, '.work', 'sound')))[p.audio];
   const soundIn = [], sg = [];
   p.shots.forEach((s, i) => {
     const n = shotFrames(s, fps), dur = n / fps; // exactly as long as its picture
-    // read from the start and cut in the filter: `-ss` before `-i` puts the sound up to a second off on camera files with an edit list (OBS .mov)
     const from = Math.max(0, camTime(edit, p.audio, s.start));
-    soundIn.push(['-i', snd.file]);
-    sg.push(`[${i}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=start=${n6(from)}:end=${n6(from + dur)},asetpts=PTS-STARTPTS,afade=t=in:d=0.015,afade=t=out:st=${n6(Math.max(0, dur - 0.015))}:d=0.015[a${i}]`);
+    soundIn.push(['-ss', n6(from), '-t', n6(dur), '-i', wav]);
+    sg.push(`[${i}:a]asetpts=PTS-STARTPTS,apad=whole_dur=${n6(dur)},atrim=end=${n6(dur)},afade=t=in:d=0.015,afade=t=out:st=${n6(Math.max(0, dur - 0.015))}:d=0.015[a${i}]`);
   });
   sg.push(`${p.shots.map((_, i) => `[a${i}]`).join('')}concat=n=${p.shots.length}:v=0:a=1,acompressor=threshold=-30dB:ratio=3,alimiter=limit=0.95[ac]`);
   const raw1 = join(work, 'sound raw.wav'), sound = join(work, 'sound.wav');

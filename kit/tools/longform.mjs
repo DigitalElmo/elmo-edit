@@ -33,7 +33,7 @@
 //   node longform.mjs show [--edit edit.json]
 //   node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]
 //        long-form settings saved in <brand folder>/longform.json
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -57,16 +57,17 @@ import { mapRange } from './lib/shorts.mjs';
 import { reframe } from './reframe.mjs';
 import { concatList } from './lib/join.mjs';
 import { slugify } from './lib/paths.mjs';
+import { decodedSounds } from './lib/sounds.mjs';
 import { makeManifest, writeManifest } from './lib/manifest.mjs';
 import { decodePath, sheetNameRe, checkEvery, proxyArgs, sheetArgs, sheetEvery, widenNote, sheetTimes, writeLabels } from './lib/sheets.mjs';
 import { measureSource, micScore, isSafetyTrack, writeClean, chooseMic, CLIP_SHARE } from './lib/clipping.mjs';
 import { punchIns, LEVELS } from './lib/movement.mjs';
 import { matchCameras, preGradeChain, readRawFrame } from './lib/colourmatch.mjs';
 import { bedDb, parseRms, joinsFromLaid, joinLeftovers, issueMessage, endScreenCard, parsePgm, alphaCheck, mmss } from './lib/qa.mjs';
-import { camTime, pictureCams, segAudio, audioMix, DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, srcLen, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
+import { camTime, camSpeed, cameraPieceGraph, pictureCams, segAudio, audioMix, DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, srcLen, voiceGraph, voiceCams, voiceBatches, muteFilter, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
 
 export const USAGE = [
-  'Usage: node longform.mjs init --master <name>=<clip> [--cam <name>=<clip> ...] [--offset <name>=<seconds> ...] [--force] [--title T] [--out edit.json]',
+  'Usage: node longform.mjs init --master <name>=<clip> [--cam <name>=<clip> ...] [--offset <name>=<seconds> ...] [--force] [--title T] [--out edit.json]   (--force also replaces an existing edit.json, keeping edit.json.bak)',
   '       node longform.mjs segments --cutlist cut/cutlist.json [--edit edit.json]',
   '       node longform.mjs encode [--edit edit.json] [--draft] [--out <file>] [--jobs N]',
   '       node longform.mjs cards [--edit edit.json] [--brand B] [--only N]',
@@ -89,6 +90,16 @@ export const USAGE = [
 ].join('\n');
 
 const readJson = (f) => JSON.parse(readFileSync(f, 'utf8'));
+// edit.json for a step, with a plain message when it isn't there or can't be read.
+function readEditFile(editPath, step) {
+  if (!existsSync(editPath)) throw new Error(`I can't find edit.json at ${editPath}, so I can't run the ${step} step. Run it from the edit folder, or pass --edit <path to edit.json> (the init step makes one).`);
+  try { return readJson(editPath); } catch { throw new Error(`${editPath} isn't valid JSON (it may have been cut short while saving), so I can't run the ${step} step. Fix it, or restore edit.json.bak if there is one.`); }
+}
+// Any other JSON file a step needs (the cut list, the words), with a plain message.
+function readNeeded(file, what, hint) {
+  if (!existsSync(file)) throw new Error(`I can't find ${what} at ${file}. ${hint}`);
+  try { return readJson(file); } catch { throw new Error(`${file} isn't valid JSON, so I can't read ${what}.`); }
+}
 const r3 = (n) => Math.round(n * 1000) / 1000;
 const pair = (s) => {
   const i = String(s).indexOf('=');
@@ -107,11 +118,15 @@ export function frameFor(info, fps) {
 
 export async function init({ master, cam = [], title = 'Long form', out = 'edit.json', fps, offset = [], force = false, log = console.log }) {
   const [mName, mFile] = pair(master);
-  const info = await probe(mFile);
+  if (!existsSync(mFile)) throw new Error(`I can't find the master clip ${mFile}.`);
+  const info = await probeAny(mFile);
+  if (info.hasVideo === false) throw new Error(`"${mName}" (${mFile}) is a sound recorder with no picture, so it can't be the master camera. Make a camera the master and add the recorder with --cam ${mName}=<its file>.`);
   const cams = { [mName]: { file: mFile, offset: 0 } };
   const given = Object.fromEntries(offset.map((o) => { const i = String(o).indexOf('='); const n = Number(String(o).slice(i + 1)); if (i < 1 || !Number.isFinite(n)) throw new Error(`Expected --offset <name>=<seconds>, got "${o}"`); return [String(o).slice(0, i), n]; }));
   const names = cam.map((c) => c.slice(0, Math.max(0, c.indexOf('='))));
   for (const k of Object.keys(given)) if (!names.includes(k)) throw new Error(`--offset names "${k}", but there is no camera called that. Cameras: ${names.join(', ') || 'none'}.`);
+  const outFile = resolve(out);
+  if (existsSync(outFile) && !force) throw new Error(`There is already an edit at ${outFile}. I won't overwrite it (it may hold hours of work). Use --out to make a new one beside it, or add --force to replace it (the old one is kept as ${outFile}.bak).`);
   for (const c of cam) {
     const [name, file] = pair(c);
     const ci = await probeAny(file);
@@ -137,7 +152,8 @@ export async function init({ master, cam = [], title = 'Long form', out = 'edit.
     segments: [{ start: 0, end, video: mName }],
     cards: [], music: [], sfx: [], chapters: [], encode: { ...DEFAULT_ENCODE },
   };
-  writeFileSync(resolve(out), JSON.stringify(edit, null, 1));
+  if (existsSync(outFile)) copyFileSync(outFile, `${outFile}.bak`);
+  writeFileSync(outFile, JSON.stringify(edit, null, 1));
   return edit;
 }
 
@@ -155,7 +171,7 @@ export async function drift({ edit: editPath = 'edit.json', cam, every = 60, log
 }
 
 async function driftRun({ editPath, cam, every, log, syncFn }) {
-  const edit = readJson(editPath);
+  const edit = readEditFile(editPath, 'drift');
   const base = dirname(editPath);
   const { fps } = fpsOf(edit);
   const master = edit.cams[edit.master];
@@ -274,7 +290,7 @@ const fileResolver = (base) => (f) => (/\.(wav|mp3|m4a|aac|flac|ogg)$/i.test(f) 
 export const musicResolver = (base) => (f) => (!/[\\/]/.test(f) && existsSync(relTo(base, f)) ? relTo(base, f) : fileResolver(base)(f));
 
 async function prepare(editPath) {
-  const edit = readJson(editPath);
+  const edit = readEditFile(editPath, 'encode');
   const base = dirname(editPath);
   for (const c of Object.values(edit.cams)) { c.file = relTo(base, c.file); if (c.audio) c.audio = relTo(base, c.audio); if (c.cfr) c.cfr = relTo(base, c.cfr); if (c.lut) c.lut = relTo(base, c.lut); }
   checkLuts(edit, existsSync);
@@ -312,6 +328,46 @@ async function prepare(editPath) {
   return { edit, base, fps, W, H, laid, infos, total };
 }
 
+// The voice track: each camera's sound decoded once (kept in .work/sound for the next draft or clip), then the runs
+// cut from those wavs, in batches of up to 48 inputs (a long edit has hundreds of cuts; one ffmpeg with that many
+// files open hits the open-file limit on a Mac), joined with the mutes applied.
+async function buildVoice(edit, laid, fps, { work, soundDir, out, log = () => {} }) {
+  const wavs = await decodedSounds(edit, voiceCams(edit, laid, fps), soundDir, { log });
+  const batches = voiceBatches(edit, laid, fps);
+  const one = async (range, file, name) => {
+    const vg = voiceGraph(edit, laid, fps, { wavs, runs: range });
+    const vs = writeFilterScript(work, name, vg.graph);
+    await run(['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', ...vg.inputs.flat(), '-/filter_complex', vs, '-map', '[voice]', '-c:a', range ? 'pcm_f32le' : 'pcm_s24le', file]);
+  };
+  if (batches.length === 1) return one(null, out, 'voice.txt');
+  const parts = [];
+  for (const [k, range] of batches.entries()) {
+    const f = join(work, `voice-${String(k).padStart(3, '0')}.wav`);
+    await one(range, f, `voice-${String(k).padStart(3, '0')}.txt`);
+    parts.push(f);
+  }
+  const list = join(work, 'voice-parts.txt');
+  writeFileSync(list, concatList(parts));
+  const mutes = muteFilter(edit);
+  await run(['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'concat', '-safe', '0', '-i', list, ...(mutes ? ['-af', mutes] : []), '-c:a', 'pcm_s24le', out]);
+}
+
+// HDR sources (iPhone HLG) are tone-mapped to SDR, per source: { tones: { <key>: chain }, hdrInput: { <key>: args } }.
+async function toneMaps(infos, log = () => {}) {
+  const tones = {};
+  const hdrInput = {};
+  for (const [key, info] of Object.entries(infos)) {
+    if (!info || info.hasVideo === false || !info.hdr || info.hdr === 'none') continue;
+    const { tier } = chooseHdrTier(info.hdr, await hdrCaps());
+    const h = hdrChain(info.hdr, { tier, range: info.range, rotation: info.rotation });
+    tones[key] = h.chain;
+    hdrInput[key] = h.input;
+    if (h.warning) console.warn(`WARNING: ${h.warning}`);
+    log(`HDR (${info.hdr}) on ${key}: tone mapping with ${tier}`);
+  }
+  return { tones, hdrInput };
+}
+
 async function pool(items, jobs, fn) {
   const queue = [...items];
   const runners = Array.from({ length: Math.min(jobs, queue.length) }, async () => {
@@ -331,24 +387,11 @@ export async function encode({ edit: editPath = 'edit.json', draft = false, out,
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
 
-  // HDR sources (iPhone HLG) are tone-mapped to SDR, per source.
-  const tones = {};
-  const hdrInput = {};
-  for (const [key, info] of Object.entries(infos)) {
-    if (info.hdr === 'none') continue;
-    const { tier } = chooseHdrTier(info.hdr, await hdrCaps());
-    const h = hdrChain(info.hdr, { tier, range: info.range, rotation: info.rotation });
-    tones[key] = h.chain;
-    hdrInput[key] = h.input;
-    if (h.warning) console.warn(`WARNING: ${h.warning}`);
-    log(`HDR (${info.hdr}) on ${key}: tone mapping with ${tier}`);
-  }
+  const { tones, hdrInput } = await toneMaps(infos, log);
 
   // 1. Sound first (cheap): voice -> measure -> mix.
   const voice = join(work, 'voice.wav');
-  const vg = voiceGraph(edit, laid, fps);
-  const vs = writeFilterScript(work, 'voice.txt', vg.graph);
-  await run(['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', ...vg.inputs.flat(), '-/filter_complex', vs, '-map', '[voice]', '-c:a', 'pcm_s24le', voice]);
+  await buildVoice(edit, laid, fps, { work, soundDir: join(base, '.work', 'sound'), out: voice, log });
   const norm = await loudness(voice);
   const mixWav = join(work, 'mix.wav');
   const resolveFile = fileResolver(base);
@@ -393,7 +436,7 @@ export async function encode({ edit: editPath = 'edit.json', draft = false, out,
 // measure/write are injectable for tests.
 export async function clean({ edit: editPath = 'edit.json', prefs = {}, log = console.log, measure = measureSource, write = writeClean } = {}) {
   editPath = resolve(editPath);
-  const edit = readJson(editPath);
+  const edit = readEditFile(editPath, 'clean');
   const base = dirname(editPath);
   const mics = {};
   const sources = {};
@@ -430,7 +473,7 @@ export async function clean({ edit: editPath = 'edit.json', prefs = {}, log = co
 // words.json, transcript.txt and dropped.json beside edit.json. transcribeFn/silenceFn are injectable for tests.
 export async function transcribeMaster({ edit: editPath = 'edit.json', brand, language, log = console.log, transcribeFn, silenceFn, exists = existsSync } = {}) {
   editPath = resolve(editPath);
-  const edit = readJson(editPath);
+  const edit = readEditFile(editPath, 'transcribe');
   const base = dirname(editPath);
   const cam = edit.cams?.[edit.master];
   if (!cam) throw new Error(`The master camera "${edit.master}" isn't in edit.json.`);
@@ -583,7 +626,7 @@ export async function qa({ edit: editPath = 'edit.json', file, brand, language, 
 
 // Cameras of an edit with resolved paths: [{ name, src (steady-rate copy when there is one), offset }].
 function camSources(editPath, only) {
-  const edit = readJson(editPath);
+  const edit = readEditFile(editPath, 'preview');
   const base = dirname(editPath);
   const names = only ? [only] : Object.keys(edit.cams);
   return { base, cams: names.map((name) => {
@@ -591,7 +634,7 @@ function camSources(editPath, only) {
     if (!c) throw new Error(`There's no camera called "${name}" in this edit (cameras: ${Object.keys(edit.cams).join(', ')}).`);
     const src = relTo(base, c.cfr ?? c.file);
     if (!existsSync(src)) throw new Error(`Camera "${name}" file not found: ${src}`);
-    return { name, src, offset: Number(c.offset ?? 0) };
+    return { name, src, offset: Number(c.offset ?? 0), speed: Number(c.speed ?? 1) };
   }) };
 }
 
@@ -651,7 +694,7 @@ export async function sheets({ edit: editPath = 'edit.json', cam, every = 2, log
     const work = join(base, '.work', `labels-${c.name}`);
     rmSync(work, { recursive: true, force: true });
     try {
-      const labels = writeLabels(work, sheetTimes(info.duration, every), { offset: c.offset, long: info.duration >= 3600 });
+      const labels = writeLabels(work, sheetTimes(info.duration, every), { offset: c.offset, speed: c.speed, long: info.duration >= 3600 });
       await run(sheetArgs({ info, src, outPattern: join(dir, `${c.name}-%03d.jpg`), every: e, labels, caps }));
     } finally { rmSync(work, { recursive: true, force: true }); }
     const n = readdirSync(dir).filter((f) => mine.test(f)).length;
@@ -667,7 +710,7 @@ export async function sheets({ edit: editPath = 'edit.json', cam, every = 2, log
 export async function colourMatch({ edit: editPath = 'edit.json', ref, box, prefs, log = console.log, readFrame } = {}) {
   if (prefs?.colourMatch !== 'auto') { log('Colour matching is switched off in your settings (colourMatch is not "auto"), so I left the cameras as they are.'); return null; }
   editPath = resolve(editPath);
-  const raw = readJson(editPath);
+  const raw = readEditFile(editPath, 'colour match');
   const base = dirname(editPath);
   const cams = Object.keys(raw.cams ?? {});
   if (!cams.length) throw new Error('This edit has no cameras.');
@@ -706,7 +749,7 @@ export async function movement({ edit: editPath = 'edit.json', level, prefs = {}
   editPath = resolve(editPath);
   const lvl = level ?? prefs.movement ?? 'subtle';
   if (!LEVELS.includes(lvl)) throw new Error(`Movement can be subtle, lively or none (not "${lvl}").`);
-  const raw = readJson(editPath);
+  const raw = readEditFile(editPath, 'movement');
   if (lvl === 'none') { log('Your movement setting is none, so I left the segments as they are.'); return { added: 0 }; }
   const wordsFile = join(dirname(editPath), 'words.json');
   if (!existsSync(wordsFile)) throw new Error(`I need the words to pick the moments, but ${wordsFile} isn't there. Run the transcribe step first.`);
@@ -727,7 +770,7 @@ export async function movement({ edit: editPath = 'edit.json', level, prefs = {}
 // settings and look are reused; files no card wants any more are deleted.
 export async function cards({ edit: editPath = 'edit.json', brand, only, log = console.log, renderFn = render, probeFn = probe, brandFn = loadBrand } = {}) {
   editPath = resolve(editPath);
-  const edit = readJson(editPath);
+  const edit = readEditFile(editPath, 'cards');
   const base = dirname(editPath);
   const { fps } = fpsOf(edit);
   const b = brandFn(brand);
@@ -782,15 +825,19 @@ export async function cards({ edit: editPath = 'edit.json', brand, only, log = c
 }
 
 // Cuts one moment of the finished video into a vertical reel project: shorts/<name>/ beside edit.json.
-// Picture follows the face (or the most interesting area) on whichever camera showed it; sound is the master
-// camera's clean audio over the whole range, like the long-form voice.
+// Each piece goes through the same camera steps as the long video first (tone map, LUT, colour match, grade, privacy
+// blurs, a recorder's clock fix), then the picture follows the face (or the most interesting area) on whichever camera
+// showed it. Sound is what the long video plays there, cut from the same decoded sound the long-form voice uses.
 export async function clip({ edit: editPath = 'edit.json', from, to, name, mode, force = false, brand, log = console.log,
-  reframeFn = reframe, platform = process.platform, runFn = run } = {}) {
+  reframeFn = reframe, platform = process.platform, runFn = run, probeFn = probeAny, soundsFn = decodedSounds } = {}) {
   if (!name || !String(name).trim()) throw new Error('--name is required: a short name for this clip, like --name hook-story.');
   if (mode !== undefined && !['face', 'saliency', 'center'].includes(mode)) throw new Error('--mode is face, saliency or center.');
   const slug = slugify(name);
-  const edit = readJson(editPath);
+  editPath = resolve(editPath);
+  const edit = readEditFile(editPath, 'clip');
   const base = dirname(editPath);
+  for (const c of Object.values(edit.cams ?? {})) for (const k of ['file', 'audio', 'cfr', 'lut']) if (c[k]) c[k] = relTo(base, c[k]);
+  checkLuts(edit, existsSync);
   const { fps, fpsStr } = fpsOf(edit);
   const laid = layout(edit, fps);
   const r = mapRange(edit, laid, Number(from), Number(to), fps);
@@ -799,32 +846,40 @@ export async function clip({ edit: editPath = 'edit.json', from, to, name, mode,
   if (existsSync(dir) && !force) throw new Error(`There is already a clip called "${slug}" at ${dir}. Pick another --name, or add --force to replace it.`);
   const cam = (c) => edit.cams[c];
   const files = {};
+  const infos = {};
   for (const p of r.pieces) {
-    const src = relTo(base, cam(p.cam).cfr ?? cam(p.cam).file);
+    const src = cam(p.cam).cfr ?? cam(p.cam).file;
     if (!existsSync(src)) throw new Error(`Camera "${p.cam}" file not found: ${src}`);
     files[p.cam] = src;
+    if (!infos[p.cam]) infos[p.cam] = await probeFn(src);
   }
   // Sound per piece: the camera the long video plays there (segment audio, else edit.mic, else the master); for a
   // mix, its loudest camera (one mic per moment).
   const soundCam = (p) => { const m = audioMix(p.audio ?? edit.master); return Object.keys(m).reduce((a, c) => (Number(m[c]) > Number(m[a]) ? c : a)); };
-  const soundFiles = {};
   for (const p of r.pieces) {
     const c = soundCam(p);
-    const f = relTo(base, cam(c).audio ?? cam(c).file);
+    const f = cam(c).audio ?? cam(c).file;
     if (!existsSync(f)) throw new Error(`The sound file for camera "${c}" was not found: ${f}`);
-    soundFiles[c] = f;
   }
   for (const n of r.notes) log(`NOTE: ${n}`);
-  if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
-  const work = join(dir, '.work');
+  const { tones, hdrInput } = await toneMaps(infos, log);
+  // Built beside the old clip and swapped in only when it all worked: a failed --force keeps the old one.
+  const building = join(base, 'shorts', `.${slug}.building`);
+  rmSync(building, { recursive: true, force: true });
+  const work = join(building, '.work');
   mkdirSync(work, { recursive: true });
   try {
     const parts = [];
     for (const [i, p] of r.pieces.entries()) {
       const out = join(work, `piece-${i + 1}.mkv`);
       const useMode = mode ?? (p.cam === edit.master ? 'face' : 'saliency');
+      const frames = Math.max(1, Math.round(p.dur * fps));
+      const piece = { ...cameraPieceGraph(edit, p.cam, { from: p.srcStart, frames, fps, info: infos[p.cam], tone: tones[p.cam] ?? null, hdrInput: hdrInput[p.cam] ?? [] }), frames };
+      // the tracker reads the camera's own file, on its own clock
+      const k = camSpeed(edit, p.cam);
+      const rawStart = Math.round(Math.max(0, p.srcStart) * k * 1e6) / 1e6;
       try {
-        await reframeFn(files[p.cam], { start: p.srcStart, end: p.srcEnd, mode: useMode, out, size: '1080x1920', fps: fpsStr });
+        await reframeFn(files[p.cam], { start: rawStart, end: rawStart + p.dur * k, mode: useMode, out, size: '1080x1920', fps: fpsStr, piece, timeScale: k });
       } catch (e) {
         if (useMode === 'center') throw e;
         throw new Error(`I couldn't follow the ${useMode === 'face' ? 'face' : 'action'} on camera "${p.cam}" (${String(e.message).split('\n')[0].slice(0, 160)}). Try again with --mode center, which crops the middle of the picture.`);
@@ -834,29 +889,33 @@ export async function clip({ edit: editPath = 'edit.json', from, to, name, mode,
     const total = r.pieces.reduce((a, p) => a + p.dur, 0);
     const list = join(work, 'pieces.txt');
     writeFileSync(list, concatList(parts));
-    // Sound: each piece's own sound, cut and joined, exactly as long as the picture. Decoded from the start and cut by
-    // time (atrim), like the long-form voice: seeking on the input misreads some OBS .mov audio tracks.
-    const used = Object.keys(soundFiles);
-    const inputs = used.flatMap((c) => ['-i', soundFiles[c]]);
+    // Sound: each piece reads its own stretch of its camera's decoded sound (the same wav the long-form voice uses,
+    // decoded from the start with the clock fix applied), joined exactly as long as the picture.
+    const used = [...new Set(r.pieces.map(soundCam))];
+    const wavs = await soundsFn(edit, used, join(base, '.work', 'sound'), { runFn, log });
     const at = (p) => Math.max(0, Math.round(camTime(edit, soundCam(p), p.masterStart, fps) * 1e6) / 1e6);
-    const per = Object.fromEntries(used.map((c) => [c, r.pieces.filter((p) => soundCam(p) === c).length]));
-    const take = Object.fromEntries(used.map((c) => [c, 0]));
-    const splits = used.map((c, k) => `[${k}:a:0]asplit=${per[c]}${Array.from({ length: per[c] }, (_, j) => `[${k}s${j}]`).join('')}`);
-    const trims = r.pieces.map((p, i) => { const c = soundCam(p); const k = used.indexOf(c); return `[${k}s${take[c]++}]atrim=start=${at(p)}:end=${Math.round((at(p) + p.dur) * 1e6) / 1e6},asetpts=PTS-STARTPTS,aresample=48000[a${i}]`; });
-    const fg = `${[...splits, ...trims].join(';')};${r.pieces.map((_, i) => `[a${i}]`).join('')}concat=n=${r.pieces.length}:v=0:a=1,apad=whole_dur=${total},atrim=end=${total}[a]`;
+    const inputs = r.pieces.flatMap((p) => ['-ss', String(at(p)), '-t', String(p.dur), '-i', wavs[soundCam(p)]]);
+    const trims = r.pieces.map((p, i) => `[${i}:a:0]asetpts=PTS-STARTPTS,apad=whole_dur=${p.dur},atrim=end=${p.dur}[a${i}]`);
+    const fg = `${trims.join(';')};${r.pieces.map((_, i) => `[a${i}]`).join('')}concat=n=${r.pieces.length}:v=0:a=1,apad=whole_dur=${total},atrim=end=${total}[a]`;
     const wav = join(work, 'voice.wav');
     await runFn(['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', ...inputs, '-filter_complex', fg, '-map', '[a]', '-c:a', 'pcm_s24le', wav]);
+    const tmpFile = join(building, 'source.mkv');
     const finalFile = join(dir, 'source.mkv');
     await runFn(['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'concat', '-safe', '0', '-i', list, '-i', wav,
-      '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'pcm_s24le', '-t', String(total), finalFile]);
-    writeManifest(dir, makeManifest({ clip: finalFile, title: slug, brand: brand ?? 'default' }));
+      '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'pcm_s24le', '-t', String(total), tmpFile]);
     rmSync(work, { recursive: true, force: true });
+    writeManifest(building, makeManifest({ clip: finalFile, title: slug, brand: brand ?? 'default' }));
+    const old = join(base, 'shorts', `.${slug}.old`);
+    rmSync(old, { recursive: true, force: true });
+    if (existsSync(dir)) renameSync(dir, old);
+    renameSync(building, dir);
+    rmSync(old, { recursive: true, force: true });
     log(`wrote ${finalFile} (${total.toFixed(2)}s, 1080x1920, from ${r.pieces.length} piece(s))`);
     log(`Folder: ${dir}`);
     log("Now say 'edit this reel' with that folder.");
     return { dir, file: finalFile, pieces: r.pieces, notes: r.notes, duration: total };
   } catch (e) {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(building, { recursive: true, force: true });
     throw e;
   }
 }
@@ -888,8 +947,8 @@ export async function main(argv) {
     } else if (sub === 'drift') {
       await drift({ edit: editPath, cam: v.cam?.[0], every: v.every ? Number(v.every) : 60 });
     } else if (sub === 'segments') {
-      if (!v.cutlist) throw new Error('--cutlist is required');
-      const e = segmentsFromCutlist(readJson(editPath), readJson(resolve(v.cutlist)));
+      if (!v.cutlist) throw new Error('--cutlist is required: the cut list made by the cut step, e.g. --cutlist cut/cutlist.json');
+      const e = segmentsFromCutlist(readEditFile(editPath, 'segments'), readNeeded(resolve(v.cutlist), 'the cut list', 'Run the cut step first, or check the --cutlist path.'));
       writeFileSync(editPath, JSON.stringify(e, null, 1));
       console.log(`${e.segments.length} segments from the cut list -> ${editPath}`);
     } else if (sub === 'encode') {
@@ -897,11 +956,11 @@ export async function main(argv) {
       const r = await encode({ edit: editPath, draft: v.draft, out: v.out, jobs: v.jobs && Number(v.jobs), brandColour: brand.colors.ink, defaultFit: readPrefs(brand.dir).uprightFit });
       console.log(`wrote ${r.out} (${r.width}x${r.height}, ${r.total.toFixed(2)}s, ${r.chunks} chunks, took ${(r.seconds / 60).toFixed(1)} min${v.draft ? ', DRAFT quality' : ''})`);
     } else if (sub === 'subs') {
-      if (!v.words) throw new Error('--words is required (master-camera words, source time)');
-      const edit = readJson(editPath);
+      if (!v.words) throw new Error('--words is required: words.json from the transcribe step (or words.final.json from qa, with --final)');
+      const edit = readEditFile(editPath, 'subtitles');
       const { fps } = fpsOf(edit);
       const laid = layout(edit, fps);
-      const given = readJson(resolve(v.words));
+      const given = readNeeded(resolve(v.words), 'the words', v.final ? 'Run the qa step first: it writes words.final.json.' : 'Run the transcribe step first: it writes words.json.');
       const words = v.final ? given : editWords(given, laid, edit);
       const title = safeTitle(edit.title);
       const base = dirname(editPath);
@@ -964,7 +1023,7 @@ export async function main(argv) {
       if (v.from === undefined || v.to === undefined) throw new Error('--from and --to are required: the start and end of the moment, in seconds on the finished video.');
       await clip({ edit: editPath, from: Number(v.from), to: Number(v.to), name: v.name, mode: v.mode, force: v.force, brand: loadBrand(v.brand).id });
     } else if (sub === 'show') {
-      const edit = readJson(editPath);
+      const edit = readEditFile(editPath, 'show');
       const laid = layout(edit, fpsOf(edit).fps);
       for (const s of laid) console.log(`${s.editStart.toFixed(2).padStart(8)}  ${typeof s.video === 'string' ? s.video : 'b-roll'}  master ${s.start}-${s.end}  audio ${JSON.stringify(segAudio(edit, s))}`);
       console.log(`total ${laid.at(-1).editEnd.toFixed(2)}s in ${laid.length} segments`);

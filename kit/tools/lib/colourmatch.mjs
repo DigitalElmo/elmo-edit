@@ -1,7 +1,7 @@
 // Camera colour match: measure a neutral patch on every camera, work out gains that bring each one to the
 // reference camera. measuring runs ffmpeg through readFrame (injectable); everything else is pure.
 import { spawn } from 'node:child_process';
-import { camTime, measureChain } from './longform.mjs';
+import { rawTime, measureChain } from './longform.mjs';
 import { chooseHdrTier, hdrChain } from './filtergraph.mjs';
 
 export const FW = 64;
@@ -46,7 +46,7 @@ export function describeGains(cam, ref, [gr, gg, gb]) {
 // 10 master times spread over where both cameras are on (a margin of 0.1 s inside each clip).
 export function sampleTimes(edit, ref, cam, durations, n = SAMPLES) {
   const cams = edit.cams;
-  const on = (name, t) => { const c = camTime(edit, name, t); return c >= 0.1 && c <= durations[name] - 0.1; };
+  const on = (name, t) => { const c = rawTime(edit, name, t); return c >= 0.1 && c <= durations[name] - 0.1; };
   const span = Math.max(durations[ref], durations[cam]) + Math.max(Math.abs(Number(cams[ref].offset ?? 0)), Math.abs(Number(cams[cam].offset ?? 0)));
   const step = Math.max(span / 4000, 0.01);
   const ok = [];
@@ -111,8 +111,8 @@ export async function matchCameras({ edit, ref, box, durations, readFrame, log =
     const refSum = [0, 0, 0];
     const srcSum = [0, 0, 0];
     for (const t of times) {
-      const a = meanRgb(await readFrame(ref, camTime(edit, ref, t)), box);
-      const b = meanRgb(await readFrame(cam, camTime(edit, cam, t)), box);
+      const a = meanRgb(await readFrame(ref, rawTime(edit, ref, t)), box);
+      const b = meanRgb(await readFrame(cam, rawTime(edit, cam, t)), box);
       for (let i = 0; i < 3; i++) { refSum[i] += a[i]; srcSum[i] += b[i]; }
     }
     const refMean = refSum.map((s) => s / times.length);

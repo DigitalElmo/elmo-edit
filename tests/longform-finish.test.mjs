@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fpsOf, layout, chunks, chunkGraph, voiceGraph, zoomFilter, blursFor } from '../kit/tools/lib/longform.mjs';
+import { fpsOf, layout, chunks, chunkGraph, voiceCams, zoomFilter, blursFor } from '../kit/tools/lib/longform.mjs';
+import { voice, seeks } from './helpers/voice.mjs';
 
 const info = { matrix: 'bt709', range: 'tv' };
 const base = (extra = {}) => ({
@@ -49,9 +50,8 @@ test('voice: a camera switch mid-sentence is one continuous piece, cleaned audio
     { start: 30, end: 32, video: 'face', audio: 'face' },
   ] });
   const { fps } = fpsOf(e);
-  const v = voiceGraph(e, layout(e, fps), fps);
-  assert.deepEqual(v.inputs, [['-i', 'face-clean.wav']]);
-  const trims = v.graph.filter((x) => x.includes('atrim=start='));
+  assert.deepEqual(voiceCams(e, layout(e, fps), fps), ['face']);
+  const trims = seeks(voice(e, layout(e, fps), fps));
   assert.equal(trims.length, 2, 'two pieces: 20-24 joined, 30-32 separate');
-  assert.match(trims[0], /atrim=start=20:end=24\.004/, 'both segments, 60 frames each at 29.97');
+  assert.deepEqual(trims[0], [20, 24.004, 'face.wav'], 'both segments, 60 frames each at 29.97');
 });

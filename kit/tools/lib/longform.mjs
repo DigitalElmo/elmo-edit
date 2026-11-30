@@ -167,6 +167,15 @@ export function camTime(edit, cam, t, fps) {
   return t - offsetAt(c, t);
 }
 
+// A recorder's clock fix from `drift` (cams.<x>.speed, the playback factor): 1 when there is none.
+// With a speed k, camTime() is the camera's corrected clock; its file's own seconds are k times that (rawTime).
+export function camSpeed(edit, cam) {
+  const k = Number(edit.cams?.[cam]?.speed ?? 1);
+  return Number.isFinite(k) && k > 0 && Math.abs(k - 1) > 1e-9 ? k : 1;
+}
+// Seconds into the camera's own file for a master-clock time (camTime, then the clock fix).
+export const rawTime = (edit, cam, t, fps) => camTime(edit, cam, t, fps) * camSpeed(edit, cam);
+
 // Cameras whose picture a segment shows, and whose sound it plays.
 export const pictureCams = (s) => [...(typeof s.video === 'string' ? [s.video] : []), ...layoutCams(s.layout), ...(s.fit === 'side' && s.fitWith ? [s.fitWith] : [])];
 const soundCams = (edit, s) => (s.speed ? [] : Object.keys(audioMix(segAudio(edit, s))));
@@ -205,21 +214,43 @@ export function coverageProblems(edit, laid, durations) {
   for (const s of laid) {
     const need = new Set([...(typeof s.video === 'string' ? [s.video] : []), ...Object.keys(audioMix(segAudio(edit, s))), ...layoutCams(s.layout), ...(s.fit === 'side' && s.fitWith ? [s.fitWith] : [])]);
     for (const c of need) {
+      // on the camera's corrected clock: a recorder sped up by its clock fix lasts 1/speed as long
+      const len = durations[c] / camSpeed(edit, c);
       const a = camTime(edit, c, s.start, fpsOf(edit).fps);
       const b = a + srcLen(s, fpsOf(edit).fps);
-      if (a < -1e-3 || b > durations[c] + 1e-3) out.push(`segment ${s.index + 1}: camera "${c}" only covers 0-${durations[c].toFixed(2)}s of its file, this needs ${a.toFixed(2)}-${b.toFixed(2)}s`);
+      if (a < -1e-3 || b > len + 1e-3) out.push(`segment ${s.index + 1}: camera "${c}" only covers 0-${len.toFixed(2)}s of its file, this needs ${a.toFixed(2)}-${b.toFixed(2)}s`);
     }
   }
   return out;
 }
 
-// Groups segments into chunks of about `target` seconds, breaking only between segments.
-export function chunks(laid, target = 60) {
+// A piece of segment s, frames f0..f1 of it, for the picture only (the voice still plays the whole segment): its
+// own source start, b-roll start and push-in position, so the picture carries on across the split.
+function segmentPiece(s, f0, f1, fps) {
+  if (f0 === 0 && f1 === s.frames) return s;
+  const k = s.speed ?? 1;
+  const piece = { ...s, start: s.start + (f0 * k) / fps, end: f1 === s.frames ? s.end : s.start + (f1 * k) / fps, frames: f1 - f0, editStart: s.editStart + f0 / fps, editEnd: s.editStart + f1 / fps };
+  if (typeof s.video === 'object') piece.video = { ...s.video, from: Number(s.video.from ?? 0) + (f0 * k) / fps };
+  if (s.zoom) piece.zoomSpan = { offset: (s.zoomSpan?.offset ?? 0) + f0, total: s.zoomSpan?.total ?? s.frames };
+  return piece;
+}
+
+// Groups segments into chunks of about `target` seconds, encoded side by side. A chunk ends at `target` seconds or
+// `maxSegs` segments (every segment opens its own decoders: a chunk of 40 short 4K cuts used to open 40 at once), and
+// a segment longer than `maxLen` seconds is split into pieces (a 20-minute talking head is several chunks, not one).
+export function chunks(laid, target = 60, { maxSegs = 12, maxLen = 120 } = {}) {
+  const pieces = laid.flatMap((s) => {
+    const fps = s.frames / (s.editEnd - s.editStart);
+    const most = Math.max(1, Math.floor(maxLen * fps));
+    if (s.frames <= most) return [s];
+    const n = Math.ceil(s.frames / most);
+    return Array.from({ length: n }, (_, j) => segmentPiece(s, Math.round((j * s.frames) / n), Math.round(((j + 1) * s.frames) / n), fps));
+  });
   const out = [];
   let cur = [];
-  for (const s of laid) {
+  for (const s of pieces) {
     cur.push(s);
-    if (s.editEnd - cur[0].editStart >= target) { out.push(cur); cur = []; }
+    if (s.editEnd - cur[0].editStart >= target || cur.length >= maxSegs) { out.push(cur); cur = []; }
   }
   if (cur.length) out.push(cur);
   return out.map((segs, i) => ({ index: i, segments: segs, start: segs[0].editStart, end: segs.at(-1).editEnd, frames: segs.reduce((t, s) => t + s.frames, 0) }));
@@ -273,6 +304,58 @@ export function blursFor(edit, cam, from, dur) {
   return (edit.blurs ?? []).filter((b) => b.cam === cam && b.to > from && b.from < from + dur + 0.5);
 }
 
+// A camera's own colour steps after the tone map and LUT: colour match (cams.<x>.match, from `longform match`), then
+// the person's grade.
+export const camGrade = (edit, cam) => [...(edit.cams[cam].match ? [edit.cams[cam].match] : []), ...(edit.cams[cam].grade ? [edit.cams[cam].grade] : [])];
+
+// The first picture steps every output shares (long video, short clips, ASMR reel), at the source's own size:
+// tone map, LUT, match, grade, then the privacy blurs. Times here are the input's own seconds (it starts at `from`
+// seconds of its file and is read for `dur`), before any retiming. Pushes graph lines into g, returns the output label.
+export function pictureStage(g, { idx, label, tone = null, lut = null, grade = [], blurs = [], from = 0, dur }) {
+  g.push(`[${idx}:v]${[...cameraPre(tone, lut), ...grade].join(',')}[${label}g]`);
+  let cur = `${label}g`;
+  blurs.forEach((b, j) => {
+    const [bx, by, bw, bh] = b.box.map(Number);
+    const a = Math.max(0, b.from - from);
+    const z = Math.min(dur + 0.5, b.to - from);
+    const t = `${label}b${j}`;
+    g.push(`[${cur}]split[${t}m][${t}c]`);
+    // Heavy blur, then a soft-edged alpha so the patch melts into the picture instead of a hard box.
+    g.push(`[${t}c]crop=w=iw*${n6(bw)}:h=ih*${n6(bh)}:x=iw*${n6(bx)}:y=ih*${n6(by)},boxblur=luma_radius='min(w,h)/5':luma_power=4:chroma_radius='min(cw,ch)/5':chroma_power=4,format=yuva444p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='255*clip(min(min(X,W-1-X),min(Y,H-1-Y))/(0.18*min(W,H)),0,1)'[${t}k]`);
+    g.push(`[${t}m][${t}k]overlay=x=main_w*${n6(bx)}:y=main_h*${n6(by)}:enable='between(t,${n6(a)},${n6(z)})'[${t}]`);
+    cur = t;
+  });
+  return cur;
+}
+
+// Retiming after the blurs: a time-lapse (speed) and a recorder's clock fix (k) both stretch the input's own seconds
+// onto the edit's clock, then the edit's frame rate. rawDur = input seconds a time-lapse reads.
+export function paceFilters({ speed, k = 1, rawDur, fpsStr }) {
+  const f = (speed ?? 1) * k;
+  return [
+    ...(speed ? [`trim=duration=${n6(rawDur)}`] : []),
+    ...(speed || k !== 1 ? [`setpts=(PTS-STARTPTS)/${n6(f)}`] : []),
+    `fps=${fpsStr}`,
+  ];
+}
+
+// One moment of one camera as a finished-colour picture at the camera's own size, through exactly the steps the
+// long-form encoder uses (tone map, LUT, match, grade, privacy blurs, clock fix), `frames` frames long. Short clips
+// are cut from this, so a blurred number in the long video is blurred in the short too.
+// from = the camera's time (camTime) of its first frame. Returns { inputs, graph } -> [v].
+export function cameraPieceGraph(edit, cam, { from, frames, fps, info, tone = null, hdrInput = [] }) {
+  const c = edit.cams[cam];
+  const { fpsStr } = fpsOf(edit);
+  const k = camSpeed(edit, cam);
+  const dur = frames / fps;
+  const rawFrom = Math.max(0, from) * k;
+  const rawDur = dur * k;
+  const g = [];
+  const cur = pictureStage(g, { idx: 0, label: 'p', tone, lut: c.lut, grade: camGrade(edit, cam), blurs: blursFor(edit, cam, rawFrom, rawDur), from: rawFrom, dur: rawDur });
+  g.push(`[${cur}]${[...paceFilters({ k, fpsStr }), ...cameraFinish(info, tone), `trim=end_frame=${frames}`, 'setpts=PTS-STARTPTS', 'setsar=1'].join(',')}[v]`);
+  return { inputs: [[...hdrInput, '-ss', n6(rawFrom), '-t', n6(rawDur + 0.5), '-i', c.cfr ?? c.file]], graph: g };
+}
+
 // Slow push-in with sub-pixel motion: perspective samples a shrinking window (cubic), so no 1-pixel stepping.
 // z goes from zoom.from to zoom.to across the segment, eased in and out; the window stays inside the frame.
 // span = { offset, total }: this piece is frames offset.. of a push-in `total` frames long (a segment split at a jump).
@@ -309,26 +392,20 @@ export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones
     const from = isCam ? camTime(edit, video, s.start, fps) : Number(video.from ?? 0);
     const idx = inputs.length;
     const dur = srcLen(s, fps);
-    inputs.push([...(hdrInput[key] ?? []), '-ss', n6(Math.max(0, from)), '-t', n6(dur + 0.5), '-i', file]);
+    // a recorder's clock fix: its file is read on its own clock, then stretched back to the master's (with its sound)
+    const k = isCam ? camSpeed(edit, video) : 1;
+    const rawFrom = isCam ? Math.max(0, from) * k : from;
+    const rawDur = dur * k;
+    inputs.push([...(hdrInput[key] ?? []), '-ss', n6(Math.max(0, rawFrom)), '-t', n6(rawDur + 0.5), '-i', file]);
     const fx = Math.min(1, Math.max(0, Number(focus ?? 0.5)));
-    // cams.<x>.match = colour-match gains (set by `longform match`), applied before the person's own grade
-    const grade = isCam ? [...(edit.cams[video].match ? [edit.cams[video].match] : []), ...(edit.cams[video].grade ? [edit.cams[video].grade] : [])] : (video.grade ? [video.grade] : []);
     // 1. tone map / grade at the source's own size, 2. privacy blurs (source coordinates), 3. fit, zoom, trim.
-    g.push(`[${idx}:v]${[...cameraPre(tones[key], isCam ? edit.cams[video].lut : null), ...grade].join(',')}[${label}g]`);
-    let cur = `${label}g`;
-    blursFor(edit, isCam ? video : null, from, dur).forEach((b, j) => {
-      const [bx, by, bw, bh] = b.box.map(Number);
-      const a = Math.max(0, b.from - from);
-      const z = Math.min(dur + 0.5, b.to - from);
-      const t = `${label}b${j}`;
-      g.push(`[${cur}]split[${t}m][${t}c]`);
-      // Heavy blur, then a soft-edged alpha so the patch melts into the picture instead of a hard box.
-      g.push(`[${t}c]crop=w=iw*${n6(bw)}:h=ih*${n6(bh)}:x=iw*${n6(bx)}:y=ih*${n6(by)},boxblur=luma_radius='min(w,h)/5':luma_power=4:chroma_radius='min(cw,ch)/5':chroma_power=4,format=yuva444p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='255*clip(min(min(X,W-1-X),min(Y,H-1-Y))/(0.18*min(W,H)),0,1)'[${t}k]`);
-      g.push(`[${t}m][${t}k]overlay=x=main_w*${n6(bx)}:y=main_h*${n6(by)}:enable='between(t,${n6(a)},${n6(z)})'[${t}]`);
-      cur = t;
+    const cur = pictureStage(g, {
+      idx, label, tone: tones[key], lut: isCam ? edit.cams[video].lut : null,
+      grade: isCam ? camGrade(edit, video) : (video.grade ? [video.grade] : []),
+      blurs: blursFor(edit, isCam ? video : null, rawFrom, rawDur), from: rawFrom, dur: rawDur,
     });
     // time-lapse: trim the source, then speed it up, then back to the edit's frame rate
-    const pace = [...(s.speed ? [`trim=duration=${n6(dur)}`, `setpts=(PTS-STARTPTS)/${n6(s.speed)}`] : []), `fps=${fpsStr}`];
+    const pace = paceFilters({ speed: s.speed, k, rawDur, fpsStr });
     const info = infos[key];
     let fit = wantFit;
     if (fit && !(info.height > info.width)) {
@@ -353,7 +430,7 @@ export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones
       const cropH = 2 * Math.round((info.width * h) / w / 2);
       let keys = [{ t: 0, x: info.height / 2 }];
       const pts = (s.trackPoints ?? []).map((p) => ({ t: Number(p.t), x: p.y ?? null }));
-      if (pts.some((p) => p.x != null)) keys = cropPath(pts, { width: info.height, cropW: cropH, start: Math.max(0, from) }).map((k) => ({ ...k, t: k.t / (s.speed ?? 1) }));
+      if (pts.some((p) => p.x != null)) keys = cropPath(pts, { width: info.height, cropW: cropH, start: Math.max(0, rawFrom) }).map((p) => ({ ...p, t: p.t / ((s.speed ?? 1) * k) }));
       else warnings.push(`segment ${s.index + 1}: no tracking points for fit "track", so I centred the picture.`);
       picture = [`crop=${info.width}:${cropH}:0:'${cropExpr(keys, cropH)}'`, `scale=${w}:${h}:flags=lanczos`, 'setsar=1'];
     }
@@ -467,8 +544,14 @@ export function chunkArgs({ script, inputs, out, frames, crf = DEFAULT_ENCODE.cr
 // in both edit and source time (same sound, no time skipped, e.g. a camera switch mid-sentence) are one continuous
 // piece with no join; a jump in the source, backwards included (a cold open), is a cut;
 // real cuts get 15 ms fades. A camera's `audio` file (cleaned sound) replaces its clip's own sound.
-// Returns inputs + graph -> [voice].
-export function voiceGraph(edit, laid, fps) {
+//
+// Each camera's sound is decoded ONCE, from the start, to a 48 kHz wav (soundDecodeArgs, with the recorder's clock fix
+// applied there), and every run reads its own stretch of that wav through its own input (seeking a wav is exact to the
+// sample). One decode fanned out with asplit made ffmpeg keep everything decoded between out-of-order runs: about
+// 2.4 GB for a cold open taken from 50 minutes into a recording.
+
+// The runs the voice is made of, in edit order: { key, mix, start (master), end, dur, silent? }.
+export function voiceRuns(edit, laid, fps) {
   const key = (s) => (s.speed ? 'silent' : JSON.stringify(Object.entries(audioMix(segAudio(edit, s))).sort()));
   const runs = [];
   for (const s of laid) {
@@ -484,32 +567,66 @@ export function voiceGraph(edit, laid, fps) {
     if (prev && prev.key === key(s) && Math.abs(prev.end - s.start) < 0.002 && !stepBetween(edit, Object.keys(prev.mix), prev.start, s.start, fps)) { prev.end = s.start + dur; prev.dur += dur; continue; }
     runs.push({ key: key(s), mix: audioMix(segAudio(edit, s)), start: s.start, end: s.start + dur, dur });
   }
-  const used = [...new Set(runs.flatMap((r) => Object.keys(r.mix)))];
-  const inputs = used.map((c) => ['-i', edit.cams[c].audio ?? edit.cams[c].file]);
-  const idx = Object.fromEntries(used.map((c, i) => [c, i]));
+  return runs;
+}
+
+// Cameras whose sound the voice uses.
+export const voiceCams = (edit, laid, fps) => [...new Set(voiceRuns(edit, laid, fps).flatMap((r) => Object.keys(r.mix)))];
+
+// ffmpeg args that decode one camera's sound (its cleaned `audio` file, else its clip), from the start, to a 48 kHz
+// stereo float wav on the master's clock: a recorder with a clock fix (cams.<x>.speed) is resampled here.
+// RF64 when it passes 4 GB (a 3-hour stream).
+export function soundDecodeArgs(edit, cam, out) {
+  const c = edit.cams[cam];
+  const k = camSpeed(edit, cam);
+  return ['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', c.audio ?? c.file, '-map', '0:a:0', '-vn',
+    '-af', `aresample=48000,${k !== 1 ? `asetrate=48000*${n6(k)},aresample=48000,` : ''}aformat=sample_fmts=fltp:channel_layouts=stereo`,
+    '-c:a', 'pcm_f32le', '-rf64', 'auto', out];
+}
+
+// The voice's mutes (edit time): silence under a bleep. '' when there are none.
+export const muteFilter = (edit) => (edit.mutes ?? []).map((m) => `volume=0:enable='between(t,${n6(m.start)},${n6(m.end)})'`).join(',');
+
+// wavs = { <cam>: decoded wav (soundDecodeArgs) }. runs = [from, to) to build only those runs (a long edit is made in
+// batches so ffmpeg never has hundreds of files open); mutes are applied only when the whole voice is built.
+// Returns inputs + graph -> [voice].
+export function voiceGraph(edit, laid, fps, { wavs = {}, runs: range = null } = {}) {
+  const all = voiceRuns(edit, laid, fps);
+  const runs = range ? all.slice(range[0], range[1]) : all;
+  const inputs = [];
   const g = [];
-  const uses = Object.fromEntries(used.map((c) => [c, 0]));
-  for (const r of runs) for (const c of Object.keys(r.mix)) uses[c]++;
-  // a recorder with a measured clock error (cams.<x>.speed = playback factor): resample it back to real time
-  const speedOf = (c) => { const k = Number(edit.cams[c].speed ?? 1); return k && Math.abs(k - 1) > 1e-9 ? `asetrate=48000*${k},aresample=48000,` : ''; };
-  for (const c of used) g.push(`[${idx[c]}:a]aresample=48000,${speedOf(c)}aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=${uses[c]}${Array.from({ length: uses[c] }, (_, k) => `[${c}_${k}]`).join('')}`);
-  const take = Object.fromEntries(used.map((c) => [c, 0]));
   const fade = 0.015; // 15 ms: 10 ms still left audible clicks on some cuts
   runs.forEach((r, i) => {
     if (r.silent) { g.push(`anullsrc=r=48000:cl=stereo,atrim=end=${n6(r.dur)},asetpts=PTS-STARTPTS[a${i}]`); return; }
     const parts = Object.entries(r.mix).map(([c, db], j) => {
-      const a = camTime(edit, c, r.start, fps);
+      if (!wavs[c]) throw new Error(`The sound of camera "${c}" wasn't prepared for the voice track.`);
+      const a = Math.max(0, camTime(edit, c, r.start, fps));
       const lab = `s${i}_${j}`;
-      g.push(`[${c}_${take[c]++}]atrim=start=${n6(a)}:end=${n6(a + r.dur)},asetpts=PTS-STARTPTS,volume=${Number(db)}dB[${lab}]`);
+      g.push(`[${inputs.length}:a]asetpts=PTS-STARTPTS,volume=${Number(db)}dB[${lab}]`);
+      inputs.push(['-ss', n6(a), '-t', n6(r.dur), '-i', wavs[c]]);
       return `[${lab}]`;
     });
     const body = parts.length > 1 ? `${parts.join('')}amix=inputs=${parts.length}:normalize=0:duration=longest,` : `${parts[0]}`;
     g.push(`${body}afade=t=in:d=${fade},afade=t=out:st=${n6(Math.max(0, r.dur - fade))}:d=${fade},apad=whole_dur=${n6(r.dur)},atrim=end=${n6(r.dur)}[a${i}]`);
   });
-  // mutes (edit time): silence the voice under a bleep
-  const mutes = (edit.mutes ?? []).map((m) => `volume=0:enable='between(t,${n6(m.start)},${n6(m.end)})'`);
-  g.push(`${runs.map((_, i) => `[a${i}]`).join('')}concat=n=${runs.length}:v=0:a=1${mutes.length ? `,${mutes.join(',')}` : ''}[voice]`);
-  return { inputs, graph: g };
+  const mutes = range ? '' : muteFilter(edit);
+  g.push(`${runs.map((_, i) => `[a${i}]`).join('')}concat=n=${runs.length}:v=0:a=1${mutes ? `,${mutes}` : ''}[voice]`);
+  return { inputs, graph: g, runs: runs.length };
+}
+
+// Splits the runs into batches of at most `inputs` file inputs each: [[from, to), ...].
+export function voiceBatches(edit, laid, fps, inputs = 48) {
+  const runs = voiceRuns(edit, laid, fps);
+  const out = [];
+  let from = 0;
+  let n = 0;
+  runs.forEach((r, i) => {
+    const k = Object.keys(r.mix).length;
+    if (n + k > inputs && i > from) { out.push([from, i]); from = i; n = 0; }
+    n += k;
+  });
+  out.push([from, runs.length]);
+  return out;
 }
 
 // Final mix: normalised voice + music beds (ducked under the voice) + SFX, limited. Returns inputs + graph -> [mix].

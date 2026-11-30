@@ -102,15 +102,17 @@ export function labelPpm(lines, width) {
 }
 
 // Writes label-00000.ppm ... for every picture time; returns { pattern, width, height }.
-export function writeLabels(dir, times, { offset = 0, long = false } = {}) {
+// speed = the camera's clock fix (cams.<x>.speed): its own second t is master second offset + t / speed.
+export function writeLabels(dir, times, { offset = 0, long = false, speed = 1 } = {}) {
   mkdirSync(dir, { recursive: true });
-  const hasMaster = Math.abs(offset) > 1e-3;
+  const k = Number(speed) > 0 ? Number(speed) : 1;
+  const hasMaster = Math.abs(offset) > 1e-3 || Math.abs(k - 1) > 1e-9;
   const longest = long ? 'M 0:00:00' : 'M 00:00';
   const width = (hasMaster ? longest.length : longest.length - 2) * CHAR_W + 2 * PAD;
   let size;
   times.forEach((t, i) => {
     const lines = [{ text: clock(t, long), color: [255, 255, 255] }];
-    if (hasMaster) lines.push({ text: `M ${clock(t + offset, long)}`, color: [255, 220, 0] });
+    if (hasMaster) lines.push({ text: `M ${clock(t / k + offset, long)}`, color: [255, 220, 0] });
     const img = labelPpm(lines, width);
     size = { width: img.width, height: img.height };
     writeFileSync(`${dir}/label-${String(i).padStart(5, '0')}.ppm`, img.data);

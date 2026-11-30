@@ -4,8 +4,9 @@ import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { drift } from '../kit/tools/longform.mjs';
-import { voiceGraph, layout } from '../kit/tools/lib/longform.mjs';
+import { drift, encode } from '../kit/tools/longform.mjs';
+import { voiceGraph, layout, soundDecodeArgs } from '../kit/tools/lib/longform.mjs';
+import { decodedSounds } from '../kit/tools/lib/sounds.mjs';
 import { sync } from '../kit/tools/sync.mjs';
 import { writeFilterScript } from '../kit/tools/lib/ffmpeg.mjs';
 
@@ -33,8 +34,8 @@ test('a tone track resampled 0.02 % slower is measured within 1 ms per minute, a
   // apply the fix the way the encoder does, and compare the last 30 s with the master by sound
   const edit = JSON.parse(readFileSync(editPath, 'utf8'));
   edit.segments = [{ start: 0, end: 290, video: 'cam', audio: 'mic' }];
-  const v = voiceGraph(edit, layout(edit, 25), 25);
-  assert.match(v.graph.join('\n'), /asetrate=48000\*1\.0002/);
+  assert.match(soundDecodeArgs(edit, 'mic', 'x.wav').join(' '), /asetrate=48000\*1\.0002/);
+  const v = voiceGraph(edit, layout(edit, 25), 25, { wavs: await decodedSounds(edit, ['mic'], join(dir, 'sound')) });
   const script = writeFilterScript(dir, 'v.txt', v.graph);
   const fixed = join(dir, 'fixed.wav');
   ff(...v.inputs.flat(), '-/filter_complex', script, '-map', '[voice]', '-ac', '1', '-c:a', 'pcm_s16le', fixed);
@@ -99,7 +100,7 @@ test('a step in the middle of one long segment: a click lands within 20 ms of it
     cams: { cam: { file: main.replace('.mp4', '.mov'), offset: 0 }, rec: { file: rec, offset: 0, anchors: [{ at: 14.9, offset: 0 }, { at: 15.1, offset: -0.73 }] } },
     segments: [{ start: 0, end: 30, video: 'cam', audio: 'rec' }],
   };
-  const v = voiceGraph(edit, layout(edit, 25), 25);
+  const v = voiceGraph(edit, layout(edit, 25), 25, { wavs: await decodedSounds(edit, ['rec'], join(dir, 'sound')) });
   const script = writeFilterScript(dir, 'v.txt', v.graph);
   const out = join(dir, 'voice.raw');
   ff(...v.inputs.flat(), '-/filter_complex', script, '-map', '[voice]', '-ac', '1', '-ar', '48000', '-f', 's16le', out);
@@ -109,4 +110,35 @@ test('a step in the middle of one long segment: a click lands within 20 ms of it
   console.log('clicks at', a, b);
   assert.ok(Math.abs(a - 5) <= 0.02, `first click at ${a}`);
   assert.ok(Math.abs(b - 25) <= 0.02, `second click at ${b} (0.73 s late without the split)`);
+});
+
+test('I2: a camera whose clock runs 1 % slow, with the fix saved: its picture and its sound both land on the master clock', { timeout: 300_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo drift picture '));
+  // the camera's file has a flash and a click at master 4 s and 52 s, which its slow clock puts at 4.04 s and 52.52 s
+  const at = (a, b) => `between(t,${a},${b})`;
+  ff('-f', 'lavfi', '-i', 'color=c=black:size=160x90:rate=25:duration=61', '-f', 'lavfi', '-i', `aevalsrc='0.02*sin(2*PI*200*t)+0.9*(${at(4.04, 4.06)}+${at(52.52, 52.54)})*sin(2*PI*1000*t)':s=48000:d=61`,
+    '-vf', `drawbox=c=white:t=fill:enable='${at(4.04, 4.2)}+${at(52.52, 52.68)}'`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'pcm_s16le', '-shortest', join(dir, 'rec.mov'));
+  ff('-f', 'lavfi', '-i', 'color=c=gray:size=160x90:rate=25:duration=61', '-f', 'lavfi', '-i', 'sine=frequency=300:sample_rate=48000:duration=61', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', join(dir, 'cam.mp4'));
+  const editPath = join(dir, 'edit.json');
+  writeFileSync(editPath, JSON.stringify({ title: 'Drift', fps: 25, width: 320, height: 180, master: 'cam',
+    cams: { cam: { file: 'cam.mp4', offset: 0 }, rec: { file: 'rec.mov', offset: 0, speed: 1.01 } },
+    segments: [{ start: 0, end: 58, video: 'rec', audio: 'rec' }] }));
+  const r = await encode({ edit: editPath, log() {} });
+  // picture: first bright frame after 2 s and after 30 s
+  const px = execFileSync('ffmpeg', ['-v', 'error', '-i', r.out, '-vf', 'scale=8:8,format=gray', '-f', 'rawvideo', '-'], { maxBuffer: 1 << 26 });
+  const bright = (from) => { for (let f = from; f * 64 < px.length; f++) { let m = 0; for (let i = 0; i < 64; i++) m += px[f * 64 + i]; if (m / 64 > 128) return f; } return null; };
+  const f1 = bright(50); const f2 = bright(750);
+  // sound: first click after 2 s and after 30 s
+  const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', r.out, '-vn', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-'], { maxBuffer: 1 << 28 });
+  const a = new Float32Array(raw.buffer, raw.byteOffset, raw.length / 4);
+  const peak = a.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  const onset = (from) => { for (let i = Math.round(from * 48000); i < a.length; i++) if (Math.abs(a[i]) > peak * 0.5) return i / 48000; return null; };
+  const c1 = onset(2); const c2 = onset(30);
+  console.log('flash frames', f1, f2, 'clicks', c1, c2);
+  assert.ok(Math.abs(f1 - 100) <= 1, `first flash on frame ${f1} (4 s = frame 100)`);
+  assert.ok(Math.abs(f2 - 1300) <= 1, `second flash on frame ${f2} (52 s = frame 1300; 1313 without the fix)`);
+  assert.ok(Math.abs(c1 - 4) <= 0.02, `first click at ${c1}`);
+  assert.ok(Math.abs(c2 - 52) <= 0.02, `second click at ${c2}`);
+  // lips stay with the sound: picture and sound agree within a frame at both ends
+  assert.ok(Math.abs(f2 / 25 - c2) <= 0.04 + 1e-9);
 });

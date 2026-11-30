@@ -62,7 +62,10 @@ export function cropExpr(keys, cropW) {
   return `trunc((${e})/2)*2`;
 }
 
-export async function reframe(clip, { start, end, mode = 'face', out, size = '1080x1920', fps }) {
+// piece = { inputs, graph (ending in [v]), frames }: the moment already through the long video's camera steps
+// (lib/longform.mjs cameraPieceGraph); the crop is laid on that instead of the raw file, and it has no sound.
+// timeScale = the camera's clock fix: start/end are the file's own seconds, the piece runs on the master's clock.
+export async function reframe(clip, { start, end, mode = 'face', out, size = '1080x1920', fps, piece = null, timeScale = 1 }) {
   const info = await probe(clip);
   const [OW, OH] = size.split('x').map(Number);
   const cropH = info.height;
@@ -74,12 +77,21 @@ export async function reframe(clip, { start, end, mode = 'face', out, size = '10
     const points = JSON.parse(raw);
     const found = points.filter((p) => p.x != null).length;
     if (!found) console.warn(`WARNING: no ${mode === 'face' ? 'face' : 'subject'} found; using the centre`);
-    else keys = cropPath(points, { width: info.width, cropW, start });
+    else keys = cropPath(points, { width: info.width, cropW, start }).map((k) => ({ ...k, t: k.t / timeScale }));
   }
   const ten = /10|12/.test(info.pixFmt ?? '');
   const pix = /422/.test(info.pixFmt ?? '') ? (ten ? 'yuv422p10le' : 'yuv422p') : (ten ? 'yuv420p10le' : 'yuv420p');
   const file = resolve(out ?? join(dirname(resolve(clip)), `vertical ${start}-${end}.mkv`));
   mkdirSync(dirname(file), { recursive: true });
+  const crop = `crop=${cropW}:${cropH}:'${cropExpr(keys, cropW)}':0,scale=${OW}:${OH}:flags=lanczos,setsar=1${fps ? `,fps=${fps}` : ''}`;
+  if (piece) {
+    await run([
+      '-y', '-hide_banner', '-loglevel', 'error', '-nostdin', ...piece.inputs.flat(),
+      '-filter_complex', [...piece.graph, `[v]${crop}[o]`].join(';'), '-map', '[o]', '-frames:v', String(piece.frames), '-an',
+      '-c:v', 'ffv1', '-level', '3', '-pix_fmt', 'yuv420p', file,
+    ]);
+    return { out: file, keys: keys.length, moving: keys.length > 1 };
+  }
   await run([
     // picture: seek the input (fast, exact for video). sound: a second read from the start, cut with atrim, because
     // `-ss` before `-i` puts the sound up to a second off on camera files with an edit list (OBS .mov).

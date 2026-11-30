@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { driftRatio, driftReport, confidenceVerdict, driftPoints } from '../kit/tools/lib/drift.mjs';
-import { voiceGraph, layout, camTime } from '../kit/tools/lib/longform.mjs';
+import { layout, camTime, soundDecodeArgs, chunks, chunkGraph, coverageProblems } from '../kit/tools/lib/longform.mjs';
+import { toMaster } from '../kit/tools/asmr.mjs';
+import { voice, seeks } from './helpers/voice.mjs';
 import { init, drift } from '../kit/tools/longform.mjs';
 import { bestLag } from '../kit/tools/sync.mjs';
 
@@ -74,22 +76,20 @@ test('voiceGraph trims an anchored recorder at a different offset per segment', 
     fps: 25, master: 'cam', cams: { cam: { file: 'cam.mp4', offset: 0 }, mic: { file: 'mic.wav', offset: 0, anchors: [{ at: 100, offset: 2 }, { at: 200, offset: 2.4 }] } },
     segments: [{ start: 100, end: 102, video: 'cam', audio: 'mic' }, { start: 200, end: 202, video: 'cam', audio: 'mic' }],
   };
-  const v = voiceGraph(e, layout(e, 25), 25);
-  const trims = v.graph.filter((x) => x.includes('atrim=start='));
-  assert.match(trims[0], /atrim=start=98:end=100/);
-  assert.match(trims[1], /atrim=start=197\.6:end=199\.6/);
+  const trims = seeks(voice(e, layout(e, 25), 25));
+  assert.deepEqual(trims, [[98, 100, 'mic.wav'], [197.6, 199.6, 'mic.wav']]);
 });
 
-test('voiceGraph adds asetrate only for the recorder with speed', () => {
+test('the sound decode adds asetrate only for the recorder with speed', () => {
   const e = {
     fps: 25, master: 'cam', cams: { cam: { file: 'cam.mp4', offset: 0 }, mic: { file: 'mic.wav', offset: 1, speed: 1.00002 } },
     segments: [{ start: 5, end: 7, video: 'cam', audio: 'cam' }, { start: 8, end: 10, video: 'cam', audio: 'mic' }],
   };
-  const v = voiceGraph(e, layout(e, 25), 25);
-  const lines = v.graph.filter((x) => /^\[\d+:a\]/.test(x));
-  assert.equal(lines.length, 2);
-  assert.ok(!/asetrate/.test(lines[0]));
-  assert.match(lines[1], /\[1:a\]aresample=48000,asetrate=48000\*1\.00002,aresample=48000,aformat=/);
+  const af = (cam) => { const a = soundDecodeArgs(e, cam, 'out.wav'); return a[a.indexOf('-af') + 1]; };
+  assert.ok(!/asetrate/.test(af('cam')));
+  assert.match(af('mic'), /^aresample=48000,asetrate=48000\*1\.00002,aresample=48000,aformat=/);
+  // the voice reads the resampled wav on the master clock: 8 s on the master is 7 s on the mic's fixed clock
+  assert.deepEqual(seeks(voice(e, layout(e, 25), 25)).map((x) => x.slice(0, 2)), [[5, 7], [7, 9]]);
 });
 
 test('no-audio camera asks for an offset', async () => {
@@ -293,4 +293,53 @@ test('sync windows read the sound the way the encoder does: decoded from the sta
   assert.ok(a.indexOf('-ss') > a.indexOf('-i'), `-ss must come after -i: ${a.join(' ')}`);
   assert.deepEqual(a.slice(a.indexOf('-ss'), a.indexOf('-ss') + 4), ['-ss', '125', '-t', '30']);
   assert.ok(!pcmArgs('/x/cam.mov', 30, 0).includes('-ss'));
+});
+
+// --- Final review I2: the clock fix (cams.<x>.speed) applies to picture, clips, ASMR and the coverage check ---
+const landI = { matrix: 'bt709', range: 'tv', width: 1920, height: 1080 };
+const fixed = (segs, extra = {}) => ({
+  fps: 25, master: 'cam', cams: { cam: { file: 'cam.mp4', offset: 0 }, rec: { file: 'rec.mp4', offset: 2, speed: 1.01 } }, segments: segs, ...extra,
+});
+
+test('I2: a camera with a clock fix is read on its own clock and stretched back; blurs stay in its file seconds', () => {
+  const e = fixed([{ start: 12, end: 14, video: 'rec', audio: 'rec' }], { blurs: [{ cam: 'rec', from: 10.5, to: 11, box: [0, 0, 0.1, 0.1] }] });
+  const laid = layout(e, 25);
+  const g = chunkGraph(e, chunks(laid)[0], { width: 1920, height: 1080, fps: 25, infos: { cam: landI, rec: landI } });
+  // master 12 -> rec's fixed clock 10 -> its file's 10.1 s; 2 s of edit read as 2.02 s of file
+  assert.deepEqual(g.inputs[0].slice(-6, -2), ['-ss', '10.1', '-t', '2.52']);
+  const gs = g.graph.join(';');
+  assert.match(gs, /setpts=\(PTS-STARTPTS\)\/1\.01,fps=25,/);
+  assert.match(gs, /enable='between\(t,0\.4,0\.9\)'/);
+  // a time-lapse on that camera reads speed x fix
+  const t = fixed([{ start: 12, end: 20, video: 'rec', speed: 4 }]);
+  const tg = chunkGraph(t, chunks(layout(t, 25))[0], { width: 1920, height: 1080, fps: 25, infos: { cam: landI, rec: landI } }).graph.join(';');
+  assert.match(tg, /trim=duration=8\.08,setpts=\(PTS-STARTPTS\)\/4\.04,fps=25/);
+  // the master and cameras without a fix are untouched
+  const m = fixed([{ start: 12, end: 14, video: 'cam' }]);
+  const mg = chunkGraph(m, chunks(layout(m, 25))[0], { width: 1920, height: 1080, fps: 25, infos: { cam: landI, rec: landI } });
+  assert.deepEqual(mg.inputs[0].slice(-6, -2), ['-ss', '12', '-t', '2.5']);
+  assert.doesNotMatch(mg.graph.join(';'), /setpts=\(PTS-STARTPTS\)\//);
+});
+
+test('I2: the coverage check uses the length on the fixed clock (M5)', () => {
+  // a 100 s file sped up by 1.01 covers 99.01 s of the master
+  assert.deepEqual(coverageProblems(fixed([{ start: 2, end: 99, video: 'cam', audio: 'rec' }]), layout(fixed([{ start: 2, end: 99, video: 'cam', audio: 'rec' }]), 25), { cam: 200, rec: 100 }), []);
+  const late = fixed([{ start: 2, end: 101.5, video: 'cam', audio: 'rec' }]);
+  const p = coverageProblems(late, layout(late, 25), { cam: 200, rec: 100 });
+  assert.equal(p.length, 1);
+  assert.match(p[0], /camera "rec" only covers 0-99\.01s of its file, this needs 0\.00-99\.52s/);
+});
+
+test('I2: ASMR maps a recorder file second to the master clock through its clock fix', () => {
+  const c = { offset: 2, speed: 1.01 };
+  assert.ok(Math.abs(toMaster(c, 10.1) - 12) < 1e-9);
+  assert.equal(toMaster({ offset: 2 }, 10), 12);
+});
+
+test('I2: the colour match samples a camera with a clock fix at its own file seconds', async () => {
+  const { sampleTimes } = await import('../kit/tools/lib/colourmatch.mjs');
+  const e = { cams: { a: { offset: 0 }, b: { offset: 0, speed: 2 } } };
+  // b's 10 s file covers only 5 s of the master once its clock is fixed (speed 2, exaggerated)
+  const t = sampleTimes(e, 'a', 'b', { a: 10, b: 10 });
+  assert.ok(t.length && t.every((x) => x <= 4.95 + 1e-9), `sampled ${t}`);
 });

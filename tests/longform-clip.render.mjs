@@ -45,3 +45,46 @@ test('clip across a cut: 1080x1920, exact length, master sound, reel.json valid'
   assert.equal(await main(['clip', '--edit', editPath, '--from', '2', '--to', '99', '--name', 'late', '--mode', 'center']), 1);
   assert.ok(!existsSync(join(dir, 'shorts', 'late')));
 });
+
+// One frame of a video as raw pixels (gray or rgb24).
+const frameAt = (file, t, fmt, w = 1080, h = 1920) => {
+  const buf = execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t), '-i', file, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', fmt, '-'], { maxBuffer: 64 << 20 });
+  assert.equal(buf.length, w * h * (fmt === 'gray' ? 1 : 3));
+  return buf;
+};
+const regionStats = (buf, w, [x0, y0, x1, y1], ch = 1, c = 0) => {
+  let n = 0, sum = 0, sq = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const v = buf[(y * w + x) * ch + c]; n++; sum += v; sq += v * v; }
+  const mean = sum / n;
+  return { mean, std: Math.sqrt(sq / n - mean * mean) };
+};
+
+test('C1: a privacy blur in the long video is in the short too, and the grade, LUT and colour match apply', { timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo clip blur '));
+  // pure noise: any blur flattens it, so the blurred box is easy to measure
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', "nullsrc=s=640x360:r=25:d=6,geq=lum='random(1)*255':cb=128:cr=128",
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=6', '-c:v', 'libx264', '-qp', '0', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', join(dir, 'face.mp4')]);
+  const editPath = join(dir, 'edit.json');
+  const base = { master: 'face', fps: 25, title: 'Talk', segments: [{ start: 0, end: 6, video: 'face' }] };
+  // a serial number on screen from 1 s to 5 s, in the middle of the picture (x 256-384, y 90-270 of 640x360)
+  writeFileSync(editPath, JSON.stringify({ ...base, cams: { face: { file: 'face.mp4', offset: 0, grade: 'eq=brightness=-0.3' } }, blurs: [{ cam: 'face', from: 1, to: 5, box: [0.4, 0.25, 0.2, 0.5] }] }));
+  assert.equal(await main(['clip', '--edit', editPath, '--from', '2', '--to', '4', '--name', 'blurred', '--mode', 'center']), 0);
+  const f = frameAt(join(dir, 'shorts', 'blurred', 'source.mkv'), 1, 'gray');
+  // the centre crop (source x 219-421) scaled to 1080 wide: the box's solid middle is about x 320-760, y 600-1320
+  const inside = regionStats(f, 1080, [400, 700, 680, 1220]);
+  const outside = regionStats(f, 1080, [20, 700, 150, 1220]);
+  console.log('inside', inside, 'outside', outside);
+  assert.ok(inside.std < outside.std * 0.25, `the box is blurred in the short (std ${inside.std.toFixed(1)} vs ${outside.std.toFixed(1)} around it)`);
+  assert.ok(outside.mean < 90, `the grade (darker) applies in the short: mean ${outside.mean.toFixed(1)} (about 128 without it)`);
+
+  // a LUT that turns everything red, then a colour match that halves the red
+  writeFileSync(join(dir, 'red.cube'), `LUT_3D_SIZE 2\n${Array(8).fill('1 0 0').join('\n')}\n`);
+  writeFileSync(editPath, JSON.stringify({ ...base, cams: { face: { file: 'face.mp4', offset: 0, lut: 'red.cube', match: 'colorchannelmixer=rr=0.5' } } }));
+  assert.equal(await main(['clip', '--edit', editPath, '--from', '2', '--to', '4', '--name', 'red', '--mode', 'center']), 0);
+  const rgb = frameAt(join(dir, 'shorts', 'red', 'source.mkv'), 1, 'rgb24');
+  const r = regionStats(rgb, 1080, [100, 100, 980, 1820], 3, 0);
+  const g = regionStats(rgb, 1080, [100, 100, 980, 1820], 3, 1);
+  console.log('red', r, 'green', g);
+  assert.ok(r.mean > 100 && r.mean < 160, `LUT then match: red about half (${r.mean.toFixed(1)})`);
+  assert.ok(g.mean < 40, `LUT applied: no green (${g.mean.toFixed(1)})`);
+});

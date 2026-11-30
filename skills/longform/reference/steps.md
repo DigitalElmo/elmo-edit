@@ -165,7 +165,8 @@ Before edit.json exists this pass only makes the copies; the second pass in step
    cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform drift
    ```
    Checks every 60 s along each camera. "No drift" is the usual answer. "Drifts N ms ... I'll correct it" saves a
-   `speed`; "wanders ... piece by piece" saves `anchors`; "One recording lost about N s of sound around M:SS" (a
+   `speed`, which the kit applies to that source's sound AND picture (a camera's picture is stretched by the same
+   factor, so lips stay with the voice) in the long video, short clips and the ASMR reel; "wanders ... piece by piece" saves `anchors`; "One recording lost about N s of sound around M:SS" (a
    recorder dropped a moment of sound) saves two `anchors` at that moment, and every segment using that recording is
    cut exactly at the jump. Odd checks where the sound didn't match are left out and named. Add `--cam mic` to check
    one source only, `--every 10` for a closer look.

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { layout, chunks, chunkGraph, voiceGraph, editWords, coverageProblems } from '../kit/tools/lib/longform.mjs';
+import { layout, chunks, chunkGraph, voiceCams, voiceBatches, editWords, coverageProblems } from '../kit/tools/lib/longform.mjs';
+import { voice, seeks } from './helpers/voice.mjs';
 import { punchIns } from '../kit/tools/lib/movement.mjs';
 import { movement, segmentsFromCutlist } from '../kit/tools/longform.mjs';
 
@@ -43,7 +44,7 @@ test('speed rejects 0, negative and non-numbers in plain words', () => {
 test('a speed segment is silent in the voice track and gets no captions', () => {
   const e = edit([{ start: 0, end: 4, video: 'face' }, { start: 4, end: 12, video: 'face', speed: 8 }, { start: 12, end: 14, video: 'face' }]);
   const laid = layout(e, 25);
-  const { graph } = voiceGraph(e, laid, 25);
+  const { graph } = voice(e, laid, 25);
   const g = graph.join(';');
   assert.match(g, /anullsrc=r=48000:cl=stereo,atrim=end=1,asetpts=PTS-STARTPTS\[a1\]/);
   assert.match(g, /concat=n=3:v=0:a=1/);
@@ -53,7 +54,7 @@ test('a speed segment is silent in the voice track and gets no captions', () => 
 
 test('two speed segments in a row are one silent run of the right length', () => {
   const e = edit([{ start: 0, end: 8, video: 'face', speed: 8 }, { start: 8, end: 16, video: 'face', speed: 4 }]);
-  const { graph } = voiceGraph(e, layout(e, 25), 25);
+  const { graph } = voice(e, layout(e, 25), 25);
   assert.match(graph.join(';'), /anullsrc=r=48000:cl=stereo,atrim=end=3,/);
 });
 
@@ -188,8 +189,8 @@ test('speed 1 keeps the sound and the captions; slow motion is silent with a pla
   assert.equal(laid[0].speed, undefined);
   assert.equal(laid[0].frames, 100);
   assert.equal(laid[1].frames, 200);
-  const g = voiceGraph(e, laid, 25).graph.join(';');
-  assert.match(g, /atrim=start=0:end=4/);
+  const g = voice(e, laid, 25).text;
+  assert.match(g, /seek=start=0:end=4/);
   assert.match(g, /anullsrc=r=48000:cl=stereo,atrim=end=8/);
   assert.deepEqual(editWords([{ w: 'a', start: 1, end: 1.5 }], laid, e).map((w) => w.w), ['a']);
   assert.match(graphFor(e).warnings[0], /segment 2: slow motion plays without sound/);
@@ -287,14 +288,14 @@ test('cold open: editWords maps words per segment, and a repeated range repeats 
 
 test('cold open: voiceGraph only joins runs that carry on in both edit and source time', () => {
   const e = coldOpen();
-  const g = voiceGraph(e, layout(e, 25), 25).graph.join(';');
+  const g = voice(e, layout(e, 25), 25).text;
   // 50-54 | 0-12 (the camera switch at 10 carries on, one run) | 54-60: three runs, the jump back is a real cut
   assert.match(g, /concat=n=3:v=0:a=1/);
-  assert.match(g, /atrim=start=50:end=54/);
-  assert.match(g, /atrim=start=0:end=12/);
-  assert.match(g, /atrim=start=54:end=60/);
+  assert.match(g, /seek=start=50:end=54/);
+  assert.match(g, /seek=start=0:end=12/);
+  assert.match(g, /seek=start=54:end=60/);
   // 54 follows 50-54 in the source but not in the edit: never merged across the story
-  assert.doesNotMatch(g, /atrim=start=50:end=60/);
+  assert.doesNotMatch(g, /seek=start=50:end=60/);
 });
 
 test('cold open: qa treats every jump in the source as a join, backwards ones too', () => {
@@ -310,18 +311,17 @@ test('cold open: a short-form clip maps edit time back to the right moment of th
 
 test('edit.mic: a segment without its own audio uses the chosen mic (else the master)', () => {
   const e = edit([{ start: 0, end: 4, video: 'face' }, { start: 4, end: 8, video: 'top', audio: 'face' }], { mic: 'top' });
-  const v = voiceGraph(e, layout(e, 25), 25);
-  assert.deepEqual(v.inputs, [['-i', 'top.mov'], ['-i', 'face.mp4']]);
+  assert.deepEqual(voiceCams(e, layout(e, 25), 25), ['top', 'face']);
   // the words are the same speech whichever mic carries it
   assert.deepEqual(editWords([{ w: 'a', start: 1, end: 1.5 }], layout(e, 25), e).map((w) => w.w), ['a']);
   assert.deepEqual(joinsFromLaid(layout(e, 25), e), [4]);
   const none = edit([{ start: 0, end: 4, video: 'top' }]);
-  assert.deepEqual(voiceGraph(none, layout(none, 25), 25).inputs, [['-i', 'face.mp4']]);
+  assert.deepEqual(voiceCams(none, layout(none, 25), 25), ['face']);
   assert.throws(() => layout(edit([{ start: 0, end: 4, video: 'face' }], { mic: 'nope' }), 25), /chosen mic "nope" isn't one of the cameras/);
   // segments made from the cut list leave the sound to the chosen mic
   const cut = segmentsFromCutlist(edit([], { mic: 'top' }), { segments: [[1, 3], [5, 6]] });
   assert.ok(cut.segments.every((s) => s.audio === undefined));
-  assert.deepEqual(voiceGraph(cut, layout(cut, 25), 25).inputs, [['-i', 'top.mov']]);
+  assert.deepEqual(voiceCams(cut, layout(cut, 25), 25), ['top']);
 });
 
 // --- Task 22 review: a jump in a recording takes effect mid-segment ---
@@ -337,9 +337,9 @@ test('a jump inside one long segment splits it on the frame grid, and each piece
   // jump midpoint 17.49 s -> frame 437 (17.48 s), half a frame early: the piece after it still gets the new offset
   assert.deepEqual(laid.map((s) => [s.start, s.end, s.frames, s.editStart]), [[0, 17.48, 437, 0], [17.48, 60, 1063, 17.48]]);
   assert.equal(laid.reduce((t, s) => t + s.frames, 0), 1500);
-  const g = voiceGraph(e, laid, 25).graph.join(';');
-  assert.match(g, /atrim=start=0:end=17\.48,/);
-  assert.match(g, /atrim=start=18\.21:end=60\.73,/);
+  const g = voice(e, laid, 25).text;
+  assert.match(g, /seek=start=0:end=17\.48,/);
+  assert.match(g, /seek=start=18\.21:end=60\.73,/);
   assert.match(g, /concat=n=2:v=0:a=1/);
   const pic = chunkGraph(e, chunks(laid, 600)[0], { width: 1920, height: 1080, fps: 25, infos: { rec: land, face: land } });
   assert.deepEqual(pic.inputs.map((i) => i[i.indexOf('-ss') + 1]), ['0', '18.21']);
@@ -352,8 +352,8 @@ test('a jump inside one long segment splits it on the frame grid, and each piece
 test('a jump only matters where that recording is used; a push-in carries on across the split', () => {
   const e = stepped([{ start: 0, end: 60, video: 'face', audio: 'face' }]);
   assert.equal(layout(e, 25).length, 1);
-  const g = voiceGraph(e, layout(e, 25), 25).graph.join(';');
-  assert.match(g, /atrim=start=0:end=60,/);
+  const g = voice(e, layout(e, 25), 25).text;
+  assert.match(g, /seek=start=0:end=60,/);
   const z = stepped([{ start: 0, end: 60, video: 'rec', audio: 'face', zoom: { from: 1, to: 1.06 } }]);
   const laid = layout(z, 25);
   assert.equal(laid.length, 2);
@@ -361,6 +361,52 @@ test('a jump only matters where that recording is used; a push-in carries on acr
   assert.match(zg, /min\(in\/1499,1\)/);
   assert.match(zg, /min\(\(in\+437\)\/1499,1\)/);
   // the voice (face) runs on in one piece: no cut where only the picture's recording jumps
-  assert.match(voiceGraph(z, laid, 25).graph.join(';'), /atrim=start=0:end=60,/);
+  assert.match(voice(z, laid, 25).text, /seek=start=0:end=60,/);
   assert.deepEqual(joinsFromLaid(laid, z), []);
+});
+
+// --- Final review I1 + M1 ---
+test('I1: a cold open from late in a long recording: every run reads its own stretch of the decoded wav, no asplit fan-out', () => {
+  const e = edit([{ start: 3000, end: 3010, video: 'face' }, { start: 0, end: 600, video: 'face' }, { start: 3010, end: 3020, video: 'top', audio: 'top' }, { start: 600, end: 610, video: 'face' }]);
+  const v = voice(e, layout(e, 25), 25);
+  assert.doesNotMatch(v.text, /asplit/);
+  assert.deepEqual(seeks(v), [[3000, 3010, 'face.wav'], [0, 600, 'face.wav'], [3010, 3020, 'top.wav'], [600, 610, 'face.wav']]);
+  // each run's own input feeds only that run
+  assert.deepEqual(v.graph.filter((l) => /^\[\d+:a\]/.test(l)).map((l) => /^\[(\d+):a\].*\[s(\d+)_0\]$/.exec(l).slice(1).map(Number)), [[0, 0], [1, 1], [2, 2], [3, 3]]);
+});
+
+test('I1: a long edit is built in batches of at most 48 inputs, covering every run once; mutes only on the whole voice', () => {
+  const segs = Array.from({ length: 130 }, (_, k) => ({ start: 2 * k, end: 2 * k + 1, video: 'face', ...(k % 3 === 0 ? { audio: { face: 0, top: -6 } } : {}) }));
+  const e = edit(segs, { mutes: [{ start: 3, end: 4 }] });
+  const laid = layout(e, 25);
+  const b = voiceBatches(e, laid, 25);
+  assert.ok(b.length >= 3);
+  assert.equal(b[0][0], 0);
+  assert.equal(b.at(-1)[1], 130);
+  b.forEach(([x, y], i) => { if (i) assert.equal(x, b[i - 1][1]); });
+  for (const r of b) {
+    const v = voice(e, laid, 25, { runs: r });
+    assert.ok(v.inputs.length <= 48, `${v.inputs.length} inputs`);
+    assert.doesNotMatch(v.graph.at(-1), /volume=0/);
+  }
+  assert.match(voice(e, laid, 25).graph.at(-1), /volume=0:enable='between\(t,3,4\)'/);
+});
+
+test('M1: a chunk holds at most 12 segments, and a long segment is split into pieces of 120 s or less', () => {
+  const many = edit(Array.from({ length: 30 }, (_, k) => ({ start: k, end: k + 0.5, video: 'face' })));
+  const c = chunks(layout(many, 25));
+  assert.deepEqual(c.map((x) => x.segments.length), [12, 12, 6]);
+  const long = edit([{ start: 0, end: 600, video: 'face', zoom: { from: 1, to: 1.06 } }, { start: 700, end: 710, video: { file: 'b.mp4', from: 3 } }]);
+  const laid = layout(long, 25);
+  const lc = chunks(laid);
+  assert.deepEqual(lc.map((x) => x.frames), [3000, 3000, 3000, 3000, 3000, 250]);
+  assert.equal(lc.reduce((t, x) => t + x.frames, 0), 15250);
+  assert.deepEqual(lc.map((x) => x.segments[0].start), [0, 120, 240, 360, 480, 700]);
+  assert.deepEqual(lc[2].segments[0].zoomSpan, { offset: 6000, total: 15000 });
+  // the push-in carries on across the pieces, and the picture of each piece starts where the last one stopped
+  const g = chunkGraph(long, lc[2], { width: 1920, height: 1080, fps: 25, infos: { face: land } });
+  assert.match(g.graph.join(';'), /min\(\(in\+6000\)\/14999,1\)/);
+  assert.deepEqual(g.inputs[0].slice(-6, -2), ['-ss', '240', '-t', '120.5']);
+  // the voice still plays the whole segment as one run
+  assert.equal(voice(long, laid, 25).runs, 2);
 });
