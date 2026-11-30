@@ -2,6 +2,7 @@
 
 import { basename } from 'node:path';
 import { CARD_FILE } from './lfcards.mjs';
+import { audioMix, segAudio, stepBetween, fpsOf } from './longform.mjs';
 
 const r1 = (n) => Math.round(n * 1000) / 1000;
 
@@ -27,17 +28,15 @@ const norm = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 // Edit times where one laid segment ends and the next starts with a break in the sound: the source jumps (either
 // way: a cold open jumps back), the audio comes from different microphones, or either side is sped up.
-export function joinsFromLaid(laid, edit) {
-  const mixKey = (s) => {
-    const a = s.audio ?? edit.mic ?? edit.master;
-    const m = typeof a === 'string' ? { [a]: 0 } : a;
-    return JSON.stringify(Object.entries(m).sort());
-  };
+export function joinsFromLaid(laid, edit, fps = fpsOf(edit).fps) {
+  const mixKey = (s) => JSON.stringify(Object.entries(audioMix(segAudio(edit, s))).sort());
   const joins = [];
   for (let i = 1; i < laid.length; i++) {
     const a = laid[i - 1];
     const b = laid[i];
-    const broke = Math.abs(b.start - a.end) > 1e-3 || mixKey(a) !== mixKey(b) || Boolean(a.speed) || Boolean(b.speed) || typeof a.video === 'object' || typeof b.video === 'object';
+    // a jump in a recording whose sound plays here is a cut in that sound, even with no gap in master time
+    const jumped = stepBetween(edit, Object.keys(audioMix(segAudio(edit, a))), a.start, b.start, fps);
+    const broke = Math.abs(b.start - a.end) > 1e-3 || jumped || mixKey(a) !== mixKey(b) || Boolean(a.speed) || Boolean(b.speed) || typeof a.video === 'object' || typeof b.video === 'object';
     if (broke) joins.push(r1(b.editStart));
   }
   return joins;

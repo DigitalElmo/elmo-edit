@@ -94,3 +94,21 @@ test('clip sound is decoded from the start and cut by time (no input seeking), m
   assert.match(fg, /atrim=start=28:end=30/);
   assert.match(fg, /atrim=start=30:end=33/);
 });
+
+test('clip sound follows each piece: the segment audio, else edit.mic, else the master', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo clip mic '));
+  const editPath = join(dir, 'edit.json');
+  // edit 0-10 face picture (sound = mic "top"), edit 10-20 top picture with face sound
+  writeFileSync(editPath, JSON.stringify({ ...edit([{ start: 20, end: 30, video: 'face' }, { start: 30, end: 40, video: 'top', audio: 'face' }]), mic: 'top' }));
+  writeFileSync(join(dir, 'face.mp4'), 'x');
+  writeFileSync(join(dir, 'top.mov'), 'x');
+  const runs = [];
+  await clip({ edit: editPath, from: 8, to: 13, name: 'mic', mode: 'center', log() {}, reframeFn: async () => {}, runFn: async (a) => { runs.push(a); } });
+  const voice = runs.find((a) => a.includes('-filter_complex') && a.join(' ').includes('pcm_s24le'));
+  const ins = voice.flatMap((x, i) => (x === '-i' ? [voice[i + 1]] : []));
+  assert.deepEqual(ins.map((f) => f.split('/').at(-1)), ['top.mov', 'face.mp4']);
+  const fg = voice[voice.indexOf('-filter_complex') + 1];
+  // top started 10 s later on the master clock: master 28 is its 18 s
+  assert.match(fg, /\[0s0\]atrim=start=18:end=20/);
+  assert.match(fg, /\[1s0\]atrim=start=30:end=33/);
+});

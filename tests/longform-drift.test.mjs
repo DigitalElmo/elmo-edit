@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { driftRatio, driftReport, confidenceVerdict, driftPoints } from '../kit/tools/lib/drift.mjs';
 import { voiceGraph, layout, camTime } from '../kit/tools/lib/longform.mjs';
@@ -168,8 +168,10 @@ test('drift: a 0.73 s step at 17.5 s with two corrupted windows becomes two anch
   assert.match(lines.join('\n'), /One recording lost about 0\.73 s of sound around 0:1[78]/);
 });
 
-test('drift: the real-footage numbers (5 s and 30 s spacing) give a step at 17-20 s and ignore the strays', async () => {
-  // measured on two OBS recordings (startAt -> [offset, confidence], 30 s windows)
+test('drift: a step with stray windows, using the numbers from the 30 Nov run (5 s and 30 s spacing), lands at 17-20 s', async () => {
+  // These numbers were measured on two OBS recordings (startAt -> [offset, confidence], 30 s windows), but that "step"
+  // turned out to be ffmpeg input seeking misreading one file's audio (fixed in sync.mjs: see the pcmArgs test); the
+  // recordings themselves line up throughout. They stay here as a realistic shape: a jump plus confident strays.
   const thirty = { 0: [0.001, 9.1], 30: [-0.375, 5.3], 45: [-0.738, 3.9], 60: [-0.735, 19.2], 75: [-0.524, 37.9], 90: [-0.730, 28.2], 135: [-0.743, 74.2], 195: [-0.732, 47.7] };
   const five = { 15: [0.001, 20], 20: [-0.737, 20], 25: [-0.6, 20], 50: [-0.052, 20], 95: [-0.423, 20] };
   for (const every of [5, 30]) {
@@ -247,6 +249,25 @@ test('bisectStep: a straddling window (low confidence, but right on one side) st
   const capped = await bisectStep({ lo: 0, hi: 1000, before: 0, after: -0.73, measure: async () => ({ offset: 0, confidence: 30 }) });
   assert.equal(capped.checks, 8);
   assert.equal(capped.exact, false);
+});
+
+test('drift decodes each file once for the whole run, however many windows it checks', async () => {
+  const editPath = stepEdit(240);
+  const decoded = [];
+  // stand-in decoder: the same 240 s of noise for both files, 4 kHz mono 16-bit
+  const noise = Buffer.alloc(240 * 4000 * 2);
+  let seed = 7;
+  for (let i = 0; i < noise.length / 2; i++) { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; noise.writeInt16LE((seed >> 18) % 12000, i * 2); }
+  const decodeFn = async (file, out) => { decoded.push(file); writeFileSync(out, noise); };
+  let windows = 0;
+  const lines = [];
+  await drift({ edit: editPath, every: 10, log: (l) => lines.push(l), decodeFn, syncFn: async (...a) => { windows++; return (await import('../kit/tools/sync.mjs')).sync(...a); } });
+  assert.ok(windows >= 20, `${windows} windows`);
+  assert.equal(decoded.length, 2, decoded.join('\n'));
+  assert.equal(new Set(decoded).size, 2);
+  assert.deepEqual(lines, ['No drift: every check on the rec was within one frame.']);
+  // working files are cleaned up
+  assert.equal(existsSync(join(dirname(editPath), '.work', 'drift-pcm')), false);
 });
 
 test('init: frame rate and size come from the master (nearest standard rate), portrait master gets a 1920x1080 frame', async () => {

@@ -323,3 +323,44 @@ test('edit.mic: a segment without its own audio uses the chosen mic (else the ma
   assert.ok(cut.segments.every((s) => s.audio === undefined));
   assert.deepEqual(voiceGraph(cut, layout(cut, 25), 25).inputs, [['-i', 'top.mov']]);
 });
+
+// --- Task 22 review: a jump in a recording takes effect mid-segment ---
+const stepped = (segs, fps = 25) => ({
+  master: 'face', fps,
+  cams: { face: { file: 'face.mp4', offset: 0 }, rec: { file: 'rec.mov', offset: 0, anchors: [{ at: 17.39, offset: 0 }, { at: 17.59, offset: -0.73 }] } },
+  segments: segs,
+});
+
+test('a jump inside one long segment splits it on the frame grid, and each piece reads its own offset', () => {
+  const e = stepped([{ start: 0, end: 60, video: 'rec', audio: 'rec' }]);
+  const laid = layout(e, 25);
+  // jump midpoint 17.49 s -> frame 437 (17.48 s), half a frame early: the piece after it still gets the new offset
+  assert.deepEqual(laid.map((s) => [s.start, s.end, s.frames, s.editStart]), [[0, 17.48, 437, 0], [17.48, 60, 1063, 17.48]]);
+  assert.equal(laid.reduce((t, s) => t + s.frames, 0), 1500);
+  const g = voiceGraph(e, laid, 25).graph.join(';');
+  assert.match(g, /atrim=start=0:end=17\.48,/);
+  assert.match(g, /atrim=start=18\.21:end=60\.73,/);
+  assert.match(g, /concat=n=2:v=0:a=1/);
+  const pic = chunkGraph(e, chunks(laid, 600)[0], { width: 1920, height: 1080, fps: 25, infos: { rec: land, face: land } });
+  assert.deepEqual(pic.inputs.map((i) => i[i.indexOf('-ss') + 1]), ['0', '18.21']);
+  // qa sees the jump as a cut in the sound; a short-form clip across it takes two pieces
+  assert.deepEqual(joinsFromLaid(laid, e), [17.48]);
+  const r = mapRange(e, laid, 16, 19, 25);
+  assert.deepEqual(r.pieces.map((p) => [p.srcStart, p.dur]), [[16, 1.48], [18.21, 1.52]]);
+});
+
+test('a jump only matters where that recording is used; a push-in carries on across the split', () => {
+  const e = stepped([{ start: 0, end: 60, video: 'face', audio: 'face' }]);
+  assert.equal(layout(e, 25).length, 1);
+  const g = voiceGraph(e, layout(e, 25), 25).graph.join(';');
+  assert.match(g, /atrim=start=0:end=60,/);
+  const z = stepped([{ start: 0, end: 60, video: 'rec', audio: 'face', zoom: { from: 1, to: 1.06 } }]);
+  const laid = layout(z, 25);
+  assert.equal(laid.length, 2);
+  const zg = chunkGraph(z, chunks(laid, 600)[0], { width: 1920, height: 1080, fps: 25, infos: { rec: land, face: land } }).graph.join(';');
+  assert.match(zg, /min\(in\/1499,1\)/);
+  assert.match(zg, /min\(\(in\+437\)\/1499,1\)/);
+  // the voice (face) runs on in one piece: no cut where only the picture's recording jumps
+  assert.match(voiceGraph(z, laid, 25).graph.join(';'), /atrim=start=0:end=60,/);
+  assert.deepEqual(joinsFromLaid(laid, z), []);
+});

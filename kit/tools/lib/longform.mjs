@@ -101,8 +101,8 @@ export function layout(edit, fps) {
     const out = { ...s, index: i, frames, editStart: frame / fps, editEnd: (frame + frames) / fps };
     if (out.speed === 1) delete out.speed; // speed 1 is just normal playback
     frame += frames;
-    return out;
-  });
+    return splitAtSteps(edit, out, fps);
+  }).flat();
   const total = frame / fps;
   laid.warnings = warnings;
   if (edit.skips !== undefined) {
@@ -124,9 +124,27 @@ export const srcLen = (s, fps) => (s.speed ? s.end - s.start : s.frames / fps);
 // Extra cameras a layout pulls in.
 export const layoutCams = (L) => (!L ? [] : L.type === 'pip' ? [L.cam] : [L.left, L.right]);
 
+// Two anchors this close together (drift writes a jump as two anchors 0.2 s apart) are a jump, not a slide: the
+// offset changes all at once at their midpoint.
+export const STEP_GAP = 0.5;
+
+// The jumps in a camera's anchors: [{ at (midpoint), before, after }], in time order.
+export function stepCuts(c) {
+  const a = c?.anchors;
+  if (!Array.isArray(a) || a.length < 2) return [];
+  const s = [...a].sort((x, y) => x.at - y.at);
+  const out = [];
+  for (let i = 0; i + 1 < s.length; i++) {
+    if (s[i + 1].at - s[i].at <= STEP_GAP && Math.abs(Number(s[i + 1].offset) - Number(s[i].offset)) > 1e-6) {
+      out.push({ at: (s[i].at + s[i + 1].at) / 2, before: Number(s[i].offset), after: Number(s[i + 1].offset) });
+    }
+  }
+  return out;
+}
+
 // Source time on a camera for a master-clock time.
 // A camera with anchors (a recorder whose drift is not steady) uses the offset measured around t: straight-line
-// between the two nearest anchors, held at the first/last one outside their range.
+// between the two nearest anchors, held at the first/last one outside their range; a jump (stepCuts) is instant.
 export function offsetAt(c, t) {
   const a = c.anchors;
   if (!Array.isArray(a) || !a.length) return Number(c.offset ?? 0);
@@ -135,9 +153,51 @@ export function offsetAt(c, t) {
   if (t >= s.at(-1).at) return Number(s.at(-1).offset);
   const i = s.findIndex((p) => p.at >= t);
   const [p, q] = [s[i - 1], s[i]];
+  if (q.at - p.at <= STEP_GAP) return t < (p.at + q.at) / 2 ? Number(p.offset) : Number(q.offset);
   return Number(p.offset) + ((Number(q.offset) - Number(p.offset)) * (t - p.at)) / (q.at - p.at);
 }
-export const camTime = (edit, cam, t) => t - offsetAt(edit.cams[cam], t);
+// With fps: a piece split at a jump starts on the frame grid, up to half a frame before the jump's exact time, and
+// must still get the offset after it, so a jump within the next half frame counts as already happened.
+export function camTime(edit, cam, t, fps) {
+  const c = edit.cams[cam];
+  if (fps) {
+    const k = stepCuts(c).find((x) => x.at > t && x.at <= t + 0.5 / fps + 1e-9);
+    if (k) return t - k.after;
+  }
+  return t - offsetAt(c, t);
+}
+
+// Cameras whose picture a segment shows, and whose sound it plays.
+const pictureCams = (s) => [...(typeof s.video === 'string' ? [s.video] : []), ...layoutCams(s.layout), ...(s.fit === 'side' && s.fitWith ? [s.fitWith] : [])];
+const soundCams = (edit, s) => (s.speed ? [] : Object.keys(audioMix(segAudio(edit, s))));
+
+// Does a jump in any of these cameras fall in (a, b]? (b is a piece's start, read half a frame in.)
+export function stepBetween(edit, cams, a, b, fps) {
+  return cams.some((c) => stepCuts(edit.cams?.[c]).some((k) => k.at > a + 1e-9 && k.at <= b + 0.5 / fps + 1e-9));
+}
+
+// A segment that plays a camera with a jump inside it is split there (on the frame grid), so each piece reads its own
+// offset: the picture and the sound pick up exactly where the recording does after the jump. Returns the pieces.
+function splitAtSteps(edit, seg, fps) {
+  const cams = [...new Set([...pictureCams(seg), ...soundCams(edit, seg)])];
+  const k = (s) => s.speed ?? 1;
+  const ks = [...new Set(cams.flatMap((c) => stepCuts(edit.cams?.[c]))
+    .filter((cut) => cut.at > seg.start && cut.at < seg.end)
+    .map((cut) => Math.round(((cut.at - seg.start) / k(seg)) * fps))
+    .filter((f) => f > 0 && f < seg.frames))].sort((a, b) => a - b);
+  if (!ks.length) return [seg];
+  const bounds = [0, ...ks, seg.frames];
+  return bounds.slice(0, -1).map((f0, j) => {
+    const f1 = bounds[j + 1];
+    const start = seg.start + (f0 * k(seg)) / fps;
+    const end = j === bounds.length - 2 ? seg.end : seg.start + (f1 * k(seg)) / fps;
+    const part = { ...seg, start, end, frames: f1 - f0, editStart: seg.editStart + f0 / fps, editEnd: seg.editStart + f1 / fps, part: j };
+    if (typeof seg.video === 'object') part.video = { ...seg.video, from: Number(seg.video.from ?? 0) + (f0 * k(seg)) / fps };
+    // a slow push-in carries on across the pieces instead of restarting
+    if (seg.zoom) part.zoomSpan = { offset: f0, total: seg.frames };
+    return part;
+  });
+}
 
 // Checks every segment's camera/audio lies inside that file. durations = { <cam>: seconds }.
 export function coverageProblems(edit, laid, durations) {
@@ -145,7 +205,7 @@ export function coverageProblems(edit, laid, durations) {
   for (const s of laid) {
     const need = new Set([...(typeof s.video === 'string' ? [s.video] : []), ...Object.keys(audioMix(segAudio(edit, s))), ...layoutCams(s.layout), ...(s.fit === 'side' && s.fitWith ? [s.fitWith] : [])]);
     for (const c of need) {
-      const a = camTime(edit, c, s.start);
+      const a = camTime(edit, c, s.start, fpsOf(edit).fps);
       const b = a + srcLen(s, fpsOf(edit).fps);
       if (a < -1e-3 || b > durations[c] + 1e-3) out.push(`segment ${s.index + 1}: camera "${c}" only covers 0-${durations[c].toFixed(2)}s of its file, this needs ${a.toFixed(2)}-${b.toFixed(2)}s`);
     }
@@ -215,12 +275,15 @@ export function blursFor(edit, cam, from, dur) {
 
 // Slow push-in with sub-pixel motion: perspective samples a shrinking window (cubic), so no 1-pixel stepping.
 // z goes from zoom.from to zoom.to across the segment, eased in and out; the window stays inside the frame.
-export function zoomFilter(zoom, w, h, frames) {
+// span = { offset, total }: this piece is frames offset.. of a push-in `total` frames long (a segment split at a jump).
+export function zoomFilter(zoom, w, h, frames, span = null) {
   const z0 = Number(zoom.from ?? 1);
   const z1 = Number(zoom.to ?? 1.06);
   const cx = Number(zoom.cx ?? 0.5);
   const cy = Number(zoom.cy ?? 0.5);
-  const p = `(1-cos(PI*min(in/${Math.max(1, frames - 1)},1)))/2`;
+  const off = span?.offset ?? 0;
+  const total = span?.total ?? frames;
+  const p = `(1-cos(PI*min(${off ? `(in+${off})` : 'in'}/${Math.max(1, total - 1)},1)))/2`;
   const z = `(${n6(z0)}+${n6(z1 - z0)}*${p})`;
   const X = `(W/2+${n6(cx - 0.5)}*(W-W/${z}))`;
   const Y = `(H/2+${n6(cy - 0.5)}*(H-H/${z}))`;
@@ -243,7 +306,7 @@ export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones
     const isCam = typeof video === 'string';
     const key = isCam ? video : video.file;
     const file = isCam ? (edit.cams[video].cfr ?? edit.cams[video].file) : video.file;
-    const from = isCam ? camTime(edit, video, s.start) : Number(video.from ?? 0);
+    const from = isCam ? camTime(edit, video, s.start, fps) : Number(video.from ?? 0);
     const idx = inputs.length;
     const dur = srcLen(s, fps);
     inputs.push([...(hdrInput[key] ?? []), '-ss', n6(Math.max(0, from)), '-t', n6(dur + 0.5), '-i', file]);
@@ -279,7 +342,7 @@ export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones
       else g.push(`color=c=${bgHex}:s=${w}x${h}:r=${fpsStr},format=yuv420p,trim=end_frame=${s.frames},setpts=PTS-STARTPTS[${label}bg]`);
       g.push(`[${label}b]scale=-2:${h}:flags=lanczos,setsar=1[${label}fg]`);
       g.push(`[${label}bg][${label}fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[${label}c]`);
-      g.push(`[${label}c]${[...(zoom ? [zoomFilter(zoom, w, h, s.frames)] : []), `trim=end_frame=${s.frames}`, 'setpts=PTS-STARTPTS'].join(',')}[${label}]`);
+      g.push(`[${label}c]${[...(zoom ? [zoomFilter(zoom, w, h, s.frames, s.zoomSpan)] : []), `trim=end_frame=${s.frames}`, 'setpts=PTS-STARTPTS'].join(',')}[${label}]`);
       return label;
     }
     let picture = [
@@ -296,7 +359,7 @@ export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones
     }
     const chain = [
       ...pace, ...picture,
-      ...(zoom ? [zoomFilter(zoom, w, h, s.frames)] : []),
+      ...(zoom ? [zoomFilter(zoom, w, h, s.frames, s.zoomSpan)] : []),
       ...cameraFinish(infos[key], tones[key]),
       `trim=end_frame=${s.frames}`, 'setpts=PTS-STARTPTS',
     ];
@@ -417,7 +480,8 @@ export function voiceGraph(edit, laid, fps) {
       runs.push({ key: 'silent', silent: true, mix: {}, start: s.start, end: s.start, dur });
       continue;
     }
-    if (prev && prev.key === key(s) && Math.abs(prev.end - s.start) < 0.002) { prev.end = s.start + dur; prev.dur += dur; continue; }
+    // carries on: same sound, no time skipped, and no jump in a recording in between (a jump is a cut in its source)
+    if (prev && prev.key === key(s) && Math.abs(prev.end - s.start) < 0.002 && !stepBetween(edit, Object.keys(prev.mix), prev.start, s.start, fps)) { prev.end = s.start + dur; prev.dur += dur; continue; }
     runs.push({ key: key(s), mix: audioMix(segAudio(edit, s)), start: s.start, end: s.start + dur, dur });
   }
   const used = [...new Set(runs.flatMap((r) => Object.keys(r.mix)))];
@@ -434,7 +498,7 @@ export function voiceGraph(edit, laid, fps) {
   runs.forEach((r, i) => {
     if (r.silent) { g.push(`anullsrc=r=48000:cl=stereo,atrim=end=${n6(r.dur)},asetpts=PTS-STARTPTS[a${i}]`); return; }
     const parts = Object.entries(r.mix).map(([c, db], j) => {
-      const a = camTime(edit, c, r.start);
+      const a = camTime(edit, c, r.start, fps);
       const lab = `s${i}_${j}`;
       g.push(`[${c}_${take[c]++}]atrim=start=${n6(a)}:end=${n6(a + r.dur)},asetpts=PTS-STARTPTS,volume=${Number(db)}dB[${lab}]`);
       return `[${lab}]`;

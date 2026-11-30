@@ -7,7 +7,8 @@
 // (positive = the other camera started later). Both clips need sound of the same room.
 // "confidence" is the correlation peak over the next-best peak; under 3 means do not trust it.
 import { spawn } from 'node:child_process';
-import { resolve } from 'node:path';
+import { closeSync, mkdirSync, openSync, readSync, rmSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from '../graphics/engine/args.mjs';
 
@@ -111,17 +112,66 @@ export function bestLag(a, b, range = {}) {
   return { lag: at, confidence: second > 0 ? best / second : Infinity };
 }
 
+// Decodes a file's whole sound once to RATE Hz mono s16le at `out` (from the start, like pcmArgs). Default decoder for
+// pcmCache; injectable for tests.
+export function decodeToFile(file, out) {
+  return new Promise((ok, fail) => {
+    const child = spawn('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-i', resolve(file), '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', out], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let err = '';
+    child.stderr.on('data', (d) => (err += d));
+    child.on('error', fail);
+    child.on('close', (code) => (code === 0 ? ok() : fail(new Error(`ffmpeg could not read the sound of ${file}\n${err.slice(-1000)}`))));
+  });
+}
+
+// Many windows from the same files (drift checks every N seconds, then the step search): decoding from the start for
+// every window grows with the square of the length (hours for a 3-hour stream), so each file's sound is decoded ONCE
+// into a small raw file in `dir` (4 kHz mono 16-bit: about 29 MB per hour) and windows are read from it by position.
+// Still decoded from the start, so it reads exactly what the encoder hears. Returns { read, decodes, close }:
+// read(file, maxSeconds, start) -> Float64Array like pcm(); close() deletes the raw files.
+export function pcmCache({ dir, decode = decodeToFile } = {}) {
+  if (!dir) throw new Error('pcmCache needs a folder for its working files');
+  const files = new Map(); // resolved path -> Promise<raw path>
+  let n = 0;
+  const stats = { decodes: 0 };
+  const rawOf = (file) => {
+    const key = resolve(file);
+    if (!files.has(key)) {
+      const out = join(dir, `${n++}.s16`);
+      files.set(key, (async () => { mkdirSync(dir, { recursive: true }); stats.decodes++; await decode(key, out); return out; })());
+    }
+    return files.get(key);
+  };
+  async function read(file, maxSeconds = 900, start = 0) {
+    const raw = await rawOf(file);
+    const size = statSync(raw).size;
+    const from = Math.max(0, Math.round(start * RATE)) * 2;
+    const len = Math.max(0, Math.min(Math.round(maxSeconds * RATE) * 2, size - from));
+    const out = new Float64Array(len >> 1);
+    if (len > 0) {
+      const buf = Buffer.alloc(len);
+      const fd = openSync(raw, 'r');
+      try { readSync(fd, buf, 0, len, from); } finally { closeSync(fd); }
+      for (let i = 0; i < out.length; i++) out[i] = buf.readInt16LE(i * 2) / 32768;
+    }
+    if (!out.length) throw new Error(`${file} has no sound to sync on${start > 0 ? ` from ${start}s` : ''}`);
+    return out;
+  }
+  return { read, get decodes() { return stats.decodes; }, close: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
 // startAt: read the main clip from there (a window of maxSeconds), and the other clip from just before where the
 // same sound should be (expectOffset = where the other clip starts on main's clock), searching +/- `search` seconds.
 // Without startAt the whole start of both clips is compared, as before.
-export async function sync(main, other, { maxSeconds = 900, startAt, expectOffset = 0, search = 5 } = {}) {
+// read = where the sound comes from (pcm by default; a pcmCache's read for many windows).
+export async function sync(main, other, { maxSeconds = 900, startAt, expectOffset = 0, search = 5, read = pcm } = {}) {
   if (startAt === undefined) {
-    const [a, b] = await Promise.all([pcm(main, maxSeconds), pcm(other, maxSeconds)]);
+    const [a, b] = await Promise.all([read(main, maxSeconds), read(other, maxSeconds)]);
     const { lag, confidence } = bestLag(a, b);
     return { offset: Math.round((lag / RATE) * 1000) / 1000, confidence: Math.round(confidence * 100) / 100 };
   }
   const s0 = Math.max(0, startAt - expectOffset - search);
-  const [a, b] = await Promise.all([pcm(main, maxSeconds, startAt), pcm(other, maxSeconds + 2 * search, s0)]);
+  const [a, b] = await Promise.all([read(main, maxSeconds, startAt), read(other, maxSeconds + 2 * search, s0)]);
   // offset = startAt - s0 + lag / RATE, so keep it within expectOffset +/- search
   const base = startAt - s0;
   const range = { min: Math.floor((expectOffset - search - base) * RATE), max: Math.ceil((expectOffset + search - base) * RATE) };

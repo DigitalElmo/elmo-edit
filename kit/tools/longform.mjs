@@ -44,7 +44,7 @@ import { isMain } from '../graphics/engine/args.mjs';
 import { run, probe, probeAny, loudness, writeFilterScript, audioDuration } from './lib/ffmpeg.mjs';
 import { safeTitle, chooseHdrTier, hdrChain } from './lib/filtergraph.mjs';
 import { resolveSfx, hdrCaps } from './encode.mjs';
-import { sync } from './sync.mjs';
+import { sync, pcmCache } from './sync.mjs';
 import { driftReport, driftMessage, driftPoints, verdictMessage, cleanPoints, findSteps, bisectStep, stepAnchors, stepMessage, strayEdge, SURE } from './lib/drift.mjs';
 import { loadBrand, NO_LOOK_MESSAGE } from './lib/brand.mjs';
 import { render } from './render.mjs';
@@ -63,7 +63,7 @@ import { measureSource, micScore, isSafetyTrack, writeClean, chooseMic, CLIP_SHA
 import { punchIns, LEVELS } from './lib/movement.mjs';
 import { matchCameras, preGradeChain, readRawFrame } from './lib/colourmatch.mjs';
 import { bedDb, parseRms, joinsFromLaid, joinLeftovers, issueMessage, endScreenCard, parsePgm, alphaCheck, mmss } from './lib/qa.mjs';
-import { camTime, DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, srcLen, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
+import { camTime, segAudio, audioMix, DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, srcLen, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
 
 export const USAGE = [
   'Usage: node longform.mjs init --master <name>=<clip> [--cam <name>=<clip> ...] [--offset <name>=<seconds> ...] [--force] [--title T] [--out edit.json]',
@@ -143,8 +143,16 @@ export async function init({ master, cam = [], title = 'Long form', out = 'edit.
 // steady, anchors when it is not. Stray checks (no shared sound in that window) are left out, and a jump that stays
 // (the recorder dropped a moment of sound) is narrowed down to half a second and saved as two anchors 0.2 s apart.
 // syncFn is injectable for tests.
-export async function drift({ edit: editPath = 'edit.json', cam, every = 60, log = console.log, syncFn = sync } = {}) {
+export async function drift({ edit: editPath = 'edit.json', cam, every = 60, log = console.log, syncFn = sync, decodeFn } = {}) {
   editPath = resolve(editPath);
+  // every file's sound is decoded once for the whole run; windows are cut from that (see pcmCache)
+  const cache = pcmCache({ dir: join(dirname(editPath), '.work', 'drift-pcm'), ...(decodeFn ? { decode: decodeFn } : {}) });
+  const realSync = syncFn;
+  syncFn = (m, o, opts) => realSync(m, o, { ...opts, read: cache.read });
+  try { return await driftRun({ editPath, cam, every, log, syncFn }); } finally { cache.close(); }
+}
+
+async function driftRun({ editPath, cam, every, log, syncFn }) {
   const edit = readJson(editPath);
   const base = dirname(editPath);
   const { fps } = fpsOf(edit);
@@ -789,9 +797,16 @@ export async function clip({ edit: editPath = 'edit.json', from, to, name, mode,
     if (!existsSync(src)) throw new Error(`Camera "${p.cam}" file not found: ${src}`);
     files[p.cam] = src;
   }
-  const master = cam(edit.master);
-  const audioSrc = relTo(base, master.audio ?? master.file);
-  if (!existsSync(audioSrc)) throw new Error(`The master camera's sound file was not found: ${audioSrc}`);
+  // Sound per piece: the camera the long video plays there (segment audio, else edit.mic, else the master); for a
+  // mix, its loudest camera (one mic per moment).
+  const soundCam = (p) => { const m = audioMix(p.audio ?? edit.master); return Object.keys(m).reduce((a, c) => (Number(m[c]) > Number(m[a]) ? c : a)); };
+  const soundFiles = {};
+  for (const p of r.pieces) {
+    const c = soundCam(p);
+    const f = relTo(base, cam(c).audio ?? cam(c).file);
+    if (!existsSync(f)) throw new Error(`The sound file for camera "${c}" was not found: ${f}`);
+    soundFiles[c] = f;
+  }
   for (const n of r.notes) log(`NOTE: ${n}`);
   if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
   const work = join(dir, '.work');
@@ -812,11 +827,16 @@ export async function clip({ edit: editPath = 'edit.json', from, to, name, mode,
     const total = r.pieces.reduce((a, p) => a + p.dur, 0);
     const list = join(work, 'pieces.txt');
     writeFileSync(list, concatList(parts));
-    // Sound: master camera over every piece, cut and joined, exactly as long as the picture. Decoded from the start
-    // and cut by time (atrim), like the long-form voice: seeking on the input misreads some OBS .mov audio tracks.
-    const at = (p) => Math.max(0, Math.round(camTime(edit, edit.master, p.masterStart) * 1e6) / 1e6);
-    const inputs = ['-i', audioSrc];
-    const fg = `[0:a:0]asplit=${r.pieces.length}${r.pieces.map((_, i) => `[s${i}]`).join('')};${r.pieces.map((p, i) => `[s${i}]atrim=start=${at(p)}:end=${Math.round((at(p) + p.dur) * 1e6) / 1e6},asetpts=PTS-STARTPTS,aresample=48000[a${i}]`).join(';')};${r.pieces.map((_, i) => `[a${i}]`).join('')}concat=n=${r.pieces.length}:v=0:a=1,apad=whole_dur=${total},atrim=end=${total}[a]`;
+    // Sound: each piece's own sound, cut and joined, exactly as long as the picture. Decoded from the start and cut by
+    // time (atrim), like the long-form voice: seeking on the input misreads some OBS .mov audio tracks.
+    const used = Object.keys(soundFiles);
+    const inputs = used.flatMap((c) => ['-i', soundFiles[c]]);
+    const at = (p) => Math.max(0, Math.round(camTime(edit, soundCam(p), p.masterStart, fps) * 1e6) / 1e6);
+    const per = Object.fromEntries(used.map((c) => [c, r.pieces.filter((p) => soundCam(p) === c).length]));
+    const take = Object.fromEntries(used.map((c) => [c, 0]));
+    const splits = used.map((c, k) => `[${k}:a:0]asplit=${per[c]}${Array.from({ length: per[c] }, (_, j) => `[${k}s${j}]`).join('')}`);
+    const trims = r.pieces.map((p, i) => { const c = soundCam(p); const k = used.indexOf(c); return `[${k}s${take[c]++}]atrim=start=${at(p)}:end=${Math.round((at(p) + p.dur) * 1e6) / 1e6},asetpts=PTS-STARTPTS,aresample=48000[a${i}]`; });
+    const fg = `${[...splits, ...trims].join(';')};${r.pieces.map((_, i) => `[a${i}]`).join('')}concat=n=${r.pieces.length}:v=0:a=1,apad=whole_dur=${total},atrim=end=${total}[a]`;
     const wav = join(work, 'voice.wav');
     await runFn(['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', ...inputs, '-filter_complex', fg, '-map', '[a]', '-c:a', 'pcm_s24le', wav]);
     const finalFile = join(dir, 'source.mkv');
@@ -938,7 +958,7 @@ export async function main(argv) {
     } else if (sub === 'show') {
       const edit = readJson(editPath);
       const laid = layout(edit, fpsOf(edit).fps);
-      for (const s of laid) console.log(`${s.editStart.toFixed(2).padStart(8)}  ${typeof s.video === 'string' ? s.video : 'b-roll'}  master ${s.start}-${s.end}  audio ${JSON.stringify(s.audio ?? edit.mic ?? edit.master)}`);
+      for (const s of laid) console.log(`${s.editStart.toFixed(2).padStart(8)}  ${typeof s.video === 'string' ? s.video : 'b-roll'}  master ${s.start}-${s.end}  audio ${JSON.stringify(segAudio(edit, s))}`);
       console.log(`total ${laid.at(-1).editEnd.toFixed(2)}s in ${laid.length} segments`);
     } else if (sub === 'prefs') {
       const [action, key, raw] = parsed.positionals;

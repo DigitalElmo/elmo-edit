@@ -1,5 +1,5 @@
 // Short-form picks from a long video: maps a range of the finished edit back to the source cameras.
-import { camTime } from './longform.mjs';
+import { camTime, segAudio } from './longform.mjs';
 
 const n6 = (x) => Math.round(x * 1e6) / 1e6;
 const secs = (x) => `${n6(x)}s`;
@@ -12,7 +12,7 @@ function camOf(s) {
 }
 
 // Edit seconds [from, to] -> { pieces, notes }. `laid` is layout(edit, fps).
-// Each piece = { cam, srcStart, srcEnd (camera-file time), masterStart (master clock, for the sound), dur }.
+// Each piece = { cam, srcStart, srcEnd (camera-file time), masterStart (master clock, for the sound), dur, audio? }.
 // Ends snap to the edit's frame grid so every piece boundary is frame-exact. Sped-up parts and b-roll can't
 // be cut from a camera, so they are left out and named in `notes`.
 export function mapRange(edit, laid, from, to, fps) {
@@ -38,8 +38,10 @@ export function mapRange(edit, laid, from, to, fps) {
     if (!cam) { notes.push(`Left out ${when}: that part is b-roll (not one of your cameras), so there is nothing to crop.`); continue; }
     const masterStart = n6(s.start + (a - sa) / fps);
     const dur = n6((b - a) / fps);
-    const srcStart = n6(camTime(edit, cam, masterStart));
-    pieces.push({ cam, srcStart, srcEnd: n6(srcStart + dur), masterStart, dur });
+    const srcStart = n6(camTime(edit, cam, masterStart, fps));
+    // audio (only when it isn't the master's) = the sound the long video plays here, so the short sounds the same
+    const audio = segAudio(edit, s);
+    pieces.push({ cam, srcStart, srcEnd: n6(srcStart + dur), masterStart, dur, ...(audio !== edit.master ? { audio } : {}) });
   }
   if (!pieces.length) throw new Error(`There is nothing I can cut from ${secs(fa / fps)} to ${secs(fb / fps)}: it is all sped-up or b-roll footage. ${notes.join(' ')}`.trim());
   return { pieces, notes, from: fa / fps, to: fb / fps };

@@ -52,7 +52,7 @@ a name, the recorder's camera must be called exactly that.
 | `offset` | `init`, `drift` | master time of this camera's first frame (master = 0). Edit by hand to fix a line-up |
 | `confidence` | `init` | how sure the sound line-up was: above 20 good, 8 to 20 check by eye, below 8 stopped |
 | `speed` | `drift` | a recorder whose clock runs steadily fast or slow: its sound is resampled by this factor (with `offset` re-measured) |
-| `anchors` | `drift` | a recorder that wanders unevenly: `[{ "at": <master time>, "offset" }]`, the offset is taken from the nearest anchors at each moment. A recording that lost a moment of sound gets two anchors 0.2 s apart at the jump |
+| `anchors` | `drift` | a recorder that wanders unevenly: `[{ "at": <master time>, "offset" }]`, the offset is taken from the nearest anchors at each moment. A recording that lost a moment of sound gets two anchors 0.2 s apart at the jump; anchors that close are one instant jump, and any segment using that recording is split there on the frame grid, so picture and sound line up again from that moment |
 | `audio` | `clean` | a repaired copy of this camera's sound (`clean/<name>.wav`, same timing as the clip). Used for its sound everywhere |
 | `cfr` | `normalise` | a steady-frame-rate copy of a phone clip (`cfr/<name>-cfr.mov`) used for its picture |
 | `family` | `normalise` | camera maker family from the inventory (`sony`, `iphone`, `android`, `dji`, `gopro` ...), used to point to the right LUT download page |
