@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { meanRgb, matchGains, gainsFilter, sampleTimes, matchCameras, preGradeChain, describeGains } from '../kit/tools/lib/colourmatch.mjs';
-import { chunkGraph } from '../kit/tools/lib/longform.mjs';
+import { chunkGraph, cameraPre, cameraFinish } from '../kit/tools/lib/longform.mjs';
 
 const W = 64, H = 36;
 const frame = (fn) => { const b = Buffer.alloc(W * H * 3); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const [r, g, bl] = fn(x, y); const i = (y * W + x) * 3; b[i] = r; b[i + 1] = g; b[i + 2] = bl; } return b; };
@@ -79,12 +79,40 @@ test('matchCameras errors plainly: unknown reference, bad box, no camera overlap
   await assert.rejects(matchCameras({ edit, ref: 'sony', box: [0, 0, 1, 1], durations: d, readFrame: async (c) => { throw new Error('ffmpeg broke'); } }), /ffmpeg broke/);
 });
 
-test('preGradeChain follows the encoder: tone map, then the camera LUT, never the grade', () => {
-  const c = preGradeChain({ hdr: 'hlg', range: 'tv', rotation: 0, matrix: 'bt2020nc' }, { lut: '/x/my lut.cube', caps: { zscale: true } });
-  assert.match(c.chain.join(','), /^zscale=.*lut3d=file='\/x\/my lut\.cube'.*scale=64:36.*format=rgb24$/);
-  const s = preGradeChain({ hdr: 'none', range: 'pc', rotation: 0, matrix: 'bt709' }, { caps: {} });
-  assert.match(s.chain.join(','), /in_range=full/);
-  assert.ok(!/lut3d|zscale/.test(s.chain.join(',')));
+test('the measure chain is the encoder pre-grade chain (bt709, pc + LUT, 601, HLG)', () => {
+  const cases = [
+    ['sdr709', { hdr: 'none', range: 'tv', rotation: 0, matrix: 'bt709' }, null, null],
+    ['sdr pc + lut', { hdr: 'none', range: 'pc', rotation: 0, matrix: 'bt709' }, '/x/my lut.cube', null],
+    ['sdr 601', { hdr: 'none', range: 'tv', rotation: 0, matrix: 'smpte170m' }, null, null],
+    ['hlg', { hdr: 'hlg', range: 'tv', rotation: 0, matrix: 'bt2020nc' }, null, 'zscale'],
+  ];
+  for (const [name, info, lut, hdr] of cases) {
+    const m = preGradeChain(info, { lut, caps: { zscale: true } }).chain;
+    const tone = hdr ? m[0] : null;
+    if (hdr) assert.match(tone, /^zscale/);
+    const e = { fps: 25, master: 'a', cams: { a: { file: 'a.mp4', offset: 0, ...(lut ? { lut } : {}) } } };
+    const seg = { start: 0, end: 2, frames: 50, editStart: 0, editEnd: 2, video: 'a', audio: 'a', index: 0 };
+    const g = chunkGraph(e, { index: 0, segments: [seg], start: 0, end: 2, frames: 50 }, { width: 1920, height: 1080, fps: 25, infos: { a: info }, tones: tone ? { a: tone } : {} }).graph;
+    const pre = cameraPre(tone, lut).join(',');
+    const fin = cameraFinish(info, tone).join(',');
+    assert.ok(g.some((l) => l.includes(`[0:v]${pre}[v0g]`)), name + ' pre: ' + g.join('\n'));
+    assert.ok(g.some((l) => l.includes(fin + ',trim=')), name + ' finish');
+    assert.ok(m.join(',').startsWith(`${pre},${fin},scale=64:36`), name + ': ' + m.join(','));
+    assert.match(m.at(-1), /^format=rgb24$/);
+    if (name === 'sdr pc + lut') assert.match(m.join(','), /lut3d.*in_range=full:out_range=tv/);
+    if (name === 'sdr 601') assert.match(m.join(','), /^null,colorspace=all=bt709:iall=bt601-6-525/);
+  }
+});
+
+test('an hdr camera with no tone map available does not crash the chain', () => {
+  const c = preGradeChain({ hdr: 'hlg', range: 'tv', rotation: 0, matrix: 'bt2020nc' }, { caps: {} });
+  assert.ok(c.chain.length > 2);
+});
+
+test('matchCameras warns when a gain hits the clamp', async () => {
+  const d = { sony: 100, iphone: 50, far: 20 };
+  const r = await matchCameras({ edit, ref: 'sony', box: [0, 0, 1, 1], durations: d, readFrame: async (c) => frame(() => (c === 'sony' ? [250, 100, 100] : [100, 100, 100])) });
+  assert.ok(r.warnings.some((w) => /white or grey area/.test(w)));
 });
 
 test('chunkGraph applies the match gains before an existing grade, and only once on a re-run', () => {

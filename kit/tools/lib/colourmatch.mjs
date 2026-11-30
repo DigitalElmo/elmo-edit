@@ -1,8 +1,7 @@
 // Camera colour match: measure a neutral patch on every camera, work out gains that bring each one to the
 // reference camera. measuring runs ffmpeg through readFrame (injectable); everything else is pure.
 import { spawn } from 'node:child_process';
-import { camTime } from './longform.mjs';
-import { lutFilter } from './longform.mjs';
+import { camTime, measureChain } from './longform.mjs';
 import { chooseHdrTier, hdrChain } from './filtergraph.mjs';
 
 export const FW = 64;
@@ -57,23 +56,17 @@ export function sampleTimes(edit, ref, cam, durations, n = SAMPLES) {
   return Array.from({ length: n }, (_, i) => ok[Math.round(((i + 0.5) * (ok.length - 1)) / n)]);
 }
 
-// Chain that turns one camera's frame into upright 64x36 rgb24 exactly as the encoder sees it before `grade`.
+// Chain that turns one camera's frame into upright 64x36 rgb24 exactly as the encoder sees it before `grade`
+// (the colour steps themselves come from longform.mjs, shared with the encoder).
 export function preGradeChain(info, { lut = null, caps = {} } = {}) {
-  const input = [];
-  const chain = [];
-  let toned = false;
+  let tone = null;
+  let input = [];
   if (info.hdr && info.hdr !== 'none') {
     const { tier } = chooseHdrTier(info.hdr, caps);
     const h = hdrChain(info.hdr, { tier, range: info.range, rotation: info.rotation });
-    chain.push(h.chain);
-    input.push(...h.input);
-    toned = true;
+    if (h) { tone = h.chain; input = h.input; }
   }
-  if (lut) { chain.push(lutFilter(lut)); toned = true; }
-  const matrix = info.matrix === 'smpte170m' || info.matrix === 'bt470bg' ? 'bt601' : 'bt709';
-  const range = !toned && info.range === 'pc' ? 'full' : 'tv';
-  chain.push(`scale=${FW}:${FH}:flags=area:in_range=${range}:in_color_matrix=${matrix}`, 'format=rgb24');
-  return { input, chain };
+  return { input, chain: measureChain(info, { tone, lut, w: FW, h: FH }) };
 }
 
 // One raw 64x36 frame at `t` seconds of a clip, streamed from ffmpeg (never the whole video).
@@ -129,6 +122,9 @@ export async function matchCameras({ edit, ref, box, durations, readFrame, log =
       out.warnings.push(`That spot on the ${ref} is too bright (nearly pure white), so the match may be off. Pick a less bright spot, like a grey wall or a sheet of paper, and run it again.`);
     }
     const gains = matchGains(refMean, srcMean);
+    if (refMean.some((r, i) => srcMean[i] >= 2 && (r / srcMean[i] < 0.8 - 1e-9 || r / srcMean[i] > 1.25 + 1e-9))) {
+      out.warnings.push(`The ${cam} is a long way off the ${ref} at that spot, so I only corrected part of it. That spot may not be the same colour in both cameras: try a white or grey area.`);
+    }
     out.gains[cam] = { gains, filter: gainsFilter(gains), note: describeGains(cam, ref, gains) };
     log(out.gains[cam].note);
   }

@@ -459,6 +459,7 @@ export async function colourMatch({ edit: editPath = 'edit.json', ref, box, pref
   for (const n of cams) {
     if (n === ref) delete raw.cams[n].match; // the reference stays as shot
     else if (r.gains[n]) raw.cams[n].match = r.gains[n].filter;
+    else if (raw.cams[n].match) { delete raw.cams[n].match; log(`I couldn't compare the ${n} with the ${ref}, so I took off its old colour fix.`); }
   }
   const tmp = `${editPath}.tmp`;
   writeFileSync(tmp, JSON.stringify(raw, null, 1));

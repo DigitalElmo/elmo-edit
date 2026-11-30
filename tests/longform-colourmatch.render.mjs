@@ -36,6 +36,22 @@ test('colourMatch measures real clips, saves gains apart from grade, and a re-ru
   assert.equal(JSON.parse(readFileSync(editFile, 'utf8')).cams.iphone.match, e1.cams.iphone.match);
 });
 
+test('a camera that cannot be compared loses its old match, and the person is told', async () => {
+  const { editFile } = setup();
+  const e = JSON.parse(readFileSync(editFile, 'utf8'));
+  e.cams.iphone.match = 'colorchannelmixer=rr=1.100:gg=1.000:bb=0.900';
+  e.cams.iphone.offset = 500;
+  writeFileSync(editFile, JSON.stringify(e));
+  const { l, log } = logs();
+  await assert.rejects(colourMatch({ edit: editFile, ref: 'sony', box: [0, 0, 1, 1], prefs: { colourMatch: 'auto' }, log }), /same time/);
+  // with a second, overlapping camera the run succeeds and the stale fix on the first is removed
+  e.cams.third = { file: 'sony cam.mp4', offset: 0 };
+  writeFileSync(editFile, JSON.stringify(e));
+  await colourMatch({ edit: editFile, ref: 'sony', box: [0, 0, 1, 1], prefs: { colourMatch: 'auto' }, log });
+  assert.equal(JSON.parse(readFileSync(editFile, 'utf8')).cams.iphone.match, undefined);
+  assert.ok(l.some((x) => /couldn't compare the iphone with the sony, so I took off its old colour fix/.test(x)), l.join('\n'));
+});
+
 test('colourMatch does nothing when the setting is off', async () => {
   const { editFile } = setup();
   const before = readFileSync(editFile, 'utf8');

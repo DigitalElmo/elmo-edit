@@ -155,6 +155,15 @@ export function colourChain(info, { tone = null } = {}) {
   return [`scale=in_range=${info.range === 'pc' ? 'full' : 'tv'}:out_range=tv`, 'format=yuv420p'];
 }
 
+// The encoder's colour steps for one camera, in its order. Shared with the colour match so what is measured is
+// what is encoded: pre = tone map (or 'null') then the camera's own LUT (before match/grade);
+// finish = the last colour step of the chain (HDR sources are already yuv420p after the tone map).
+export const cameraPre = (tone, lut) => [tone ?? 'null', ...(lut ? [lutFilter(lut)] : [])];
+export const cameraFinish = (info, tone) => (tone ? ['format=yuv420p'] : colourChain(info));
+// Chain that ends in a small upright rgb24 frame of exactly the picture the encoder builds before grade.
+export const measureChain = (info, { tone = null, lut = null, w = 64, h = 36 } = {}) =>
+  [...cameraPre(tone, lut), ...cameraFinish(info, tone), `scale=${w}:${h}:flags=area:in_range=tv:in_color_matrix=bt709`, 'format=rgb24'];
+
 // Blurs on one camera that overlap [from, from + dur] of its clip.
 export function blursFor(edit, cam, from, dur) {
   if (!cam) return [];
@@ -195,8 +204,7 @@ export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones
     // cams.<x>.match = colour-match gains (set by `longform match`), applied before the person's own grade
     const grade = isCam ? [...(edit.cams[video].match ? [edit.cams[video].match] : []), ...(edit.cams[video].grade ? [edit.cams[video].grade] : [])] : (video.grade ? [video.grade] : []);
     // 1. tone map / grade at the source's own size, 2. privacy blurs (source coordinates), 3. fit, zoom, trim.
-    const lut = isCam && edit.cams[video].lut ? [lutFilter(edit.cams[video].lut)] : [];
-    g.push(`[${idx}:v]${[...(tones[key] ? [tones[key]] : ['null']), ...lut, ...grade].join(',')}[${label}g]`);
+    g.push(`[${idx}:v]${[...cameraPre(tones[key], isCam ? edit.cams[video].lut : null), ...grade].join(',')}[${label}g]`);
     let cur = `${label}g`;
     const dur = s.frames / fps;
     blursFor(edit, isCam ? video : null, from, dur).forEach((b, j) => {
@@ -214,7 +222,7 @@ export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones
       `fps=${fpsStr}`,
       `scale=${w}:${h}:force_original_aspect_ratio=increase:flags=lanczos`, `crop=${w}:${h}:(iw-${w})*${n6(fx)}:(ih-${h})/2`, 'setsar=1',
       ...(zoom ? [zoomFilter(zoom, w, h, s.frames)] : []),
-      ...(tones[key] ? ['format=yuv420p'] : colourChain(infos[key])),
+      ...cameraFinish(infos[key], tones[key]),
       `trim=end_frame=${s.frames}`, 'setpts=PTS-STARTPTS',
     ];
     g.push(`[${cur}]${chain.join(',')}[${label}]`);
