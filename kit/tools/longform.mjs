@@ -21,6 +21,9 @@
 //        720p previews (proxy/<cam>.mp4) so footage is quick to scrub; originals untouched
 //   node longform.mjs sheets [--edit edit.json] [--cam name] [--every 2]
 //        contact sheets (sheets/<cam>-NNN.jpg): 5x4 grids of thumbnails with the time burned in
+//   node longform.mjs match --ref <cam> --box x,y,w,h [--edit edit.json] [--brand B]
+//        matches every other camera's colour to the reference by measuring one neutral spot (box = 0-1 of the picture);
+//        saves the gains in the edit (cams.<name>.match), only when the colourMatch setting is auto; safe to re-run
 //   node longform.mjs show [--edit edit.json]
 //   node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]
 //        long-form settings saved in <brand folder>/longform.json
@@ -44,6 +47,7 @@ import { joinInventory } from './lib/join.mjs';
 import { normalise } from './lib/normalise.mjs';
 import { decodePath, sheetNameRe, checkEvery, proxyArgs, sheetArgs, sheetEvery, widenNote, sheetTimes, writeLabels } from './lib/sheets.mjs';
 import { measureSource, micScore, isSafetyTrack, writeClean, chooseMic, CLIP_SHARE } from './lib/clipping.mjs';
+import { matchCameras, preGradeChain, readRawFrame } from './lib/colourmatch.mjs';
 import { DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
 
 export const USAGE = [
@@ -57,6 +61,7 @@ export const USAGE = [
   '       node longform.mjs clean [--edit edit.json] [--brand B]',
   '       node longform.mjs transcribe [--edit edit.json] [--brand B] [--language <code|auto>]',
   '       node longform.mjs drift [--edit edit.json] [--cam <name>] [--every 60]',
+  '       node longform.mjs match --ref <cam> --box x,y,w,h [--edit edit.json] [--brand B]',
   '       node longform.mjs show [--edit edit.json]',
   '       node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]',
 ].join('\n');
@@ -425,6 +430,43 @@ export async function sheets({ edit: editPath = 'edit.json', cam, every = 2, log
   return { dir, count };
 }
 
+// Colour-match every camera to `ref` by measuring box (x,y,w,h, 0-1 of the upright frame). Saves cams.<x>.match
+// in the edit (the gains are kept apart from `grade`, so a re-run replaces them instead of stacking).
+export async function colourMatch({ edit: editPath = 'edit.json', ref, box, prefs, log = console.log, readFrame } = {}) {
+  if (prefs?.colourMatch !== 'auto') { log('Colour matching is switched off in your settings (colourMatch is not "auto"), so I left the cameras as they are.'); return null; }
+  editPath = resolve(editPath);
+  const raw = readJson(editPath);
+  const base = dirname(editPath);
+  const cams = Object.keys(raw.cams ?? {});
+  if (!cams.length) throw new Error('This edit has no cameras.');
+  const resolved = { ...raw, cams: Object.fromEntries(cams.map((n) => { const c = raw.cams[n]; return [n, { ...c, file: relTo(base, c.cfr ?? c.file), ...(c.lut ? { lut: relTo(base, c.lut) } : {}) }]; })) };
+  checkLuts(resolved, existsSync);
+  const infos = {};
+  const durations = {};
+  for (const n of cams) {
+    const f = resolved.cams[n].file;
+    if (!existsSync(f)) throw new Error(`Camera "${n}" file not found: ${f}`);
+    infos[n] = await probe(f);
+    needDuration(infos[n], n);
+    durations[n] = infos[n].duration;
+  }
+  const caps = Object.values(infos).some((i) => i.hdr !== 'none') ? await hdrCaps() : {};
+  const pipes = Object.fromEntries(cams.map((n) => [n, preGradeChain(infos[n], { lut: resolved.cams[n].lut, caps })]));
+  const read = readFrame ?? ((cam, t) => readRawFrame(resolved.cams[cam].file, t, pipes[cam]));
+  const r = await matchCameras({ edit: resolved, ref, box, durations, readFrame: read, log });
+  for (const w of r.warnings) log(`WARNING: ${w}`);
+  for (const s of Object.values(r.skipped)) log(`WARNING: ${s}`);
+  for (const n of cams) {
+    if (n === ref) delete raw.cams[n].match; // the reference stays as shot
+    else if (r.gains[n]) raw.cams[n].match = r.gains[n].filter;
+  }
+  const tmp = `${editPath}.tmp`;
+  writeFileSync(tmp, JSON.stringify(raw, null, 1));
+  renameSync(tmp, editPath);
+  log(`Saved the colour match for ${Object.keys(r.gains).join(', ')} in ${editPath}. Running it again just replaces it.`);
+  return r;
+}
+
 export async function main(argv) {
   const [sub, ...rest] = argv;
   let parsed;
@@ -434,7 +476,7 @@ export async function main(argv) {
       options: {
         master: { type: 'string' }, cam: { type: 'string', multiple: true }, title: { type: 'string' }, out: { type: 'string' },
         edit: { type: 'string' }, cutlist: { type: 'string' }, words: { type: 'string' }, draft: { type: 'boolean' }, jobs: { type: 'string' },
-        inventory: { type: 'string' }, offset: { type: 'string', multiple: true }, force: { type: 'boolean' }, every: { type: 'string' }, 'out-dir': { type: 'string' }, brand: { type: 'string' }, language: { type: 'string' }, note: { type: 'string' },
+        inventory: { type: 'string' }, offset: { type: 'string', multiple: true }, force: { type: 'boolean' }, every: { type: 'string' }, 'out-dir': { type: 'string' }, brand: { type: 'string' }, language: { type: 'string' }, note: { type: 'string' }, ref: { type: 'string' }, box: { type: 'string' },
         help: { type: 'boolean' },
       },
       allowPositionals: sub === 'prefs' || sub === 'inventory',
@@ -506,6 +548,11 @@ export async function main(argv) {
       await proxies({ edit: editPath, cam: v.cam?.[0] });
     } else if (sub === 'sheets') {
       await sheets({ edit: editPath, cam: v.cam?.[0], every: v.every ? Number(v.every) : 2 });
+    } else if (sub === 'match') {
+      if (!v.ref) throw new Error('--ref <camera> is required: the camera the others should match.');
+      if (!v.box) throw new Error('--box x,y,w,h is required: a neutral spot (grey wall, white paper) as 0-1 of the picture, e.g. 0.4,0.4,0.2,0.2.');
+      const box = v.box.split(',').map((x) => (x.trim() === '' ? NaN : Number(x)));
+      await colourMatch({ edit: editPath, ref: v.ref, box, prefs: readPrefs(loadBrand(v.brand).dir) });
     } else if (sub === 'show') {
       const edit = readJson(editPath);
       const laid = layout(edit, fpsOf(edit).fps);

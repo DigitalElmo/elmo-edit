@@ -3,7 +3,7 @@
 // edit.json (all times in seconds):
 //   fps       frames per second: a number (25) or a fraction string ("30000/1001" for 29.97)
 //   cams      { <name>: { file, offset, audio?, grade? } }   offset = master-clock time of that camera's first frame (sync.mjs)
-//             audio = a cleaned sound file for this camera (same timing as its clip); grade = ffmpeg filters for its colour
+//             audio = a cleaned sound file for this camera (same timing as its clip); grade = ffmpeg filters for its colour; match = colour-match gains (colorchannelmixer), applied before grade
 //   master    camera whose clock every segment uses (its offset is 0)
 //   segments  [{ start, end, video, audio }] in master time, in order, snapped to the output frame grid.
 //             video: a cam name, or { file, from, grade? } for b-roll (from = seconds into that file).
@@ -192,7 +192,8 @@ export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones
     const idx = inputs.length;
     inputs.push([...(hdrInput[key] ?? []), '-ss', n6(Math.max(0, from)), '-t', n6(s.frames / fps + 0.5), '-i', file]);
     const fx = Math.min(1, Math.max(0, Number(focus ?? 0.5)));
-    const grade = isCam ? (edit.cams[video].grade ? [edit.cams[video].grade] : []) : (video.grade ? [video.grade] : []);
+    // cams.<x>.match = colour-match gains (set by `longform match`), applied before the person's own grade
+    const grade = isCam ? [...(edit.cams[video].match ? [edit.cams[video].match] : []), ...(edit.cams[video].grade ? [edit.cams[video].grade] : [])] : (video.grade ? [video.grade] : []);
     // 1. tone map / grade at the source's own size, 2. privacy blurs (source coordinates), 3. fit, zoom, trim.
     const lut = isCam && edit.cams[video].lut ? [lutFilter(edit.cams[video].lut)] : [];
     g.push(`[${idx}:v]${[...(tones[key] ? [tones[key]] : ['null']), ...lut, ...grade].join(',')}[${label}g]`);
