@@ -89,6 +89,7 @@ export function layout(edit, fps) {
       for (const k of ['cx', 'cy']) if (z[k] !== undefined && !(z[k] >= 0 && z[k] <= 1)) throw new Error(`${where}: zoom ${k} must be between 0 and 1`);
     }
     const out = { ...s, index: i, frames, editStart: frame / fps, editEnd: (frame + frames) / fps };
+    if (out.speed === 1) delete out.speed; // speed 1 is just normal playback
     frame += frames;
     return out;
   });
@@ -131,7 +132,7 @@ export const camTime = (edit, cam, t) => t - offsetAt(edit.cams[cam], t);
 export function coverageProblems(edit, laid, durations) {
   const out = [];
   for (const s of laid) {
-    const need = new Set([...(typeof s.video === 'string' ? [s.video] : []), ...Object.keys(audioMix(s.audio ?? edit.master)), ...layoutCams(s.layout)]);
+    const need = new Set([...(typeof s.video === 'string' ? [s.video] : []), ...Object.keys(audioMix(s.audio ?? edit.master)), ...layoutCams(s.layout), ...(s.fit === 'side' && s.fitWith ? [s.fitWith] : [])]);
     for (const c of need) {
       const a = camTime(edit, c, s.start);
       const b = a + srcLen(s, fpsOf(edit).fps);
@@ -219,7 +220,7 @@ export function zoomFilter(zoom, w, h, frames) {
 // One chunk's ffmpeg inputs + filter graph (video only).
 // infos: { <cam>: probe info, <b-roll file>: probe info }; tones: { <key>: hdr chain or null }.
 // brandColour = the brand's background (#rrggbb) for fit "brand"; warnings are returned for the caller to show.
-export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones = {}, hdrInput = {}, brandColour = '#0E1A3A' }) {
+export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones = {}, hdrInput = {}, brandColour = '#0E1A3A', defaultFit = null }) {
   const inputs = [];
   const g = [];
   const warnings = [];
@@ -298,9 +299,21 @@ export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones
   };
   chunk.segments.forEach((s, k) => {
     const L = s.layout;
-    const wantFit = s.fit && s.fit !== 'side' ? { mode: s.fit } : null;
-    if (s.fit && L?.type === 'split') warnings.push(`segment ${s.index + 1}: fit "${s.fit}" doesn't apply to a split screen, so it was left out.`);
-    if (s.fit === 'side') {
+    if (s.speed && s.speed < 1) warnings.push(`segment ${s.index + 1}: slow motion plays without sound for now (only speeding up and normal speed keep the voice).`);
+    // the segment's own fit, else the saved "upright footage" setting when the main picture is upright
+    const mainInfo = infos[typeof s.video === 'string' ? s.video : s.video.file];
+    let fitMode = s.fit;
+    if (!fitMode && defaultFit && L?.type !== 'split' && mainInfo && mainInfo.height > mainInfo.width) {
+      fitMode = defaultFit;
+      if (fitMode === 'side') {
+        fitMode = 'blur';
+        const note = 'Your saved setting for upright footage is "side by side", which needs a second camera named in the segment (fitWith), so segments without one use the blurred background instead.';
+        if (!warnings.includes(note)) warnings.push(note);
+      }
+    }
+    const wantFit = fitMode && fitMode !== 'side' ? { mode: fitMode } : null;
+    if (fitMode && L?.type === 'split') warnings.push(`segment ${s.index + 1}: fit "${fitMode}" doesn't apply to a split screen, so it was left out.`);
+    if (fitMode === 'side') {
       // upright shot at full height (no cropping), the other camera filling the rest
       const info = infos[typeof s.video === 'string' ? s.video : s.video.file];
       if (!(info.height > info.width)) {

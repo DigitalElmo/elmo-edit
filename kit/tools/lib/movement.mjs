@@ -42,15 +42,15 @@ function picks(times, segments, interval) {
 export function punchIns(words, segments, level) {
   if (!LEVELS.includes(level)) throw new Error(`movement must be subtle, lively or none (not "${level}")`);
   if (level === 'none') return [];
-  const free = (i) => !segments[i].zoom && !segments[i].layout;
+  const free = (i) => !segments[i].zoom && !segments[i].layout && !(segments[i].speed && segments[i].speed !== 1);
   const zoomed = new Map();
   if (level === 'subtle') {
     for (const p of picks(sentenceStarts(words), segments, 20)) if (free(p.segment) && !zoomed.has(p.segment)) zoomed.set(p.segment, { from: 1, to: 1.06 });
   } else {
-    // alternate: 1st pick punched in, 2nd stays wide, 3rd punched in...
-    picks(emphasisPoints(words), segments, 8).forEach((p, k) => {
-      if (k % 2 === 0 && free(p.segment) && !zoomed.has(p.segment)) zoomed.set(p.segment, { from: 1.15, to: 1.15 });
-    });
+    // alternate over the distinct segments that have a pick: 1st punched in, 2nd stays wide, 3rd punched in...
+    // so two neighbouring segments are never both punched.
+    const cand = [...new Set(picks(emphasisPoints(words), segments, 8).map((p) => p.segment))];
+    cand.forEach((seg, k) => { if (k % 2 === 0 && free(seg)) zoomed.set(seg, { from: 1.15, to: 1.15 }); });
   }
   return [...zoomed.entries()].sort((a, b) => a[0] - b[0]).map(([segment, z]) => ({ segment, ...z, cx: 0.5, cy: 0.5 }));
 }

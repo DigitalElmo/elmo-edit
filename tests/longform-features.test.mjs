@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { layout, chunks, chunkGraph, voiceGraph, editWords } from '../kit/tools/lib/longform.mjs';
+import { layout, chunks, chunkGraph, voiceGraph, editWords, coverageProblems } from '../kit/tools/lib/longform.mjs';
 import { punchIns } from '../kit/tools/lib/movement.mjs';
 import { movement } from '../kit/tools/longform.mjs';
 
@@ -164,6 +164,58 @@ test('punchIns lively alternates with wide: neighbouring picks are not both punc
   const lively = punchIns(sentenceWords(), segs100(), 'lively').map((z) => z.segment);
   // 12 windows of 8 s over 10 segments of 10 s: every other pick punched
   assert.ok(lively.length < 8);
+  for (let i = 1; i < lively.length; i++) assert.ok(lively[i] - lively[i - 1] > 1, `neighbours ${lively}`);
+});
+
+test('lively never punches neighbours even when several picks fall in one segment', () => {
+  // 3 long-ish segments with many picks each
+  const segs = [{ start: 0, end: 30, video: 'face' }, { start: 30, end: 60, video: 'face' }, { start: 60, end: 90, video: 'face' }, { start: 90, end: 100, video: 'face' }];
+  const out = punchIns(sentenceWords(), segs, 'lively').map((z) => z.segment);
+  assert.deepEqual(out, [0, 2]);
+});
+
+test('punchIns never zooms a time-lapse, but speed 1 counts as normal', () => {
+  const segs = segs100();
+  segs[0].speed = 4;
+  segs[2].speed = 1;
+  const out = punchIns(sentenceWords(), segs, 'subtle').map((z) => z.segment);
+  assert.deepEqual(out, [2, 4, 6, 8]);
+});
+
+test('speed 1 keeps the sound and the captions; slow motion is silent with a plain warning', () => {
+  const e = edit([{ start: 0, end: 4, video: 'face', speed: 1 }, { start: 4, end: 8, video: 'face', speed: 0.5 }]);
+  const laid = layout(e, 25);
+  assert.equal(laid[0].speed, undefined);
+  assert.equal(laid[0].frames, 100);
+  assert.equal(laid[1].frames, 200);
+  const g = voiceGraph(e, laid, 25).graph.join(';');
+  assert.match(g, /atrim=start=0:end=4/);
+  assert.match(g, /anullsrc=r=48000:cl=stereo,atrim=end=8/);
+  assert.deepEqual(editWords([{ w: 'a', start: 1, end: 1.5 }], laid, e).map((w) => w.w), ['a']);
+  assert.match(graphFor(e).warnings[0], /segment 2: slow motion plays without sound/);
+});
+
+test('a fitWith camera is checked against its own footage', () => {
+  const e = edit([{ start: 0, end: 4, video: 'phone', fit: 'side', fitWith: 'top' }]);
+  const problems = coverageProblems(e, layout(e, 25), { face: 100, top: 2, phone: 100 });
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /segment 1: camera "top" only covers 0-2.00s of its file, this needs 0.00-4.00s/);
+});
+
+test('the saved upright-footage setting is used when a segment has no fit of its own', () => {
+  const e = edit([{ start: 0, end: 4, video: 'phone' }, { start: 4, end: 8, video: 'face' }, { start: 8, end: 12, video: 'phone', fit: 'brand' }]);
+  const blur = graphFor(e, undefined, { defaultFit: 'blur' });
+  assert.equal(blur.graph.join(';').match(/gblur/g).length, 1); // phone without fit; landscape + explicit brand untouched
+  assert.deepEqual(blur.warnings, []);
+  const brand = graphFor(e, undefined, { defaultFit: 'brand' }).graph.join(';');
+  assert.doesNotMatch(brand, /gblur/);
+  // 'side' needs a partner: falls back to blur, with one plain note
+  const side = graphFor(e, undefined, { defaultFit: 'side' });
+  assert.match(side.graph.join(';'), /gblur/);
+  assert.equal(side.warnings.length, 1);
+  assert.match(side.warnings[0], /saved setting for upright footage is "side by side"/);
+  // no setting, no change
+  assert.doesNotMatch(graphFor(e).graph.join(';'), /gblur/);
 });
 
 test('existing zooms are kept, and layouts are never zoomed', () => {

@@ -217,7 +217,7 @@ async function pool(items, jobs, fn) {
   await Promise.all(runners);
 }
 
-export async function encode({ edit: editPath = 'edit.json', draft = false, out, jobs, brandColour, log = console.log } = {}) {
+export async function encode({ edit: editPath = 'edit.json', draft = false, out, jobs, brandColour, defaultFit, log = console.log } = {}) {
   editPath = resolve(editPath);
   const t0 = Date.now();
   const { edit, base, fps, W: W0, H: H0, laid, infos, total } = await prepare(editPath);
@@ -261,7 +261,7 @@ export async function encode({ edit: editPath = 'edit.json', draft = false, out,
   const warned = new Set();
   await pool(list, parallel, async (c) => {
     const ct = Date.now();
-    const cg = chunkGraph(edit, c, { width: W, height: H, fps, infos, tones, hdrInput, brandColour });
+    const cg = chunkGraph(edit, c, { width: W, height: H, fps, infos, tones, hdrInput, brandColour, defaultFit });
     for (const w of cg.warnings) if (!warned.has(w)) { warned.add(w); console.warn(`WARNING: ${w}`); }
     const script = writeFilterScript(work, `chunk${String(c.index).padStart(3, '0')}.txt`, cg.graph);
     c.file = join(work, `chunk${String(c.index).padStart(3, '0')}.mp4`);
@@ -526,7 +526,8 @@ export async function main(argv) {
       writeFileSync(editPath, JSON.stringify(e, null, 1));
       console.log(`${e.segments.length} segments from the cut list -> ${editPath}`);
     } else if (sub === 'encode') {
-      const r = await encode({ edit: editPath, draft: v.draft, out: v.out, jobs: v.jobs && Number(v.jobs), brandColour: loadBrand(v.brand).colors.ink });
+      const brand = loadBrand(v.brand);
+      const r = await encode({ edit: editPath, draft: v.draft, out: v.out, jobs: v.jobs && Number(v.jobs), brandColour: brand.colors.ink, defaultFit: readPrefs(brand.dir).uprightFit });
       console.log(`wrote ${r.out} (${r.width}x${r.height}, ${r.total.toFixed(2)}s, ${r.chunks} chunks, took ${(r.seconds / 60).toFixed(1)} min${v.draft ? ', DRAFT quality' : ''})`);
     } else if (sub === 'subs') {
       if (!v.words) throw new Error('--words is required (master-camera words, source time)');
