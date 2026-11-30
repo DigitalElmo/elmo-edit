@@ -126,6 +126,18 @@ test('save applies tweaks and validates', () => {
   assert.equal(readFileSync(join(h, 'brands', 'mine', 'brand.json'), 'utf8'), before);
 });
 
+test('save warns (but still saves) when a --set font package is not installed in the kit', () => {
+  const h = home();
+  const r = elmo(['looks', 'save', 'look-a', '--brand', 'mine', '--set', 'fonts.body.package=not-a-real-font', '--set', 'fonts.body.family=Nope'], { ELMO_HOME: h });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /the font package "not-a-real-font" isn't installed in the kit/);
+  assert.match(r.stderr, /npm install @fontsource\/not-a-real-font/);
+  assert.equal(brandJson(h).longform.look.fonts.body.package, 'not-a-real-font');
+  const ok = elmo(['looks', 'save', 'look-a', '--brand', 'mine', '--set', 'fonts.body.package=manrope', '--set', 'fonts.body.family=Manrope'], { ELMO_HOME: h });
+  assert.equal(ok.status, 0);
+  assert.doesNotMatch(ok.stderr, /isn't installed/);
+});
+
 test('save goes to the active brand when --brand is left out, and to a brand file by path', () => {
   const h = home({ active: 'mine' });
   assert.equal(elmo(['looks', 'save', 'look-d'], { ELMO_HOME: h }).status, 0);

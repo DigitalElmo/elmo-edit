@@ -14,8 +14,8 @@
   },
   "fonts": {
     "display": {
-      "family": "Bebas Neue",
-      "package": "bebas-neue",
+      "family": "Anton",
+      "package": "anton",
       "weights": [
         400
       ]
@@ -24,15 +24,15 @@
       "family": "Manrope",
       "package": "manrope",
       "weights": [
-        500,
-        700
+        600,
+        800
       ]
     },
     "mono": {
       "family": "IBM Plex Mono",
       "package": "ibm-plex-mono",
       "weights": [
-        500
+        600
       ]
     }
   },

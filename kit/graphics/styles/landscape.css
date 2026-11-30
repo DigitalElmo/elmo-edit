@@ -38,10 +38,23 @@
   border-left: 0; border-right: calc(var(--lf-border) + 12px) solid var(--lf-accent); padding-left: 44px; padding-right: 40px;
 }
 .lf-at-centre .lf-shape-bar, .lf-at-top .lf-shape-bar, .lf-at-bottom .lf-shape-bar { border-left: 0; border-top: calc(var(--lf-border) + 12px) solid var(--lf-accent); padding-left: 44px; }
-.lf-shape-none { background: none; border: 0; padding: 0; overflow: visible;
+.lf-shape-none { --lf-fx: 52px; --lf-fy: 26px; background: none; border: 0; padding: var(--lf-fy) var(--lf-fx); overflow: visible; isolation: isolate;
   /* No panel, so the text carries its own contrast: a tight shadow for the edges and a wide one sized by blur. */
   text-shadow: 0 1px 2px var(--lf-bg), 0 0 8px color-mix(in srgb, var(--lf-bg) 80%, transparent),
     0 0 calc(var(--lf-blur) / 2) var(--lf-bg), 0 0 var(--lf-blur) var(--lf-bg); }
+/* ...and a soft scrim in the look's background colour behind it: full strength under the text, feathered across
+   the padding to nothing at the card's own edge. It stays inside the card box, so it never leaves the title-safe
+   box and never counts as overflow in the fit step. */
+.lf-shape-none::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: color-mix(in srgb, var(--lf-bg) 60%, transparent);
+  mask-image: linear-gradient(to right, transparent, var(--lf-ink) var(--lf-fx), var(--lf-ink) calc(100% - var(--lf-fx)), transparent),
+    linear-gradient(to bottom, transparent, var(--lf-ink) var(--lf-fy), var(--lf-ink) calc(100% - var(--lf-fy)), transparent);
+  mask-composite: intersect; }
+.lf-card.lf-shape-none .lf-kicker { font-size: calc(28px * var(--lf-fit, 1)); }
+.lf-card.lf-shape-none .lf-sub { font-size: calc(32px * var(--lf-fit, 1)); color: var(--lf-ink); }
+.lf-card.lf-shape-none .lf-src { font-size: calc(24px * var(--lf-fit, 1)); color: var(--lf-ink); }
+.lf-card.lf-shape-none .lf-num-l { font-size: calc(30px * var(--lf-fit, 1)); color: var(--lf-ink); }
+.lf-card.lf-shape-none .lf-k { font-size: calc(26px * var(--lf-fit, 1)); color: var(--lf-ink); }
 
 /* Shared text parts */
 .lf-title { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: calc(60px * var(--lf-fit, 1)); line-height: 1.02; letter-spacing: -0.01em; }
@@ -113,7 +126,7 @@
   stroke-dasharray: 1; stroke-dashoffset: 0; }
 .lf-co-dot { fill: var(--lf-accent); }
 .lf-co-ring { fill: none; stroke: var(--lf-accent); stroke-width: 3px; stroke-opacity: 0.5; }
-.lf-card.lf-co-label { position: absolute; padding: 18px 30px; text-align: left; }
+.lf-card.lf-co-label { --lf-fx: 30px; --lf-fy: 18px; position: absolute; padding: 18px 30px; text-align: left; }
 .lf-card.lf-co-end { text-align: right; }
 .lf-co-l { font-weight: var(--lf-weight-body-strong); font-size: calc(30px * var(--lf-fit, 1)); }
 .lf-co-v { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: calc(52px * var(--lf-fit, 1)); color: var(--lf-accent); margin-top: 6px; }

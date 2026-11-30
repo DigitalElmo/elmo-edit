@@ -73,8 +73,13 @@ test('each lf card validates its props', () => {
     ['lf-price', {}, /missing required prop "value"/],
     ['lf-name', { text: 'A', corner: 'middle' }, /"corner" must be one of "bl", "br", "tl" or "tr", got "middle"/],
     ['lf-spec', { rows: [{ k: 'a', v: 'b' }], side: 'up' }, /"side" must be one of "left" or "right", got "up"/],
+    ['lf-bignum', { items: [{ value: 1 }], at: 'middle' }, /"at" must be one of "centre", "top" or "bottom", got "middle"/],
   ];
   for (const [name, props, re] of cases) assert.match(errsFor(name, props), re, `${name} ${JSON.stringify(props)}`);
+  for (const at of ['top', 'centre', 'bottom']) {
+    assert.equal(errsFor('lf-bignum', { items: [{ value: 1 }], at }), '', at);
+    assert.match(render('lf-bignum', { items: [{ value: 1 }], at }).html, new RegExp(`class="lf-area lf-at-${at}"`), at);
+  }
   // lf-skip needs nothing: its label falls back to "Later".
   assert.equal(errsFor('lf-skip', {}), '');
   assert.match(render('lf-skip', {}).html, />Later</);
@@ -126,6 +131,18 @@ test('no lf card contains a hard-coded hex colour or font name (grep the source)
       assert.doesNotMatch(html + js, HEX, `${name} output`);
     }
   }
+});
+
+test('no-panel cards get a soft look-coloured scrim behind the text, feathered inside the card', () => {
+  const css = readFileSync(LF_CSS, 'utf8');
+  const rule = /\.lf-shape-none::before\s*\{([^}]*)\}/.exec(css);
+  assert.ok(rule, 'scrim rule');
+  // Inside the card box (inset 0): never outside titleSafe and never overflow for the fit step.
+  assert.match(rule[1], /inset:\s*0;/);
+  assert.match(rule[1], /background:\s*color-mix\(in srgb, var\(--lf-bg\)/, 'in the look background colour');
+  assert.match(rule[1], /mask-image:/, 'feathered to nothing at its edges');
+  // Small labels on no-panel cards are bigger and at full strength.
+  assert.match(css, /\.lf-shape-none \.lf-kicker[^{]*\{[^}]*font-size: calc\(28px/);
 });
 
 test('panel shape, radius, border and blur visibly change the cards', () => {

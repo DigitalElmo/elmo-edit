@@ -116,7 +116,18 @@ export function saveLook(idOrPath, { brand, sets = [], repoRoot = REPO_ROOT } = 
   writeFileSync(tmp, `${JSON.stringify(raw, null, 2)}\n`);
   renameSync(tmp, file);
   loadBrand(file); // the saved brand still loads
-  return { file, look };
+  return { file, look, warnings: missingFontWarnings(sets) };
+}
+
+// A --set font package that isn't installed in the kit: saved anyway (the user may install it next), but
+// said plainly, because a render with that look stops at the missing font.
+export function missingFontWarnings(sets = []) {
+  const installed = new Set(installedFontPackages());
+  return sets
+    .map((s) => /^fonts\.\w+\.package=(.+)$/.exec(String(s))?.[1]?.trim())
+    .filter((pkg) => pkg && !installed.has(pkg))
+    .map((pkg) => `Heads up: the font package "${pkg}" isn't installed in the kit, so renders with this look will stop at a missing font. `
+      + `Install it in the kit folder with npm install @fontsource/${pkg}, or pick an installed one: ${[...installed].join(', ')}.`);
 }
 
 // --- describe ------------------------------------------------------------------------------------
@@ -295,8 +306,9 @@ export async function main(argv) {
     }
     if (sub === 'save') {
       if (!target) { console.error(`Which look? The starting looks are ${lookList()}.\n${USAGE}`); return 1; }
-      const { file, look } = saveLook(target, { brand: v.brand, sets: v.set ?? [] });
+      const { file, look, warnings } = saveLook(target, { brand: v.brand, sets: v.set ?? [] });
       console.log(`Saved the "${look.name}" look into ${file}`);
+      for (const w of warnings) console.error(`! ${w}`);
       return 0;
     }
     if (sub === 'preview') {

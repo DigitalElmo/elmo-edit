@@ -29,7 +29,6 @@ Installed from npm (Fontsource packages) by `npm ci`; none are bundled in this r
 | Playfair Display | `@fontsource/playfair-display` 5.3.0 | OFL-1.1 | The Playfair Display Project Authors |
 | Plus Jakarta Sans | `@fontsource/plus-jakarta-sans` 5.3.0 | OFL-1.1 | The Plus Jakarta Sans Project Authors |
 | Space Grotesk | `@fontsource/space-grotesk` 5.3.0 | OFL-1.1 | The Space Grotesk Project Authors |
-| Bebas Neue | `@fontsource/bebas-neue` 5.3.0 | OFL-1.1 | The Bebas Neue Project Authors |
 | Manrope | `@fontsource/manrope` 5.3.0 | OFL-1.1 | The Manrope Project Authors |
 | Outfit | `@fontsource/outfit` 5.3.0 | OFL-1.1 | The Outfit Project Authors |
 
