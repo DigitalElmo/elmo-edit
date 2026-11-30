@@ -10,6 +10,8 @@
 //   node longform.mjs subs --words cut/words.json [--edit edit.json]
 //        "<TITLE>.srt" (YouTube subtitle file) + "<TITLE> - chapters.txt"
 //   node longform.mjs show [--edit edit.json]
+//   node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]
+//        long-form settings saved in <brand folder>/longform.json
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -19,6 +21,8 @@ import { run, probe, loudness, writeFilterScript } from './lib/ffmpeg.mjs';
 import { safeTitle, chooseHdrTier, hdrChain } from './lib/filtergraph.mjs';
 import { hdrCaps, resolveSfx } from './encode.mjs';
 import { sync } from './sync.mjs';
+import { loadBrand } from './lib/brand.mjs';
+import { readPrefs, writePrefs, setPref, learn, parseValue } from './lib/prefs.mjs';
 import { DEFAULT_ENCODE, fpsOf, layout, chunks, chunkGraph, chunkArgs, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
 
 export const USAGE = [
@@ -27,6 +31,7 @@ export const USAGE = [
   '       node longform.mjs encode [--edit edit.json] [--draft] [--out <file>] [--jobs N]',
   '       node longform.mjs subs --words cut/words.json [--edit edit.json]',
   '       node longform.mjs show [--edit edit.json]',
+  '       node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]',
 ].join('\n');
 
 const readJson = (f) => JSON.parse(readFileSync(f, 'utf8'));
@@ -186,9 +191,10 @@ export async function main(argv) {
       options: {
         master: { type: 'string' }, cam: { type: 'string', multiple: true }, title: { type: 'string' }, out: { type: 'string' },
         edit: { type: 'string' }, cutlist: { type: 'string' }, words: { type: 'string' }, draft: { type: 'boolean' }, jobs: { type: 'string' },
+        brand: { type: 'string' }, note: { type: 'string' },
         help: { type: 'boolean' },
       },
-      allowPositionals: false,
+      allowPositionals: sub === 'prefs',
     });
   } catch (e) { console.error(`${e.message}\n${USAGE}`); return 1; }
   const v = parsed.values;
@@ -225,6 +231,24 @@ export async function main(argv) {
       const laid = layout(edit, fpsOf(edit).fps);
       for (const s of laid) console.log(`${s.editStart.toFixed(2).padStart(8)}  ${typeof s.video === 'string' ? s.video : 'b-roll'}  master ${s.start}-${s.end}  audio ${JSON.stringify(s.audio ?? edit.master)}`);
       console.log(`total ${laid.at(-1).editEnd.toFixed(2)}s in ${laid.length} segments`);
+    } else if (sub === 'prefs') {
+      const [action, key, raw] = parsed.positionals;
+      const dir = loadBrand(v.brand).dir;
+      const prefs = readPrefs(dir);
+      if (action === 'get') {
+        if (!key) console.log(JSON.stringify(prefs, null, 1));
+        else {
+          const val = key.split('.').reduce((o, k) => (o == null ? undefined : o[k]), prefs);
+          if (val === undefined) throw new Error(`There's no long-form setting called "${key}".`);
+          console.log(typeof val === 'string' ? val : JSON.stringify(val));
+        }
+      } else if (action === 'set' || action === 'learn') {
+        if (!key || raw === undefined) throw new Error(`Usage: prefs ${action} <key> <value>`);
+        const val = parseValue(key, raw);
+        const next = action === 'set' ? setPref(prefs, key, val) : learn(prefs, key, val, { note: v.note });
+        writePrefs(dir, next);
+        console.log(`${action === 'set' ? 'saved' : 'learned'} ${key} = ${JSON.stringify(val)} -> ${join(dir, 'longform.json')}`);
+      } else throw new Error('Usage: prefs get [key] | set <key> <value> | learn <key> <value> [--note N]');
     } else {
       console.error(USAGE); return 1;
     }
