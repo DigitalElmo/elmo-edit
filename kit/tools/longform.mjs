@@ -712,20 +712,29 @@ export async function colourMatch({ edit: editPath = 'edit.json', ref, box, pref
   editPath = resolve(editPath);
   const raw = readEditFile(editPath, 'colour match');
   const base = dirname(editPath);
-  const cams = Object.keys(raw.cams ?? {});
-  if (!cams.length) throw new Error('This edit has no cameras.');
-  const resolved = { ...raw, cams: Object.fromEntries(cams.map((n) => { const c = raw.cams[n]; return [n, { ...c, file: relTo(base, c.cfr ?? c.file), ...(c.lut ? { lut: relTo(base, c.lut) } : {}) }]; })) };
-  checkLuts(resolved, existsSync);
+  const all = Object.keys(raw.cams ?? {});
+  if (!all.length) throw new Error('This edit has no cameras.');
+  const resolvedAll = Object.fromEntries(all.map((n) => { const c = raw.cams[n]; return [n, { ...c, file: relTo(base, c.cfr ?? c.file), ...(c.lut ? { lut: relTo(base, c.lut) } : {}) }]; }));
+  if (ref && !raw.cams[ref]) throw new Error(`There's no camera called "${ref}" in this edit (cameras: ${all.join(', ')}).`);
   const infos = {};
   const durations = {};
-  for (const n of cams) {
-    const f = resolved.cams[n].file;
+  const cams = [];
+  for (const n of all) {
+    const f = resolvedAll[n].file;
     if (!existsSync(f)) throw new Error(`Camera "${n}" file not found: ${f}`);
-    infos[n] = await probe(f);
+    infos[n] = await probeAny(f);
+    // a sound recorder has no picture to match: leave it out
+    if (infos[n].hasVideo === false) {
+      if (n === ref) throw new Error(`The ${ref} is a sound recorder with no picture, so the others can't be matched to it. Pick a camera for --ref (${all.filter((x) => x !== n).join(', ')}).`);
+      continue;
+    }
     needDuration(infos[n], n);
     durations[n] = infos[n].duration;
+    cams.push(n);
   }
-  const caps = Object.values(infos).some((i) => i.hdr !== 'none') ? await hdrCaps() : {};
+  const resolved = { ...raw, cams: Object.fromEntries(cams.map((n) => [n, resolvedAll[n]])) };
+  checkLuts(resolved, existsSync);
+  const caps = cams.some((n) => infos[n].hdr && infos[n].hdr !== 'none') ? await hdrCaps() : {};
   const pipes = Object.fromEntries(cams.map((n) => [n, preGradeChain(infos[n], { lut: resolved.cams[n].lut, caps })]));
   const read = readFrame ?? ((cam, t) => readRawFrame(resolved.cams[cam].file, t, pipes[cam]));
   const r = await matchCameras({ edit: resolved, ref, box, durations, readFrame: read, log });

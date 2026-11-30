@@ -97,3 +97,20 @@ test('an HLG phone clip is tone mapped before it is measured (sane, not blown ou
   const [a, b, c] = meanRgb(raw, [0, 0, 1, 1]);
   assert.ok(a > 20 && a < 240 && Math.abs(a - b) < 12 && Math.abs(b - c) < 12, [a, b, c].join());
 });
+
+test('I5: a sound-only recorder in the edit is left out of the match; as --ref it is a plain error', async () => {
+  const { dir, editFile } = setup();
+  const r = spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=6', join(dir, 'mic.wav')]);
+  assert.equal(r.status, 0, String(r.stderr));
+  const e = JSON.parse(readFileSync(editFile, 'utf8'));
+  e.cams.mic = { file: 'mic.wav', offset: 0 };
+  e.mic = 'mic';
+  writeFileSync(editFile, JSON.stringify(e));
+  const { log } = logs();
+  await colourMatch({ edit: editFile, ref: 'sony', box: [0.3, 0.3, 0.4, 0.4], prefs: { colourMatch: 'auto' }, log });
+  const saved = JSON.parse(readFileSync(editFile, 'utf8'));
+  assert.match(saved.cams.iphone.match, /^colorchannelmixer=/);
+  assert.equal(saved.cams.mic.match, undefined);
+  assert.equal(saved.mic, 'mic');
+  await assert.rejects(colourMatch({ edit: editFile, ref: 'mic', box: [0.3, 0.3, 0.4, 0.4], prefs: { colourMatch: 'auto' }, log }), /The mic is a sound recorder with no picture.*--ref \(sony, iphone\)/);
+});

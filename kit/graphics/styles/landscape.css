@@ -82,6 +82,11 @@
 
 /* lf-bignum */
 .lf-nums { display: flex; gap: 120px; justify-content: center; }
+/* side: one third of the frame wide at most (the title-safe edge to the centre third), numbers stacked */
+.lf-bignum.lf-side { width: 470px; }
+.lf-bignum.lf-side .lf-nums { flex-direction: column; gap: 36px; }
+.lf-at-left .lf-bignum.lf-side .lf-num-line, .lf-at-tl .lf-bignum.lf-side .lf-num-line, .lf-at-bl .lf-bignum.lf-side .lf-num-line { justify-content: flex-start; }
+.lf-at-right .lf-bignum.lf-side .lf-num-line, .lf-at-tr .lf-bignum.lf-side .lf-num-line, .lf-at-br .lf-bignum.lf-side .lf-num-line { justify-content: flex-end; }
 .lf-num-line { display: flex; align-items: baseline; justify-content: center; gap: 12px; }
 .lf-num-v { display: inline-block; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: calc(180px * var(--lf-fit, 1)); line-height: 0.9; letter-spacing: -0.03em; }
 .lf-num-u { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: calc(64px * var(--lf-fit, 1)); color: var(--lf-accent); }

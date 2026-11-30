@@ -505,7 +505,9 @@ Long-form big numbers: one or two values that count up, each with a unit and a l
 Long-form big number card: one or two numbers that count up side by side, each with a unit and a
 label, centred. Numbers are shown in the brand locale with the decimals written in the value.
 props: items (1 or 2 of { value (a number, up to 10 characters as written), unit (up to 8), label (up to 30) }),
-at ("centre" default, "top" or "bottom": where in the title-safe box the numbers sit).
+at ("centre" default, "top" or "bottom": where in the title-safe box the numbers sit),
+side ("left" or "right": the numbers go in that third of the frame, stacked, so a face in the middle stays clear;
+with at "top" / "bottom" they take that corner).
 Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
 ```
 

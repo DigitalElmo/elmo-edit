@@ -151,7 +151,8 @@ Before edit.json exists this pass only makes the copies; the second pass in step
         stretches as segments by hand: each take-2 cut-list stretch plus that offset, with `"video": "face2"` and
         `"audio": "face2"`. Push-ins from `movement` and the plain subtitles skip those segments; the final subtitles
         from `qa` (step 14) include them, because they come from the finished mix.
-   `init` writes a fresh edit.json each time: never re-run it after the story edit has started.
+   `init` won't replace an existing edit.json; `--force` does (keeping the old one as `edit.json.bak`). Never force it
+   after the story edit has started without saying so: it starts the edit over.
 3. **Frame rate and size**: `init` takes them from the master camera: the standard rate nearest its own (29.97 is
    written `"30000/1001"`, 23.976 `"24000/1001"`, 59.94 `"60000/1001"`, whole rates stay numbers) and its own size (an
    upright master gets a 1920 x 1080 frame). Change them only for a different delivery size; never upscale. Do this
@@ -245,15 +246,7 @@ pictures: pick it from the contact sheets. It saves each camera's `match` in edi
 A warning that a spot is too bright or too far off: try another spot. No shared neutral spot: skip it and say so.
 When the setting is `off`, the tool says so and changes nothing.
 
-Known gap: with a sound-only recorder in the edit, `match` stops ("No video stream in ..."). Run it on a copy without
-the recorder, then copy each camera's `match` value into edit.json by hand:
-
-```
-cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform match --edit edit-match.json --ref face --box 0.4,0.1,0.2,0.2 --brand <brand>
-```
-
-(`edit-match.json` = a copy of edit.json in the edit folder with the recorder's entry under `cams` and the top-level
-`mic` removed.)
+Sound-only recorders are left out of the match on their own (they have no picture); `--ref` must be a camera.
 
 ## Step 9. Story edit (you)
 
@@ -319,6 +312,14 @@ Write the story into edit.json by hand ([edit-json.md](edit-json.md) has every f
   last card to start, nothing begins after it; `qa` finds it by its type). Short (3 to 6
   s), never over the face, never two in the same corner at once. Facts on cards come from the transcript or a source,
   never from guesswork; the fact-check in step 11 checks every one.
+  **Where a card goes is your call, from the contact sheets**: look at where the face sits in the frame for that
+  stretch (on its camera's sheet at that time) and put the card on the other side. A centred face: `lf-spec` with
+  `"side": "left"` or `"right"`, `lf-bignum` with `"side": "left"` or `"right"` (the numbers stack in that third of
+  the frame; add `"at": "top"` or `"bottom"` for a corner), corner cards in a corner the face doesn't reach. A face
+  off to one side: the other side, or `lf-bignum` centred (`at`) if the middle is clear. `lf-compare` is full width,
+  so it only goes over stretches with no face on screen: the overhead, b-roll, a `pip` or `split` where the face is
+  in its own box (never over a full-frame face shot). After the draft, check every card against the face in the
+  frames you look at in step 13.
 - **Music** (per `music`): with `own`, ask which of their tracks to use if you don't know, and lay beds in `music`
   (edit time, `from` = where in the track to start). With `none`, no beds. Sound effects are optional and sparing
   (`sfx`, e.g. a soft whoosh on a time skip; `node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" sfx list` shows them).
@@ -330,7 +331,7 @@ cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform s
 ```
 
 It prints every segment's edit start, camera, master range and sound, and the total length (and stops with a plain
-message if a segment is out of order, too short or names an unknown camera). Use it to turn master times into edit
+message if a segment is too short or names an unknown camera; segments may come in any order, for a cold open). Use it to turn master times into edit
 times for cards, skips, music and chapters.
 
 ## Step 10. Privacy scan (you)

@@ -132,3 +132,26 @@ test('lf-bignum: the box does not grow while the number counts up', { timeout: 3
   assert.ok(a && b);
   for (const k of ['x0', 'y0', 'x1', 'y1']) assert.ok(Math.abs(a[k] - b[k]) <= 1, `${k}: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`);
 });
+
+test('I4: lf-bignum side left / right stays inside titleSafe and off the centre third (where a centred face sits)', { timeout: 300_000 }, async () => {
+  const items = [
+    { side: 'left' }, { side: 'right' }, { side: 'left', at: 'top' }, { side: 'right', at: 'bottom' },
+  ].map((o, i) => ({ component: 'lf-bignum', start: i * EACH, end: (i + 1) * EACH, props: { ...o, items: [{ value: 1234567.89, unit: 'kilowatt', label: 'A label that is thirty chars x' }, { value: 4400, unit: 'mAh', label: 'Battery' }] } }));
+  for (const [key, look] of Object.entries(LOOKS)) {
+    const dir = join(tmpdir(), `lf bignum side ${key}`);
+    mkdirSync(dir, { recursive: true });
+    const tl = join(dir, 'timeline.json');
+    writeFileSync(tl, JSON.stringify({ orientation: 'landscape', duration: items.length * EACH, items }));
+    const r = await build({ timeline: tl, brand: lookBrandFile(look), bg: 'transparent', out: join(dir, 'index.html') });
+    assert.deepEqual(r.errors, []);
+    const shots = await snapshots(dir, items.map((_, i) => i * EACH + 1.5));
+    for (const [i, it] of items.entries()) {
+      const b = bbox(await readRgba(shots[i]));
+      const what = `look ${key} ${JSON.stringify(it.props.side)} ${it.props.at ?? ''} ${JSON.stringify(b)}`;
+      assert.ok(b, what);
+      assert.ok(b.x0 >= TS.x0 && b.y0 >= TS.y0 && b.x1 <= TS.x1 && b.y1 <= TS.y1, `${what} inside titleSafe`);
+      if (it.props.side === 'left') assert.ok(b.x1 < 640, `${what} stays left of the centre third (x < 640)`);
+      else assert.ok(b.x0 > 1280, `${what} stays right of the centre third (x > 1280)`);
+    }
+  }
+});

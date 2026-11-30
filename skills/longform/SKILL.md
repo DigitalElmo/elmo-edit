@@ -74,7 +74,7 @@ just run it again). If a tool is missing, run `/elmo-edit:setup` (or
      row: the look is designed in this edit after step 7, on a still from this footage. Then carry on. Do not ask
      them again in a later edit.
    - Otherwise: use the saved answers. Tell them in one or two lines what you will do ("I'll replace dead time with a
-     small time-skip card, show you the plan and a 1080p draft before the 4K render, and suggest 5 short clips").
+     small time-skip card, show you the plan and a 1080p draft before the full-size render, and suggest 5 short clips").
 3. **Look check.** Their brand.json needs a `longform.look`. If it has none, run the look designer once a still from
    their own footage exists (after step 7): see "Their look" in [reference/steps.md](reference/steps.md).
 4. **Footage, title, edit folder.** Ask for the footage folder (or files) and a working title if you do not have them.
@@ -125,8 +125,9 @@ check. `L` stands for `cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/too
     is solid, and after a drift fix you check lip sync near the start, middle and end. Fix, re-draft, re-check. Then
     the **draft stop**: give the full folder path and the draft's name and wait for OK. With `plan` or `none`, run
     `qa` on the final instead (`--file "<TITLE> - FINAL.mp4"`) after step 15.
-15. **Final.** `L encode --brand <brand>` (4K, roughly 4 to 5 times the video's length on a fast Mac, longer on a
-    laptop), then `L subs --words words.final.json --final` for the subtitles and chapters.
+15. **Final.** `L encode --brand <brand>` (at the master camera's own size: 4K from a 4K camera, 1080p from a 1080p
+    one; a 4K final takes roughly 4 to 5 times the video's length on a fast Mac, longer on a laptop), then
+    `L subs --words words.final.json --final` for the subtitles and chapters.
 16. **Short-form suggestions.** As many as `shortForm.count`, each with the moment, the opening line and why it works.
     For each one they pick: `L clip --from <s> --to <s> --name <name> --brand <brand>`, then hand it to `/elmo-edit:reel`.
 17. **ASMR reel** (per `asmr`): `asmr plan`, you write the shot list, `asmr render --draft`, `asmr check`, then the

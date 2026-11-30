@@ -343,3 +343,55 @@ test('I2: the colour match samples a camera with a clock fix at its own file sec
   const t = sampleTimes(e, 'a', 'b', { a: 10, b: 10 });
   assert.ok(t.length && t.every((x) => x <= 4.95 + 1e-9), `sampled ${t}`);
 });
+
+test('M3 + M4: init refuses to replace an edit (--force keeps edit.json.bak), and a sound-only master is a plain message', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo init guard '));
+  const cam = join(dir, 'cam.mp4'); const rec = join(dir, 'rec.wav');
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=25:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', cam]);
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', rec]);
+  const out = join(dir, 'edit.json');
+  await assert.rejects(init({ master: `mic=${rec}`, out, log: () => {} }), /"mic" .* is a sound recorder with no picture, so it can't be the master camera/);
+  await init({ master: `cam=${cam}`, out, title: 'First', log: () => {} });
+  const work = JSON.parse(readFileSync(out, 'utf8'));
+  work.segments.push({ start: 0, end: 1, video: 'cam' });
+  writeFileSync(out, JSON.stringify(work));
+  await assert.rejects(init({ master: `cam=${cam}`, out, title: 'Second', log: () => {} }), /already an edit at .*edit\.json.*won't overwrite.*--force/s);
+  assert.equal(JSON.parse(readFileSync(out, 'utf8')).segments.length, 2, 'the edit is untouched');
+  await init({ master: `cam=${cam}`, out, title: 'Second', force: true, log: () => {} });
+  assert.equal(JSON.parse(readFileSync(out, 'utf8')).title, 'Second');
+  assert.equal(JSON.parse(readFileSync(`${out}.bak`, 'utf8')).segments.length, 2, 'the old edit is kept as edit.json.bak');
+});
+
+test('M3: steps that need edit.json, the cut list or the words say so plainly when they are missing', async () => {
+  const { main } = await import('../kit/tools/longform.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'elmo missing '));
+  const nope = join(dir, 'edit.json');
+  const errs = [];
+  const orig = console.error;
+  console.error = (m) => errs.push(String(m));
+  try {
+    for (const [args, re] of [
+      [['encode', '--edit', nope], /can't find edit\.json at .*, so I can't run the encode step/],
+      [['cards', '--edit', nope], /can't find edit\.json at .*the cards step/],
+      [['clip', '--edit', nope, '--from', '1', '--to', '2', '--name', 'x', '--mode', 'center'], /can't find edit\.json at .*the clip step/],
+      [['subs', '--edit', nope, '--words', join(dir, 'words.json')], /can't find edit\.json at .*the subtitles step/],
+      [['segments', '--edit', nope, '--cutlist', join(dir, 'cutlist.json')], /can't find edit\.json at .*the segments step/],
+      [['show', '--edit', nope], /can't find edit\.json at .*the show step/],
+    ]) {
+      errs.length = 0;
+      assert.equal(await main(args), 1, args.join(' '));
+      assert.match(errs.join('\n'), re, args[0]);
+    }
+    writeFileSync(nope, JSON.stringify({ master: 'cam', fps: 25, cams: { cam: { file: 'cam.mp4', offset: 0 } }, segments: [{ start: 0, end: 1, video: 'cam' }] }));
+    errs.length = 0;
+    assert.equal(await main(['segments', '--edit', nope, '--cutlist', join(dir, 'cutlist.json')]), 1);
+    assert.match(errs.join('\n'), /can't find the cut list at .*cutlist\.json\. Run the cut step first/);
+    errs.length = 0;
+    assert.equal(await main(['subs', '--edit', nope, '--words', join(dir, 'words.json')]), 1);
+    assert.match(errs.join('\n'), /can't find the words at .*words\.json\. Run the transcribe step first/);
+    writeFileSync(nope, '{"master": ');
+    errs.length = 0;
+    assert.equal(await main(['show', '--edit', nope]), 1);
+    assert.match(errs.join('\n'), /isn't valid JSON/);
+  } finally { console.error = orig; }
+});

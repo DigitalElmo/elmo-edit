@@ -367,3 +367,15 @@ test('build: every lf card in one landscape timeline, for both looks, with lands
     assert.doesNotMatch(page.split('<body>')[1], HEX, 'no hex colour in the page body');
   }
 });
+
+test('I4: lf-bignum side left / right puts the numbers in that third (corners with at top / bottom); bad sides are plain errors', () => {
+  assert.match(errsFor('lf-bignum', { items: [{ value: 1 }], side: 'middle' }), /"side" must be one of "left" or "right", got "middle"/);
+  for (const [side, at, want] of [['left', undefined, 'left'], ['right', undefined, 'right'], ['left', 'top', 'tl'], ['right', 'bottom', 'br'], ['right', 'centre', 'right']]) {
+    assert.equal(errsFor('lf-bignum', { items: [{ value: 1 }], side, ...(at ? { at } : {}) }), '');
+    const r = render('lf-bignum', { items: [{ value: 1 }, { value: 2 }], side, ...(at ? { at } : {}) });
+    assert.match(r.html, new RegExp(`class="lf-area lf-at-${want}"`), `${side} ${at}`);
+    assert.match(r.html, /class="lf-card [^"]*lf-bignum lf-side"/);
+  }
+  // no side: centred as before
+  assert.doesNotMatch(render('lf-bignum', { items: [{ value: 1 }] }).html, /lf-side/);
+});
