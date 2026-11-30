@@ -8,10 +8,12 @@
 // HyperFrames CLI (hyperframes doctor); its Chrome (hyperframes browser path); the kit packages
 // (fonts and gsap in kit/node_modules); a usable transcription engine (whisper-cli on PATH or at
 // HYPERFRAMES_WHISPER_PATH, or the Parakeet model from `hyperframes models list`).
-// Advisory: the HDR tone-map tier this ffmpeg allows (zscale / videotoolbox / fallback) and
-// HyperFrames telemetry status.
-// --json prints {node, ffmpeg, ffprobe, hyperframes, browser, kit, transcribe, hdr, telemetry},
-// each {ok, version?, detail}.
+// Advisory: the HDR tone-map tier this ffmpeg allows (zscale / videotoolbox / fallback), HyperFrames
+// telemetry status, and the optional long-form pieces: swift (face tracking, Mac only), videotoolbox
+// (fast video on a Mac), accurateModel (the 1.5 GB speech model), separator (voice removal for ASMR),
+// luts (the person's own colour files). None of these ever fail doctor.
+// --json prints {node, ffmpeg, ffprobe, hyperframes, browser, kit, transcribe, hdr, telemetry, swift,
+// videotoolbox, accurateModel, separator, luts}, each {ok, version?, detail}.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,9 +22,14 @@ import { isMain } from '../graphics/engine/args.mjs';
 import { hfCommand, HF_VERSION } from './lib/hf.mjs';
 import { chooseHdrTier } from './lib/filtergraph.mjs';
 import { KIT_ROOT } from './lib/paths.mjs';
+import { modelPath } from './lib/hallucination.mjs';
+import { LUT_SOURCES } from './lib/longform.mjs';
+import { loadBrand } from './lib/brand.mjs';
+import { readPrefs } from './lib/prefs.mjs';
+import { separatorStatus } from './separate.mjs';
 
 export const USAGE = 'Usage: node elmo.mjs doctor [--json]';
-export const KEYS = ['node', 'ffmpeg', 'ffprobe', 'hyperframes', 'browser', 'kit', 'transcribe', 'hdr', 'telemetry'];
+export const KEYS = ['node', 'ffmpeg', 'ffprobe', 'hyperframes', 'browser', 'kit', 'transcribe', 'hdr', 'telemetry', 'swift', 'videotoolbox', 'accurateModel', 'separator', 'luts'];
 export const REQUIRED = ['node', 'ffmpeg', 'ffprobe', 'hyperframes', 'browser', 'kit', 'transcribe'];
 export const KIT_PACKAGES = [['@fontsource'], ['gsap']];
 const MIN_NODE = 22;
@@ -95,7 +102,53 @@ export function checkKit(kitRoot, exists = existsSync) {
     : { ok: true, detail: `kit packages installed in ${join(kitRoot, 'node_modules')}` };
 }
 
-export async function runChecks({ exec = defaultExec, hfRun = defaultHf, nodeVersion = process.versions.node, kitRoot = KIT_ROOT, exists = existsSync, env = process.env } = {}) {
+// The active brand's long-form settings; {} when there is no brand or no settings file yet.
+function defaultLoadPrefs() { return readPrefs(loadBrand().dir); }
+
+async function checkSwift(exec, platform) {
+  if (platform !== 'darwin') return { ok: false, detail: 'Face tracking needs a Mac. Everything else in long-form editing works without it.' };
+  const r = await exec('swiftc', ['--version']);
+  if (r.code !== 0) return { ok: false, detail: 'Face tracking is not set up. It needs Apple\'s free developer tools: run xcode-select --install (setup can do it for you).' };
+  const v = String(r.stdout).match(/Swift version (\S+)/)?.[1];
+  return { ok: true, ...(v ? { version: v } : {}), detail: `Face tracking is ready (Swift ${v ?? 'found'})` };
+}
+
+async function checkVideotoolbox(exec, platform) {
+  if (platform !== 'darwin') return { ok: false, detail: 'The Mac\'s built-in video speed-up is not available here; edits still work, just a little slower.' };
+  const r = await exec('ffmpeg', ['-hide_banner', '-hwaccels']);
+  return /^videotoolbox$/m.test(r.stdout)
+    ? { ok: true, detail: 'videotoolbox: your Mac\'s built-in video speed-up is available' }
+    : { ok: false, detail: 'This copy of ffmpeg cannot use your Mac\'s built-in video speed-up; edits still work, just slower.' };
+}
+
+function checkAccurateModel(env, exists) {
+  const path = modelPath(env);
+  return exists(path)
+    ? { ok: true, detail: `accurate speech model installed: ${path}` }
+    : { ok: false, detail: `the accurate speech model (1.5 GB, used for long videos) is not downloaded yet; setup can download it (expected at ${path})` };
+}
+
+function checkSeparator(prefs, sepStatus, platform) {
+  const id = prefs?.separator;
+  if (!id) return { ok: false, detail: 'not set up (only needed to remove your voice from ASMR sound)' };
+  const st = sepStatus(id, { platform });
+  if (!st.known) return { ok: false, detail: `your settings name a voice-removal tool "${id}" that I don't know; run setup to choose again` };
+  if (!st.platformOk) return { ok: false, detail: `${id} can't run on this computer; run setup to choose another voice-removal tool` };
+  if (!st.installed) return { ok: false, detail: `${id} is chosen but not installed yet; setup can install it` };
+  return { ok: true, detail: `${id} installed${st.licence?.shareable === true ? '' : ' (for your own use: its licence is not clearly open for sharing)'}` };
+}
+
+function checkLutFiles(prefs, exists) {
+  const luts = prefs?.gear?.luts ?? {};
+  const entries = Object.entries(luts);
+  if (!entries.length) return { ok: true, detail: 'no colour files (LUTs) saved in your settings; only needed for flat \'log\' camera footage' };
+  const missing = entries.filter(([, path]) => !exists(path));
+  if (!missing.length) return { ok: true, detail: `${entries.length} colour file(s) found` };
+  const lines = missing.map(([cam, path]) => `${cam}: ${path}${LUT_SOURCES[cam] ? ` (download from ${LUT_SOURCES[cam]})` : ''}`);
+  return { ok: false, detail: `colour file(s) not found: ${lines.join('; ')}` };
+}
+
+export async function runChecks({ exec = defaultExec, hfRun = defaultHf, nodeVersion = process.versions.node, kitRoot = KIT_ROOT, exists = existsSync, env = process.env, platform = process.platform, prefs, loadPrefs = defaultLoadPrefs, sepStatus = separatorStatus } = {}) {
   const out = {};
   const major = Number(String(nodeVersion).replace(/^v/, '').split('.')[0]);
   out.node = major >= MIN_NODE
@@ -147,6 +200,16 @@ export async function runChecks({ exec = defaultExec, hfRun = defaultHf, nodeVer
   out.telemetry = status
     ? { ok: true, detail: `HyperFrames telemetry ${status}${status === 'enabled' ? ` (turn off: npx --yes hyperframes@${HF_VERSION} telemetry disable, or set HYPERFRAMES_NO_TELEMETRY=1)` : ''}` }
     : { ok: false, detail: 'telemetry status unknown' };
+
+  // Long-form extras: advisory only, never throw (no brand yet is fine).
+  let p = prefs;
+  if (!p) { try { p = loadPrefs(); } catch { p = {}; } }
+  const safe = async (fn, what) => { try { return await fn(); } catch (e) { return { ok: false, detail: `could not check ${what}: ${e.message}` }; } };
+  out.swift = await safe(() => checkSwift(exec, platform), 'face tracking');
+  out.videotoolbox = await safe(() => checkVideotoolbox(exec, platform), 'the video speed-up');
+  out.accurateModel = await safe(() => checkAccurateModel(env, exists), 'the speech model');
+  out.separator = await safe(() => checkSeparator(p, sepStatus, platform), 'voice removal');
+  out.luts = await safe(() => checkLutFiles(p, exists), 'colour files');
 
   return Object.fromEntries(KEYS.map((k) => [k, out[k]]));
 }

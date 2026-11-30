@@ -174,3 +174,38 @@ test('installSteps gives ready argv with no placeholders and no ~', () => {
   assert.ok(!JSON.stringify(steps.map((s) => s.argv)).match(/[{}~]/));
   assert.deepEqual(loadSeparators().find((s) => s.id === 'audio-separator').platforms, ['darwin', 'linux']);
 });
+
+// ---- separate --install <id>: fake runner, nothing really installed ----
+import { installSeparator, main as separateMain } from '../kit/tools/separate.mjs';
+
+test('installSeparator runs every step through the runner, says each step, and stops with a plain error on failure', async () => {
+  const said = [];
+  const ran = [];
+  const runner = async (argv) => { ran.push(argv); return { code: 0, stderr: '' }; };
+  await installSeparator('demucs-mlx', { runner, python: 'python3.11', env, log: (m) => said.push(m) });
+  assert.equal(ran.length, 2, 'two real commands, the third step is only a note');
+  assert.deepEqual(ran[0].slice(0, 3), ['python3.11', '-m', 'venv']);
+  assert.match(ran[1][0], /venv.*pip$/);
+  assert.ok(said.some((m) => /private Python space/.test(m)));
+  assert.ok(said.some((m) => /first run downloads/.test(m)), 'note-only step is shown');
+
+  const failing = async () => ({ code: 1, stderr: 'ERROR: no matching distribution\nfound for demucs-mlx' });
+  await assert.rejects(installSeparator('demucs-mlx', { runner: failing, python: 'python3.11', env, log: () => {} }),
+    (e) => /didn't finish/.test(e.message) && /no matching distribution/.test(e.message));
+  await assert.rejects(installSeparator('nope', { runner, python: 'python3.11', env, log: () => {} }), /isn't a voice-removal tool I know/);
+});
+
+test('installSeparator with no suitable python gives the plain NO_PYTHON error', async () => {
+  const savedPath = process.env.PATH;
+  process.env.PATH = '/nonexistent';
+  try {
+    await assert.rejects(installSeparator('demucs-mlx', { runner: async () => ({ code: 0, stderr: '' }), env, log: () => {} }), (e) => e.message === NO_PYTHON);
+  } finally { process.env.PATH = savedPath; }
+});
+
+test('separate main: --install needs an id and does not need a wav', async () => {
+  const errs = [];
+  const orig = console.error; console.error = (m) => errs.push(m);
+  try { assert.equal(await separateMain(['--install']), 1); } finally { console.error = orig; }
+  assert.ok(errs.length);
+});

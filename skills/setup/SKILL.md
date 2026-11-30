@@ -16,10 +16,10 @@ node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" doctor --json
 
 If `node` itself is missing, the command cannot run: go straight to installing Node (step 2).
 
-The JSON has `node`, `ffmpeg`, `ffprobe`, `hyperframes`, `browser`, `kit`, `transcribe`, `hdr`, `telemetry`, each
+The JSON has `node`, `ffmpeg`, `ffprobe`, `hyperframes`, `browser`, `kit`, `transcribe`, `hdr`, `telemetry`, `swift`, `videotoolbox`, `accurateModel`, `separator`, `luts`, each
 `{ "ok": true|false, "detail": "..." }`. Required: node, ffmpeg, ffprobe, hyperframes, browser, kit (the fonts and
 animation library in the plugin's kit folder) and transcribe (the speech-to-text engine the demo and every edit need).
-Advisory: hdr (how well iPhone HDR footage is converted) and telemetry.
+Advisory: hdr (how well iPhone HDR footage is converted), telemetry, and the long-form extras swift, videotoolbox, accurateModel, separator and luts (see step 6).
 
 Report as a short table in plain words: what is ready, what is missing, what each missing piece is for.
 
@@ -87,7 +87,80 @@ Tell the user:
 
 If the demo fails, it names the step. Fix that piece (re-run doctor) and run it again.
 
-## 6. Next
+## 6. Long-form editing (asked once)
+
+Long videos (a talk, a podcast, a multi-camera shoot) use a few extras and a set of choices. Everything here is
+optional and asked ONE time; after that every long edit just uses the answers. Run the doctor first: its advisory
+lines `swift`, `videotoolbox`, `accurateModel`, `separator` and `luts` say what is already in place (none of them are
+errors). Use `<brand>` below for the person's brand id; if they have not made one yet, do `/elmo-edit:brand` first, so
+the answers have somewhere to live.
+
+### 6a. Optional installs (each only with a yes, one plain line each)
+
+1. **Accurate speech model** (`accurateModel` not ok). "Long videos use a more careful speech-to-text model, so the
+   captions and cuts are right. It is a 1.5 GB download, once." On a yes:
+   ```
+   mkdir -p ~/.cache/whisper-cpp && curl -L -o ~/.cache/whisper-cpp/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
+   ```
+   That is the whisper.cpp project's own model page (the same place its `models/download-ggml-model.sh large-v3-turbo`
+   script downloads from); say so, and if the link ever fails, use that script from a copy of the whisper.cpp project
+   instead. Re-run doctor: `accurateModel` should read ok.
+2. **Face tracking** (`swift` not ok, Mac only). "Keeps your face centred when a phone shot is cropped. It needs Apple's
+   free developer tools (a few GB, takes a while)." On a yes: `xcode-select --install` (a window opens; they click
+   Install). On Windows say plainly that face tracking needs a Mac and everything else still works.
+3. **Voice removal for ASMR sound** (`separator` not set up). "If you talk over a handling-sound or ASMR clip, this
+   takes your voice out of the sound so only the sound stays." Only offer it if they make ASMR or want to talk over
+   handling sound. List the tools from `kit/presets/separators.json` in plain words: **Demucs** (fast, about 8 seconds per
+   minute of sound, Apple Silicon Macs only, open for anyone to share) and **Audio Separator with BS-Roformer** (slower,
+   about a minute per minute of sound, works on any Mac or PC, its licence is not clearly stated by the model's authors,
+   so fine for your own videos but check before sharing it with others). Recommend Demucs on an Apple Silicon Mac,
+   otherwise Audio Separator. On a yes, install the one they pick (it makes its own private Python space and touches
+   nothing else; it needs Python 3.10 to 3.12, and tells them how to get it if missing):
+   ```
+   node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" separate --install <id>
+   node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform prefs set separator <id> --brand <brand>
+   ```
+   with `<id>` = `demucs-mlx` or `audio-separator`.
+
+### 6b. The settings (asked once, recommended answer first)
+
+Ask them in two or three short batches, not one wall of questions. Give the recommended answer first, say what each
+choice means in plain words, and let "whatever you recommend" stand for the first one. Save each answer with:
+
+```
+node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform prefs set <key> <value> --brand <brand>
+```
+
+| Question (plain words) | Key and values (recommended first) |
+|---|---|
+| **Gear.** Which cameras and microphones do you shoot with? For flat "log" footage (it looks grey and washed out until a colour file is applied), where is your colour file? You download it free from your camera maker (it can't be bundled with this plugin): Sony https://pro.sony/ue_US/support-resources, DJI https://www.dji.com/lut, Samsung https://developer.samsung.com/mobile/samsung-log-video.html, Apple https://developer.apple.com/download/all/?q=Apple%20Log, GoPro https://gopro.github.io/labs/log/. Ask where they saved it. | `gear.cameras` a list of names, e.g. `'["Sony ZV-E10","iPhone"]'`; `gear.mics` the same; `gear.luts` the camera maker or model and the file, e.g. `'{"sony":"/Users/me/LUTs/sony.cube"}'` |
+| **Look.** How should name cards, chapter titles and big numbers look on long videos? Run the look designer on a still from their own footage, show the contact sheet, let them pick or describe what they want, then save it. | `node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" looks preview --frame <a still from their footage> --brand <brand>`, then `node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" looks save <look-id> --brand <brand>` |
+| **Dead time** (long silences, someone leaving the room). Replace it with a small "time skip" card, a plain cut, or a speed-up (time-lapse)? | `deadTime`: `skip-card` (viewers understand time passed), `cut`, `timelapse` |
+| **Review stops.** Where should I pause and show you the work before the big render? Explain: the plan check costs nothing, it is a list of the cuts with the words either side, which camera and any cards, and it catches wrong cuts. A 1080p draft takes about 10 minutes on a fast Mac and catches what only shows in motion. A 4K final of an 11-minute video took about 48 minutes on an M4 Max and longer on a normal laptop, so it is worth catching mistakes before it. | `review`: `plan+draft` (both), `plan`, `draft`, `none` (straight to final) |
+| **Mic.** Which sound should I use when several recorders heard the same thing? | `mic`: `auto` (I pick the cleanest and tell you which) or the name of one, e.g. `"DJI Mic"` |
+| **One-camera movement.** When there is a single camera, slow push-ins so it doesn't feel static. | `movement`: `subtle`, `lively`, `none` |
+| **Upright phone footage** inside a wide video. | `uprightFit`: `blur` (soft blurred fill behind it), `side` (side by side with another camera), `track` (crop that follows your face), `brand` (your brand colour behind it) |
+| **Short clips from the long video.** How many suggestions do you want, to pick from? | `shortForm.count`: `5` (a whole number) |
+| **ASMR reel** when there is enough quiet handling sound. | `asmr`: `when-quiet` (make one), `ask`, `never` |
+| **Talking over handling sound.** Take your voice out of that sound (needs the voice-removal tool above) or skip those moments? | `talkOver`: `separate`, `skip` |
+| **Music.** Use your own music files, or none. | `music`: `own`, `none` |
+| **Camera colour.** Match the other cameras to the face camera automatically, or leave them as shot? | `colourMatch`: `auto`, `off` |
+
+When every answer is saved, mark it done:
+
+```
+node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform prefs set asked true --brand <brand>
+```
+
+### 6c. Tell them how it works from now on
+
+These answers are saved in their brand folder and never asked again. If they change their mind during an edit ("no
+motion on this one, actually"), the change is saved automatically for next time
+(`node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform prefs learn <key> <value> --brand <brand>`) and I say so.
+They can also say "change my long-form settings" at any time, and I go back through this section. To see what is
+saved: `node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform prefs get --brand <brand>`.
+
+## 7. Next
 
 Point to `/elmo-edit:brand` to set up their own look (colours, fonts, face position, voice). Until then the example brand
 is used. After that: `/elmo-edit:reel` to edit, `/elmo-edit:script` to write, `/elmo-edit:carousel` and

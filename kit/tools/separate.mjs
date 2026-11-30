@@ -13,7 +13,7 @@ import { run } from './lib/ffmpeg.mjs';
 import { loadBrand } from './lib/brand.mjs';
 import { readPrefs } from './lib/prefs.mjs';
 
-export const USAGE = 'Usage: node separate.mjs <wav> --out <dir> [--brand B] [--separator id]';
+export const USAGE = 'Usage: node separate.mjs <wav> --out <dir> [--brand B] [--separator id]\n       node separate.mjs --install <id>';
 export const NONE_CHOSEN = "Removing your voice needs a helper tool that isn't set up yet. Run /elmo-edit:setup and choose one.";
 const STDERR_CAP = 8000;
 const DEFAULT_TIMEOUT_MS = 60 * 60 * 1000;
@@ -102,6 +102,31 @@ export function runTool(argv, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   });
 }
 
+// Install runner that shows the tool's own progress as it goes and keeps the tail of its errors. Never rejects.
+function installRunner(argv) {
+  return new Promise((res) => {
+    let tail = '';
+    let child;
+    try { child = spawn(argv[0], argv.slice(1), { stdio: ['ignore', 'inherit', 'pipe'] }); } catch (e) { res({ code: -1, stderr: e.message }); return; }
+    child.stderr.on('data', (d) => { process.stderr.write(d); tail = (tail + d).slice(-STDERR_CAP); });
+    child.on('error', (e) => res({ code: -1, stderr: `${tail}\n${e.message}` }));
+    child.on('close', (code) => res({ code: code ?? -1, stderr: tail }));
+  });
+}
+
+// Installs one separator into its own private Python space, step by step, saying what each step is.
+// runner(argv) -> { code, stderr } is injectable so tests install nothing. Throws plain-English errors.
+export async function installSeparator(id, { runner = installRunner, python, env = process.env, platform = process.platform, log = console.log } = {}) {
+  const steps = installSteps(id, { env, platform, python });
+  for (const [i, step] of steps.entries()) {
+    log(`Step ${i + 1} of ${steps.length}: ${step.say}`);
+    if (!step.argv) continue;
+    const r = await runner(step.argv);
+    if (r.code !== 0) throw new Error(`The install didn't finish at step ${i + 1} (${step.say}). ${lastLines(r.stderr) || 'No details were given.'} Nothing else on your computer was changed; fix that and run it again.`);
+  }
+  log(`${id} is installed. Save it as your choice with: prefs set separator ${id}`);
+}
+
 const lastLines = (s, n = 4) => String(s).trim().split('\n').slice(-n).join(' ').slice(0, 400);
 
 // Returns the path of <outDir>/<stem>-novoice.wav (48 kHz 24-bit). Throws plain-English errors.
@@ -161,10 +186,14 @@ export async function separate(wav, { outDir, prefs = {}, separator, env = proce
 export async function main(argv) {
   let parsed;
   try {
-    parsed = parseArgs({ args: argv, options: { out: { type: 'string' }, brand: { type: 'string' }, separator: { type: 'string' }, help: { type: 'boolean' } }, allowPositionals: true });
+    parsed = parseArgs({ args: argv, options: { out: { type: 'string' }, brand: { type: 'string' }, separator: { type: 'string' }, install: { type: 'string' }, help: { type: 'boolean' } }, allowPositionals: true });
   } catch (e) { console.error(`${e.message}\n${USAGE}`); return 1; }
   const v = parsed.values;
   if (v.help) { console.log(USAGE); return 0; }
+  if (argv.includes('--install') && !v.install) { console.error(`--install needs the tool's name, for example: --install demucs-mlx.\n${USAGE}`); return 1; }
+  if (v.install) {
+    try { await installSeparator(v.install); return 0; } catch (e) { console.error(e.message); return 1; }
+  }
   if (!parsed.positionals[0] || !v.out) { console.error(USAGE); return 1; }
   try {
     const prefs = v.separator ? {} : readPrefs(loadBrand(v.brand).dir);

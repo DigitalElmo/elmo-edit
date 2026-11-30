@@ -134,3 +134,78 @@ test('kit check: needs @fontsource and gsap in kit/node_modules; hint is npm ci 
   assert.ok(installHints(r, 'darwin', { kitRoot: '/k' }).some((h) => h.includes('npm ci') && h.includes('/k')));
 });
 
+
+// ---- Long-form advisory checks ----
+const ADVISORY = ['swift', 'videotoolbox', 'accurateModel', 'separator', 'luts'];
+const lf = (extra = {}) => ({ ...fakes(extra.fakes), ...KIT_OK, nodeVersion: '22.12.0', prefs: { separator: null, gear: { cameras: [], mics: [], luts: {} } }, ...extra.opts });
+
+test('KEYS includes the new advisory keys but REQUIRED is unchanged', async () => {
+  for (const k of ADVISORY) assert.ok(KEYS.includes(k), k);
+  assert.deepEqual(REQUIRED, ['node', 'ffmpeg', 'ffprobe', 'hyperframes', 'browser', 'kit', 'transcribe']);
+  const r = await runChecks(lf());
+  for (const k of ADVISORY) assert.equal(typeof r[k].ok, 'boolean', k);
+  assert.equal(exitCode(r), 0, 'advisory failures never fail doctor');
+});
+
+test('doctor reports swift and videotoolbox in plain words on a non-Mac', async () => {
+  const r = await runChecks(lf({ opts: { platform: 'win32' } }));
+  assert.equal(r.swift.ok, false);
+  assert.match(r.swift.detail, /Face tracking needs a Mac/);
+  assert.equal(r.videotoolbox.ok, false);
+  assert.match(r.videotoolbox.detail, /Mac/);
+  assert.equal(exitCode(r), 0);
+});
+
+test('on a Mac: swift found, videotoolbox listed, swift missing explains the fix', async () => {
+  const good = await runChecks(lf({ opts: { platform: 'darwin' }, fakes: { over: { 'swiftc --version': 'Apple Swift version 6.0\n' } } }));
+  assert.equal(good.swift.ok, true);
+  assert.equal(good.videotoolbox.ok, true);
+  const bad = await runChecks(lf({ opts: { platform: 'darwin' } }));
+  assert.equal(bad.swift.ok, false);
+  assert.match(bad.swift.detail, /xcode-select --install/);
+});
+
+test('accurateModel: reports the 1.5 GB download when missing, ok when the file exists', async () => {
+  const missing = await runChecks(lf({ opts: { exists: () => false } }));
+  assert.equal(missing.accurateModel.ok, false);
+  assert.match(missing.accurateModel.detail, /1\.5 GB/);
+  assert.match(missing.accurateModel.detail, /setup can download it/);
+  const have = await runChecks(lf({ opts: { exists: (p) => /ggml-large-v3-turbo\.bin$/.test(p) || true } }));
+  assert.equal(have.accurateModel.ok, true);
+});
+
+test('separator status wording: none chosen, installed, not installed, unknown', async () => {
+  const none = await runChecks(lf());
+  assert.equal(none.separator.ok, false);
+  assert.equal(none.separator.detail, 'not set up (only needed to remove your voice from ASMR sound)');
+  const st = (o) => ({ prefs: { separator: 'demucs-mlx', gear: {} }, sepStatus: () => ({ known: true, installed: true, platformOk: true, licence: { shareable: true }, ...o }) });
+  const ok = await runChecks(lf({ opts: st({}) }));
+  assert.equal(ok.separator.ok, true);
+  assert.match(ok.separator.detail, /demucs-mlx/);
+  const not = await runChecks(lf({ opts: st({ installed: false }) }));
+  assert.equal(not.separator.ok, false);
+  assert.match(not.separator.detail, /not installed yet.*setup/);
+  const unk = await runChecks(lf({ opts: { prefs: { separator: 'zzz', gear: {} }, sepStatus: () => ({ known: false }) } }));
+  assert.equal(unk.separator.ok, false);
+  assert.match(unk.separator.detail, /zzz/);
+});
+
+test('luts lists missing LUT files from the brand gear, by camera, with the vendor page', async () => {
+  const prefs = { separator: null, gear: { luts: { sony: '/luts/sony.cube', 'ZV-E10': '/luts/zv.cube', dji: '/luts/dji.cube' } } };
+  const r = await runChecks(lf({ opts: { prefs, exists: (p) => !p.startsWith('/luts/') || p === '/luts/dji.cube' } }));
+  assert.equal(r.luts.ok, false);
+  assert.match(r.luts.detail, /sony: \/luts\/sony\.cube.*https:\/\/pro\.sony/);
+  assert.match(r.luts.detail, /ZV-E10: \/luts\/zv\.cube/);
+  assert.doesNotMatch(r.luts.detail, /dji/);
+  const none = await runChecks(lf());
+  assert.equal(none.luts.ok, true);
+  assert.match(none.luts.detail, /no colour files/i);
+  const allOk = await runChecks(lf({ opts: { prefs, exists: () => true } }));
+  assert.equal(allOk.luts.ok, true);
+});
+
+test('doctor tolerates no brand and no prefs without throwing', async () => {
+  const r = await runChecks({ ...fakes(), ...KIT_OK, nodeVersion: '22.12.0', loadPrefs: () => { throw new Error('no brand'); } });
+  assert.equal(r.separator.ok, false);
+  assert.equal(r.luts.ok, true);
+});
