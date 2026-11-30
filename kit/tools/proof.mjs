@@ -16,6 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { parseArgs as nodeParseArgs } from 'node:util';
 import { build, resolveBrand, resolveWordsPath } from '../graphics/build.mjs';
 import { readJson, normalizeTimeline } from '../graphics/engine/timeline.mjs';
+import { splitItem } from '../graphics/engine/split.mjs';
 import { isMain } from '../graphics/engine/args.mjs';
 import { COMPONENTS } from '../graphics/components/index.mjs';
 import { run, writeFilterScript } from './lib/ffmpeg.mjs';
@@ -164,7 +165,7 @@ export async function main(argv) {
       const box = itemBox.get(`${it.idx}@${t}`);
       if (needsSymmetry({ component: it.component, props: it.props })) add('symmetry', it, t, checkSymmetry(box, W));
       // A cutaway is meant to cover the whole frame, so it counts like a split layout.
-      add('face', it, t, checkFace(box, faceZone, W, { split: Boolean(props.split || comp.brollRequired) }));
+      add('face', it, t, checkFace(box, faceZone, W, { split: Boolean(props.split || splitItem(it) || comp.brollRequired) }));
       if (!it.hideCaptions) add('caption', it, t, checkCaptionCollision(box, capBox.get(t) ?? null));
     }
     const zeroItems = T.items.filter(atZero);

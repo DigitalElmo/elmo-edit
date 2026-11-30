@@ -59,7 +59,7 @@ export function validateTimeline(T, COMPONENTS, { baseDir = process.cwd() } = {}
       errs.push(`${label}: "panel" must be ${PANELS.map((x) => `"${x}"`).join(' or ')}`);
     }
     if (typeof comp.validate === 'function') {
-      for (const m of comp.validate(props, T) ?? []) errs.push(`${label}: ${m}`);
+      for (const m of comp.validate(props, T, it) ?? []) errs.push(`${label}: ${m}`);
     }
   });
   return errs;
@@ -72,7 +72,7 @@ export async function validateMedia(T, COMPONENTS, { baseDir = process.cwd(), pr
   const errs = [];
   const seen = new Map();
   for (const [i, it] of (T.items ?? []).entries()) {
-    if (!it?.broll || !COMPONENTS[it.component]?.broll || isImage(it.broll)) continue;
+    if (!it?.broll || !COMPONENTS[it.component]?.broll || COMPONENTS[it.component]?.brollHold || isImage(it.broll)) continue;
     const label = `item ${i} (${it.component})`;
     const abs = resolve(baseDir, it.broll);
     if (!existsSync(abs)) continue; // validateTimeline already reported it

@@ -90,3 +90,34 @@ test('two overlapping split items: both cards stay visible over both panels', { 
   assert.ok(white(150, 80, 380) > 200, `first card visible (${white(150, 80, 380)} white px)`);
   assert.ok(white(150, 440, 740) > 200, `second card visible (${white(150, 440, 740)} white px)`);
 });
+
+test('back-to-back split items (receipt, receipt, proof clip): the panel never blinks; a short clip holds its last frame', { timeout: 300_000 }, async () => {
+  const { build } = await import('../kit/graphics/build.mjs');
+  const { readRgba } = await import('../kit/tools/lib/image.mjs');
+  const { hf } = await import('../kit/tools/lib/hf.mjs');
+  const { readdirSync } = await import('node:fs');
+  const rc = (start, end) => ({ component: 'receipt', start, end, props: { split: true, image: '../broll/article.png', title: 'A receipt', source: 'example.com' } });
+  const dir = reel({
+    title: 'RUN', width: 1080, height: 1920, fps: 30, duration: 5,
+    items: [rc(0.5, 1.5), rc(1.5, 2.5), { component: 'proofclip', start: 2.5, end: 4.5, broll: '../broll/short.mp4', credit: '@someone on X · 24 Nov 2026', props: { label: 'Receipts' } }],
+  });
+  makeClip(join(dir, 'broll'), { seconds: 1, width: 1280, height: 720, tone: false, name: 'short.mp4' });
+  const out = join(dir, 'graphics', 'snap');
+  mkdirSync(out, { recursive: true });
+  const r = await build({ timeline: join(dir, 'graphics', 'timeline.json'), bg: 'transparent', out: join(out, 'index.html'), noCaptions: true });
+  assert.deepEqual(r.errors, []);
+  const shot = async (t) => {
+    const sd = join(out, `shots-${t}`);
+    await hf(['snapshot', out, '--at', String(t), '--no-end', '--describe', 'false', '-o', sd]);
+    return readRgba(join(sd, readdirSync(sd).find((f) => f.endsWith('.png'))));
+  };
+  const px = (img, x, y) => { const i = (y * img.width + x) * 4; return [img.data[i], img.data[i + 1], img.data[i + 2], img.data[i + 3]]; };
+  for (const t of [1.47, 1.5, 1.53, 2.47, 2.5, 2.53]) {
+    const img = await shot(t);
+    for (const y of [20, 300, 820]) assert.equal(px(img, 8, y)[3], 255, `panel opaque at t=${t}, y=${y}`);
+  }
+  // Clip is 1 s long, the item runs 2 s: at 4.0 the window still shows the last frame (testsrc2 is bright), not black.
+  const held = await shot(4.0);
+  const [pr, pg, pb] = px(held, 540, 350);
+  assert.ok(pr + pg + pb > 150, `held frame is not black (${pr},${pg},${pb})`);
+});

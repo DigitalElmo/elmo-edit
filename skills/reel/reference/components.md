@@ -14,7 +14,7 @@ Components named lf-... are landscape (16:9 long-form) cards: they only go on a 
 their sizes are 1920-grid design px, and every colour, font, shape and motion comes from the brand's long-form look
 (longform.look). Reel cards are refused on landscape timelines and lf cards on vertical ones.
 
-Components (37): hook, sticker, toptitle, tag, stamp, stat, quote, series, versus, checklist, endcard, poll, step, beat, receipt, chart, cutaway, appgrid, ios, igpost, wave, tap, gtatitle, wanted, mission, lowerthird, timer, lf-name, lf-callout, lf-chapter, lf-bignum, lf-spec, lf-compare, lf-correction, lf-price, lf-skip, lf-endscreen.
+Components (38): hook, sticker, toptitle, tag, stamp, stat, quote, series, versus, checklist, endcard, poll, step, beat, proofclip, receipt, chart, cutaway, appgrid, ios, igpost, wave, tap, gtatitle, wanted, mission, lowerthird, timer, lf-name, lf-callout, lf-chapter, lf-bignum, lf-spec, lf-compare, lf-correction, lf-price, lf-skip, lf-endscreen.
 
 ## hook
 
@@ -218,6 +218,26 @@ props: n (number on the disc, default 1), total (when set and no tag, the tag re
 tag, name, line (one of name / line is required), y (default zones.lower), brollPlaceholder
 (true = draw a placeholder window when there is no b-roll yet).
 item-level: broll (clip or image), brollStart (s into the clip), credit.
+```
+
+## proofclip
+
+Proof clip: a video receipt in a 16:9 window inside the split panel, with a label chip and a credit line.
+
+- Required props: none
+- Defaults: `{"split":true,"label":"Receipts","sound":false,"fit":"cover"}`
+- B-roll: 16:9 window (required: set `broll` on the item)
+- Track: 4
+
+```text
+Proof clip: a short video of a real post or recording (the "receipt") in a 16:9 window inside the split
+panel, with a label chip above it and a credit line below it. Always split screen.
+props: label (chip word, default "Receipts"; the reel skill passes the person's saved word),
+sound (true = the encode keeps the clip's own sound and ducks the voice; default false; the video in this
+graphics pass is muted either way), fit ("cover" = fill the window, default | "contain" = whole frame,
+letterboxed in the brand panel colour), y (top of the whole group; default centred in the panel).
+item-level: broll (the clip, required), credit (required: who posted it and when, shown as written),
+brollStart (s into the clip). A clip shorter than the item holds its last frame; a longer one is trimmed.
 ```
 
 ## receipt

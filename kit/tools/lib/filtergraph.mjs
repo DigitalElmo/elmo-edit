@@ -7,6 +7,8 @@
 // Every time window (cut trims, split/band/blur enables) is shifted back by half a SOURCE frame,
 // so a window [a, b) on the frame grid selects exactly the frames whose pts lie in [a, b).
 
+import { splitItem } from '../../graphics/engine/split.mjs';
+
 const LAYOUTS = new Set(['narrow', 'full', 'band']);
 
 // ffmpeg 9 takes the stream colour tags from the frames (the -color_* flags alone are ignored), so
@@ -103,7 +105,7 @@ export function hdrChain(hdr, { tier, range = 'tv', rotation = 0 } = {}) {
 
 // Spans [a, b] (cut-timeline seconds, as written) of timeline items with props.split.
 export function splitSpans(items) {
-  return (items ?? []).filter((it) => it?.props?.split).map((it) => [Number(it.start), Number(it.end)]);
+  return (items ?? []).filter((it) => splitItem(it)).map((it) => [Number(it.start), Number(it.end)]);
 }
 
 function colorArg(c) {

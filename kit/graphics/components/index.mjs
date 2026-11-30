@@ -66,6 +66,7 @@ import endcard from './endcard.mjs';
 import poll from './poll.mjs';
 import step from './step.mjs';
 import beat from './beat.mjs';
+import proofclip from './proofclip.mjs';
 import receipt from './receipt.mjs';
 import chart from './chart.mjs';
 import cutaway from './cutaway.mjs';
@@ -91,7 +92,7 @@ import lfSkip from './landscape/skip.mjs';
 import lfEndscreen from './landscape/endscreen.mjs';
 
 export const COMPONENTS = { hook, sticker, toptitle, tag, stamp, stat, quote, series, versus, checklist, endcard, poll, step,
-  beat, receipt, chart, cutaway, appgrid, ios, igpost, wave, tap,
+  beat, proofclip, receipt, chart, cutaway, appgrid, ios, igpost, wave, tap,
   gtatitle, wanted, mission, lowerthird, timer,
   // Landscape (16:9 long-form) cards: only on timelines with "orientation": "landscape"; they read the
   // brand's long-form look (ctx.look, --lf-* CSS variables in styles/landscape.css). Files in landscape/.

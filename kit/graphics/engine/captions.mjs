@@ -37,6 +37,8 @@ export function chunkWords(words, rules) {
   });
 }
 
+import { splitItem } from './split.mjs';
+
 // Where captions sit at time t. Explicit captions.zones win, then the automatic split
 // zone (any item with props.split moves captions to captions.splitY), then the default.
 export function captionY(t, T) {
@@ -44,7 +46,7 @@ export function captionY(t, T) {
   const base = { y: c.y ?? 1250, size: c.size ?? 80 };
   const zone = (c.zones ?? []).find((z) => t >= z.start && t < z.end);
   if (zone) return { y: zone.y ?? base.y, size: zone.size ?? base.size };
-  const inSplit = (T.items ?? []).some((it) => it.props?.split && t >= it.start - 0.01 && t < it.end);
+  const inSplit = (T.items ?? []).some((it) => splitItem(it) && t >= it.start - 0.01 && t < it.end);
   if (inSplit) return { y: c.splitY ?? 868, size: c.splitSize ?? base.size };
   return base;
 }

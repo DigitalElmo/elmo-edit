@@ -12,7 +12,11 @@ export const PANELS = ['brand', 'sunset'];
 export const PANEL_MARGIN = 40; // design px kept clear above and below a centred card
 const PANEL_TRACK = 500; // panel clip tracks: 500 + item index (b-roll videos use 20 + index)
 
-export const isSplit = (item) => Boolean(item?.props?.split);
+// Components that are always split screen (the timeline item does not have to say props.split). One test
+// for the build, the captions, the encode and proof, because the last three read the raw timeline items.
+export const ALWAYS_SPLIT = new Set(['proofclip']);
+export const splitItem = (it) => Boolean(it?.props?.split) || ALWAYS_SPLIT.has(it?.component);
+export const isSplit = (item) => splitItem(item);
 // Same even-pixel rounding as the encode (filtergraph: even(panelH) or ev(840)), so panel and footage line up.
 export const panelHeight = (T, K = 1) => {
   const even = (n) => 2 * Math.round(n / 2);
