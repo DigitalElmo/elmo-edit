@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { driftRatio, driftReport, confidenceVerdict, driftPoints } from '../kit/tools/lib/drift.mjs';
-import { voiceGraph, layout, fpsOf } from '../kit/tools/lib/longform.mjs';
+import { voiceGraph, layout, camTime } from '../kit/tools/lib/longform.mjs';
 import { init, drift } from '../kit/tools/longform.mjs';
 import { bestLag } from '../kit/tools/sync.mjs';
 
@@ -49,6 +49,37 @@ test('bestLag range limits where the peak may be', () => {
   assert.equal(bestLag(a, b).lag, -100);
 });
 
+test('bestLag range: a weaker in-range peak beats a stronger one outside; empty range gives -Infinity', () => {
+  const sig = Float64Array.from({ length: 1000 }, (_, i) => Math.sin(i * i * 0.0013) + Math.cos(i * 0.37 * Math.sin(i * 0.01)));
+  const shift = (x, d) => { const o = new Float64Array(1000); o.set(x.subarray(0, 1000 - d), d); return o; };
+  const strong = shift(sig, 100);
+  const mixed = strong.map((v, i) => v + (i >= 300 ? 0.5 * sig[i - 300] : 0)); // strong copy at lag -100, weak at -300
+  assert.equal(bestLag(sig, mixed).lag, -100);
+  assert.equal(bestLag(sig, mixed, { min: -400, max: -200 }).lag, -300);
+  const none = bestLag(sig, mixed, { min: 5000, max: 6000 });
+  assert.equal(none.confidence, -Infinity);
+});
+
+test('camTime follows anchors: interpolates between them, holds the ends; speed/offset cams unchanged', () => {
+  const e = { cams: { a: { offset: 1 }, b: { offset: 9, anchors: [{ at: 100, offset: 2 }, { at: 200, offset: 2.4 }, { at: 400, offset: 2.4 }] } } };
+  assert.equal(camTime(e, 'a', 50), 49);
+  assert.equal(camTime(e, 'b', 50), 48);        // before the first anchor: held at 2
+  assert.ok(Math.abs(camTime(e, 'b', 150) - 147.8) < 1e-9);
+  assert.ok(Math.abs(camTime(e, 'b', 300) - 297.6) < 1e-9);
+  assert.ok(Math.abs(camTime(e, 'b', 500) - 497.6) < 1e-9); // after the last: held
+});
+
+test('voiceGraph trims an anchored recorder at a different offset per segment', () => {
+  const e = {
+    fps: 25, master: 'cam', cams: { cam: { file: 'cam.mp4', offset: 0 }, mic: { file: 'mic.wav', offset: 0, anchors: [{ at: 100, offset: 2 }, { at: 200, offset: 2.4 }] } },
+    segments: [{ start: 100, end: 102, video: 'cam', audio: 'mic' }, { start: 200, end: 202, video: 'cam', audio: 'mic' }],
+  };
+  const v = voiceGraph(e, layout(e, 25), 25);
+  const trims = v.graph.filter((x) => x.includes('atrim=start='));
+  assert.match(trims[0], /atrim=start=98:end=100/);
+  assert.match(trims[1], /atrim=start=197\.6:end=199\.6/);
+});
+
 test('voiceGraph adds asetrate only for the recorder with speed', () => {
   const e = {
     fps: 25, master: 'cam', cams: { cam: { file: 'cam.mp4', offset: 0 }, mic: { file: 'mic.wav', offset: 1, speed: 1.00002 } },
@@ -83,7 +114,7 @@ test('drift sub-command: no drift leaves speed unset; linear drift saves speed; 
   const lines = [];
   mk();
   await drift({ edit: editPath, every: 100, log: (l) => lines.push(l), syncFn: async () => ({ offset: 2, confidence: 30 }) });
-  assert.deepEqual(lines, ['No drift: every check was within one frame.']);
+  assert.deepEqual(lines, ['No drift: every check on the mic was within one frame.']);
   assert.equal(JSON.parse(readFileSync(editPath)).cams.mic.speed, undefined);
   lines.length = 0; mk();
   await drift({ edit: editPath, every: 100, log: (l) => lines.push(l), syncFn: async (_m, _o, { startAt }) => ({ offset: 2 + startAt * 0.0005, confidence: 30 }) });
@@ -92,7 +123,7 @@ test('drift sub-command: no drift leaves speed unset; linear drift saves speed; 
   assert.ok(Math.abs(saved.speed - 1 / 1.0005) < 1e-6);
   lines.length = 0; mk();
   await drift({ edit: editPath, every: 100, log: (l) => lines.push(l), syncFn: async (_m, _o, { startAt }) => ({ offset: 2 + (Math.round(startAt / 100) % 2) * 0.3, confidence: 30 }) });
-  assert.match(lines[0], /re-anchor/);
+  assert.match(lines[0], /piece by piece at each cut/);
   const s2 = JSON.parse(readFileSync(editPath)).cams.mic;
   assert.ok(Array.isArray(s2.anchors) && s2.speed === undefined);
 });

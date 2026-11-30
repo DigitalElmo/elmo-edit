@@ -82,7 +82,19 @@ export function layout(edit, fps) {
 export const layoutCams = (L) => (!L ? [] : L.type === 'pip' ? [L.cam] : [L.left, L.right]);
 
 // Source time on a camera for a master-clock time.
-export const camTime = (edit, cam, t) => t - Number(edit.cams[cam].offset ?? 0);
+// A camera with anchors (a recorder whose drift is not steady) uses the offset measured around t: straight-line
+// between the two nearest anchors, held at the first/last one outside their range.
+export function offsetAt(c, t) {
+  const a = c.anchors;
+  if (!Array.isArray(a) || !a.length) return Number(c.offset ?? 0);
+  const s = [...a].sort((x, y) => x.at - y.at);
+  if (t <= s[0].at) return Number(s[0].offset);
+  if (t >= s.at(-1).at) return Number(s.at(-1).offset);
+  const i = s.findIndex((p) => p.at >= t);
+  const [p, q] = [s[i - 1], s[i]];
+  return Number(p.offset) + ((Number(q.offset) - Number(p.offset)) * (t - p.at)) / (q.at - p.at);
+}
+export const camTime = (edit, cam, t) => t - offsetAt(edit.cams[cam], t);
 
 // Checks every segment's camera/audio lies inside that file. durations = { <cam>: seconds }.
 export function coverageProblems(edit, laid, durations) {

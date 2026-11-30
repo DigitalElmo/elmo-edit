@@ -40,17 +40,17 @@ export function verdictMessage(name, c) {
   const v = confidenceVerdict(c);
   if (v === 'good') return { verdict: v, text: `${name}: lined up by sound, and I'm sure of it.` };
   if (v === 'check') return { verdict: v, text: `${name}: lined up by sound, but I'm only fairly sure. Please check by eye that the picture and sound match.` };
-  return { verdict: v, text: `${name}: I can't line this one up reliably (the two recordings may not share the same sound). I've stopped; if you know the offset, give it with --offset ${name}=<seconds>, or use --force to carry on anyway.` };
+  return { verdict: v, text: `${name}: I can't line this one up reliably (the two recordings may not share the same sound). I've stopped. If you know the offset, give it with --offset ${name}=<seconds>, or use --force to carry on anyway.` };
 }
 
 const rough = (s) => (s >= 120 ? `${Math.round(s / 60)} minutes` : `${Math.round(s)} seconds`);
 
 // Plain-English summary for one recorder. `label` is how the user calls it ("The DJI mic").
 export function driftMessage(label, rep, fps) {
-  if (rep.maxFrames <= 1) return 'No drift: every check was within one frame.';
+  if (rep.maxFrames <= 1) return `No drift: every check on ${label.replace(/^The /, 'the ')} was within one frame.`;
   const ms = Math.round(Math.abs(rep.slope) * rep.spanSeconds * 1000);
   if (rep.linear) return `${label} drifts ${ms} ms over ${rough(rep.spanSeconds)} - I'll correct it.`;
-  return `${label} wanders by up to ${Math.round(rep.maxFrames)} frames and not at a steady rate - I'll re-anchor it at each check instead of speeding it up.`;
+  return `${label} wanders by up to ${Math.round(rep.maxFrames)} frames and not at a steady rate - I'll correct it piece by piece at each cut instead of speeding it up.`;
 }
 
 // Where to measure: windows of `win` seconds every `every` seconds across [from, to] (main clock), at most `max`.

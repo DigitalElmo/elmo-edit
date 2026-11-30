@@ -36,7 +36,7 @@ import { normalise } from './lib/normalise.mjs';
 import { DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
 
 export const USAGE = [
-  'Usage: node longform.mjs init --master <name>=<clip> [--cam <name>=<clip> ...] [--title T] [--out edit.json]',
+  'Usage: node longform.mjs init --master <name>=<clip> [--cam <name>=<clip> ...] [--offset <name>=<seconds> ...] [--force] [--title T] [--out edit.json]',
   '       node longform.mjs segments --cutlist cut/cutlist.json [--edit edit.json]',
   '       node longform.mjs encode [--edit edit.json] [--draft] [--out <file>] [--jobs N]',
   '       node longform.mjs subs --words cut/words.json [--edit edit.json]',
@@ -75,7 +75,8 @@ export async function init({ master, cam = [], title = 'Long form', out = 'edit.
     if (given[name] !== undefined) { log(`${name}: using your offset of ${given[name]}s (not syncing by sound)`); cams[name] = { file, offset: given[name] }; continue; }
     const r = await sync(mFile, file);
     const v = verdictMessage(name, r.confidence);
-    log(`${v.text} It starts at ${r.offset}s on ${mName}'s clock (confidence ${r.confidence}).`);
+    if (v.verdict === 'stop' && force) log(`${name}: I can't line this one up reliably - continuing anyway because of --force, so please check it by eye.`);
+    else log(`${v.text} It starts at ${r.offset}s on ${mName}'s clock (confidence ${r.confidence}).`);
     if (v.verdict === 'stop' && !force) throw new Error(v.text);
     cams[name] = { file, offset: r.offset, confidence: r.confidence };
   }

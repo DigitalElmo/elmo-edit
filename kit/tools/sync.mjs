@@ -88,6 +88,7 @@ export function bestLag(a, b, range = {}) {
   const val = (lag) => ar[(lag + n) % n];
   const lo = Math.max(-(b.length - 1), range.min ?? -Infinity);
   const hi = Math.min(a.length - 1, range.max ?? Infinity);
+  if (lo > hi) return { lag: 0, confidence: -Infinity }; // nothing to search
   for (let lag = Math.ceil(lo); lag <= hi; lag++) {
     const v = val(lag);
     if (v > best) { best = v; at = lag; }
