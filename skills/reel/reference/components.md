@@ -10,8 +10,11 @@ SIZE props (size, font sizes) are 1080-grid design px. POSITION props (x, y, box
 on a clip wider than 1080, multiply a 1080-grid position by width / 1080.
 Brand colour names for colour props: ink, primary, highlight, alert, good, paper, key, text.
 Times called "absolute" (at, followAt, fillAt, tap, steps[].at) are timeline seconds, not seconds into the item.
+Components named lf-... are landscape (16:9 long-form) cards: they only go on a timeline with "orientation": "landscape",
+their sizes are 1920-grid design px, and every colour, font, shape and motion comes from the brand's long-form look
+(longform.look). Reel cards are refused on landscape timelines and lf cards on vertical ones.
 
-Components (27): hook, sticker, toptitle, tag, stamp, stat, quote, series, versus, checklist, endcard, poll, step, beat, receipt, chart, cutaway, appgrid, ios, igpost, wave, tap, gtatitle, wanted, mission, lowerthird, timer.
+Components (37): hook, sticker, toptitle, tag, stamp, stat, quote, series, versus, checklist, endcard, poll, step, beat, receipt, chart, cutaway, appgrid, ios, igpost, wave, tap, gtatitle, wanted, mission, lowerthird, timer, lf-name, lf-callout, lf-chapter, lf-bignum, lf-spec, lf-compare, lf-correction, lf-price, lf-skip, lf-endscreen.
 
 ## hook
 
@@ -434,4 +437,169 @@ the dial pulses on each second.
 props: seconds (required, whole number 1 to 600), label (small line above the digits), sub (small
 line below), unit (default "s"), doneLabel (default "Done"), side ('right' default | 'left'),
 y (canvas px; default design 240). A warning is printed when the item is shorter than the count.
+```
+
+## lf-name
+
+Long-form name lower third: a name and an optional line under it, in the look's name corner.
+
+- Required props: `text`
+- Defaults: none
+- Landscape only (16:9 long-form); styled by the brand's long-form look
+- Track: 5
+
+```text
+Long-form name / host lower third. Sits in the look's name corner (positions.name) inside the
+title-safe box; props.corner (bl br tl tr) overrides it for one card.
+props: text (the name), sub (a line under it, e.g. what they do), corner.
+Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
+```
+
+## lf-callout
+
+Long-form callout: up to three dots on the picture with lines out to labels and values.
+
+- Required props: `points`
+- Defaults: none
+- Landscape only (16:9 long-form); styled by the brand's long-form look
+- Track: 6
+
+```text
+Long-form callout: up to three pointer labels, each a dot on the thing (x, y), a line drawn out to
+a label with an optional value. Labels go towards the middle of the frame and above the dot (below
+when there is no room), always inside the title-safe box. Points appear one after another.
+props: points (1 to 3 of { x, y, label, value }). x and y are positions on the 1920x1080 frame (the
+kit scales them for 4K), kept 40 px inside the title-safe box: x 136 to 1784, y 94 to 986.
+Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
+```
+
+## lf-chapter
+
+Long-form chapter card: chapter number of total, the title and progress steps.
+
+- Required props: `index`, `total`, `title`
+- Defaults: `{"label":"Chapter"}`
+- Landscape only (16:9 long-form); styled by the brand's long-form look
+- Track: 4
+
+```text
+Long-form chapter card: "Chapter 02 / 05", the chapter title and a row of progress steps (when there
+are 12 chapters or fewer). Left or centred by the look (positions.chapter).
+props: index, total (whole numbers, index <= total), title, label (default "Chapter").
+Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
+```
+
+## lf-bignum
+
+Long-form big numbers: one or two values that count up, each with a unit and a label.
+
+- Required props: `items`
+- Defaults: none
+- Landscape only (16:9 long-form); styled by the brand's long-form look
+- Track: 4
+
+```text
+Long-form big number card: one or two numbers that count up side by side, each with a unit and a
+label, centred. Numbers are shown in the brand locale with the decimals written in the value.
+props: items (1 or 2 of { value (a number), unit, label }).
+Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
+```
+
+## lf-spec
+
+Long-form spec sheet: up to six label and value rows with an optional title.
+
+- Required props: `rows`
+- Defaults: none
+- Landscape only (16:9 long-form); styled by the brand's long-form look
+- Track: 4
+
+```text
+Long-form spec rows: an optional title and up to six label / value rows, on the side away from the
+look's name corner (props.side "left" or "right" overrides), vertically centred.
+props: rows (1 to 6 of { k (label), v (value) }), title, side.
+Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
+```
+
+## lf-compare
+
+Long-form compare: two titled columns of up to six rows, side by side.
+
+- Required props: `left`, `right`
+- Defaults: none
+- Landscape only (16:9 long-form); styled by the brand's long-form look
+- Track: 4
+
+```text
+Long-form side-by-side compare: two columns, each with a title and up to six rows, centred. The
+right-hand title takes the look's accent colour.
+props: left, right (each { title, rows: 1 to 6 short texts }).
+Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
+```
+
+## lf-correction
+
+Long-form correction pill: a small heading, the corrected fact and an optional note.
+
+- Required props: `text`
+- Defaults: `{"label":"Correction"}`
+- Landscape only (16:9 long-form); styled by the brand's long-form look
+- Track: 7
+
+```text
+Long-form correction pill: puts a mistake right on screen. Same side as the look's name corner,
+in the other vertical corner, so it never covers a name card; props.corner (bl br tl tr) overrides.
+props: text (the right fact), note (small line under it), label (small heading, default "Correction"), corner.
+Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
+```
+
+## lf-price
+
+Long-form price pill: the price and where it comes from.
+
+- Required props: `value`
+- Defaults: none
+- Landscape only (16:9 long-form); styled by the brand's long-form look
+- Track: 7
+
+```text
+Long-form price / source pill. Same side as the look's name corner, in the other vertical corner,
+so it never covers a name card; props.corner (bl br tl tr) overrides.
+props: value (the price as written, e.g. "$2,999"), source (where it is from), label (small
+heading above, default none), corner.
+Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
+```
+
+## lf-skip
+
+Long-form time-skip card: a spinning clock and wording such as "20 minutes later".
+
+- Required props: none
+- Defaults: `{"label":"Later"}`
+- Landscape only (16:9 long-form); styled by the brand's long-form look
+- Track: 4
+
+```text
+Long-form time-skip card: a small clock that spins once and the skip wording, centred.
+props: label (the wording, e.g. "20 minutes later"; the cards step passes the saved wording;
+default "Later").
+Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
+```
+
+## lf-endscreen
+
+Long-form end screen: opaque look background, two 16:9 element boxes and a subscribe circle.
+
+- Required props: none
+- Defaults: none
+- Landscape only (16:9 long-form); styled by the brand's long-form look
+- Track: 3
+
+```text
+Long-form end screen: fills the whole frame with the look's background (solid from its first frame,
+so YouTube's end-screen elements sit on an opaque picture), with two 16:9 boxes, each a third of the
+frame wide, and a subscribe circle laid out inside the title-safe box. The boxes are outlines for
+YouTube's video elements to sit on. It stays to its last frame.
+props: title (optional line above the boxes, e.g. "Watch next").
+Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
 ```

@@ -12,6 +12,9 @@
 //     brollRequired: true,      // optional: the item must carry a b-roll file (cutaway)
 //     assets(props) -> [paths], // optional: image files named in props (receipt image, igpost slides); validated
 //                               //   to exist, staged once, and looked up in render with ctx.asset(path)
+//     orientation: 'landscape', // optional: a 16:9 long-form card (lf-*): refused on vertical timelines, and
+//                               //   every card without it is refused on landscape timelines
+//     file: 'landscape/x.mjs',  // optional: source file under components/ when it is not <name>.mjs (docs)
 //     render(item, ctx) -> { html, js, warnings? },
 //   }
 //   item = {component, start, end, props (defaults merged), idx, broll?, brollStart?, credit?, hideCaptions?}
@@ -76,7 +79,21 @@ import wanted from './wanted.mjs';
 import mission from './mission.mjs';
 import lowerthird from './lowerthird.mjs';
 import timer from './timer.mjs';
+import lfName from './landscape/name.mjs';
+import lfCallout from './landscape/callout.mjs';
+import lfChapter from './landscape/chapter.mjs';
+import lfBignum from './landscape/bignum.mjs';
+import lfSpec from './landscape/spec.mjs';
+import lfCompare from './landscape/compare.mjs';
+import lfCorrection from './landscape/correction.mjs';
+import lfPrice from './landscape/price.mjs';
+import lfSkip from './landscape/skip.mjs';
+import lfEndscreen from './landscape/endscreen.mjs';
 
 export const COMPONENTS = { hook, sticker, toptitle, tag, stamp, stat, quote, series, versus, checklist, endcard, poll, step,
   beat, receipt, chart, cutaway, appgrid, ios, igpost, wave, tap,
-  gtatitle, wanted, mission, lowerthird, timer };
+  gtatitle, wanted, mission, lowerthird, timer,
+  // Landscape (16:9 long-form) cards: only on timelines with "orientation": "landscape"; they read the
+  // brand's long-form look (ctx.look, --lf-* CSS variables in styles/landscape.css). Files in landscape/.
+  'lf-name': lfName, 'lf-callout': lfCallout, 'lf-chapter': lfChapter, 'lf-bignum': lfBignum, 'lf-spec': lfSpec,
+  'lf-compare': lfCompare, 'lf-correction': lfCorrection, 'lf-price': lfPrice, 'lf-skip': lfSkip, 'lf-endscreen': lfEndscreen };

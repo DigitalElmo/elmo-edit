@@ -132,7 +132,7 @@ test('no reel copy leaks in when optional text is omitted', () => {
   assert.doesNotMatch(run('series', { title: 'T' }).html, /sr-ep|sr-kick/);
   assert.doesNotMatch(run('checklist', { items: ['a'] }).html, /cl-title|cl-tag/);
   assert.doesNotMatch(run('poll', { choices: ['a', 'b'] }).html, /pl-cta|pl-tag/);
-  const src = readdirSync(join(ROOT, 'kit', 'graphics', 'components')).map((f) => readFileSync(join(ROOT, 'kit', 'graphics', 'components', f), 'utf8')).join('\n');
+  const src = readdirSync(join(ROOT, 'kit', 'graphics', 'components'), { recursive: true }).filter((f) => f.endsWith('.mjs')).map((f) => readFileSync(join(ROOT, 'kit', 'graphics', 'components', f), 'utf8')).join('\n');
   for (const bad of ['CANCEL YOUR', 'ADOBE', 'uBlock', 'FIREFOX', 'CHROME', 'Settlement', 'QUICK FIX', 'privacy', 'Comment below', "I'll send"]) {
     assert.ok(!src.includes(bad), `reel copy "${bad}" found in components`);
   }

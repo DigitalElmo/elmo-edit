@@ -79,6 +79,8 @@ async function background(bg, opts, q, duration) {
 // panel "sunset") loads the accent pack for its palette.
 export function componentCss(used, { split = false, sunset = false } = {}) {
   const parts = [readFileSync(join(HERE, 'styles', 'base.css'), 'utf8')];
+  // Landscape (lf-*) cards share one stylesheet, authored on the 1920 grid.
+  if (used.some((name) => COMPONENTS[name]?.orientation === 'landscape')) parts.push(readFileSync(join(HERE, 'styles', 'landscape.css'), 'utf8'));
   const packs = [...new Set([...used.map((name) => COMPONENTS[name]?.pack), sunset ? 'accent' : null].filter(Boolean))];
   for (const pack of packs) parts.push(readFileSync(join(HERE, 'styles', 'packs', `${pack}.css`), 'utf8'));
   if (split || used.includes('igpost')) parts.push(readFileSync(join(HERE, 'styles', 'split.css'), 'utf8'));

@@ -363,7 +363,7 @@ test('styles: the pack palette is the only place hex colours live; components us
   for (const name of ['gtatitle', 'wanted', 'mission']) assert.match(readFileSync(join(dir, `${name}.css`), 'utf8'), /var\(--accent-/, name);
   // the same rule over every component source: no hex literal anywhere in components/*.mjs
   const cdir = join(ROOT, 'kit', 'graphics', 'components');
-  for (const f of readdirSync(cdir)) assert.doesNotMatch(readFileSync(join(cdir, f), 'utf8').replace(/\/\/.*$/gm, ''), HEX, f);
+  for (const f of readdirSync(cdir, { recursive: true }).filter((x) => x.endsWith('.mjs'))) assert.doesNotMatch(readFileSync(join(cdir, f), 'utf8').replace(/\/\/.*$/gm, ''), HEX, f);
   // every css file under styles: hex only inside the one declared palette block
   const all = [];
   const walk = (d) => readdirSync(d, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(join(d, e.name)) : e.name.endsWith('.css') && all.push(join(d, e.name))));

@@ -285,7 +285,8 @@ const FONT_FORMATS = { '.woff2': 'woff2', '.woff': 'woff', '.ttf': 'truetype', '
 const cssString = (s) => `'${String(s).replace(/[\\']/g, '\\$&')}'`;
 
 // CSS custom properties and @font-face rules for a page. K scales design px to canvas px.
-// orientation 'landscape' (K = width / 1920) also emits the long-form look as --lf-* variables, sets
+// orientation 'landscape' (K = width / 1920) also emits the long-form look as --lf-* variables (plus
+// --lf-bg-solid, the bg without any see-through part, and --lf-weight-*), sets
 // --safe-l / --safe-w to the title-safe box (titleSafe: the timeline's box in canvas px, used as written;
 // default LANDSCAPE.titleSafe scaled by K) and bundles the look's fonts; it throws NO_LOOK_MESSAGE
 // when the brand has no look. Any other orientation is the vertical output, unchanged.
@@ -303,11 +304,15 @@ export function brandCss(brand, { K = 1, orientation, titleSafe } = {}) {
     : [`--safe-l:${px(safeLeft(brand))}`, `--safe-w:${px(brand.layout.safeWidth)}`];
   const lf = landscape
     ? [
-      `--lf-bg:${look.colours.bg}`, `--lf-ink:${look.colours.ink}`, `--lf-accent:${look.colours.accent}`, `--lf-panel-bg:${look.colours.panelBg}`,
+      `--lf-bg:${look.colours.bg}`, `--lf-bg-solid:${look.colours.bg.slice(0, 7)}`, `--lf-ink:${look.colours.ink}`, `--lf-accent:${look.colours.accent}`, `--lf-panel-bg:${look.colours.panelBg}`,
       `--lf-font-display:${q(look.fonts.display.family)}, sans-serif`,
       `--lf-font-body:${q(look.fonts.body.family)}, sans-serif`,
       `--lf-font-mono:${q(look.fonts.mono.family)}, monospace`,
       `--lf-radius:${px(look.panel.radius)}`, `--lf-border:${px(look.panel.border)}`, `--lf-blur:${px(look.panel.blur)}`,
+      // Weights the look actually bundles: display and mono at their heaviest, body text at its lightest
+      // (body-strong at its heaviest), so the browser never fakes a bold.
+      `--lf-weight-display:${Math.max(...look.fonts.display.weights)}`, `--lf-weight-body:${Math.min(...look.fonts.body.weights)}`,
+      `--lf-weight-body-strong:${Math.max(...look.fonts.body.weights)}`, `--lf-weight-mono:${Math.max(...look.fonts.mono.weights)}`,
     ]
     : [];
   const root = [

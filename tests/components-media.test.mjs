@@ -415,7 +415,7 @@ test('no reel copy leaks in when optional text is omitted; none in the component
   assert.doesNotMatch(run('wave', { env: ENV }).html, /Takeout|Audio file/);
   assert.doesNotMatch(run('beat', { name: 'N' }).html, /Name|0\d \/ 0\d/);
   const dir = join(ROOT, 'kit', 'graphics', 'components');
-  const src = readdirSync(dir).map((f) => readFileSync(join(dir, f), 'utf8')).join('\n');
+  const src = readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.mjs')).map((f) => readFileSync(join(dir, f), 'utf8')).join('\n');
   for (const bad of ['fairworkgovau', 'Takeout', 'PhotoCraft', 'Photoshop', 'Replace all of Adobe', 'FREE · OPEN SOURCE', 'Free alternatives', 'Tag"', 'Title"']) {
     assert.ok(!src.includes(bad), `reel copy "${bad}" found in components`);
   }

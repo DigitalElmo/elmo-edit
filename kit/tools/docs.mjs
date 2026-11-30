@@ -48,12 +48,15 @@ export function generate(components = COMPONENTS) {
     'on a clip wider than 1080, multiply a 1080-grid position by width / 1080.',
     'Brand colour names for colour props: ink, primary, highlight, alert, good, paper, key, text.',
     'Times called "absolute" (at, followAt, fillAt, tap, steps[].at) are timeline seconds, not seconds into the item.',
+    'Components named lf-... are landscape (16:9 long-form) cards: they only go on a timeline with "orientation": "landscape",',
+    'their sizes are 1920-grid design px, and every colour, font, shape and motion comes from the brand\'s long-form look',
+    '(longform.look). Reel cards are refused on landscape timelines and lf cards on vertical ones.',
     '',
     `Components (${Object.keys(components).length}): ${Object.keys(components).join(', ')}.`,
     '',
   ];
   for (const [name, c] of Object.entries(components)) {
-    const src = readFileSync(join(COMP_DIR, `${name}.mjs`), 'utf8');
+    const src = readFileSync(join(COMP_DIR, c.file ?? `${name}.mjs`), 'utf8');
     parts.push(`## ${name}`, '');
     if (c.summary) parts.push(c.summary, '');
     parts.push(`- Required props: ${c.requires.length ? c.requires.map(code).join(', ') : 'none'}`);
@@ -61,6 +64,7 @@ export function generate(components = COMPONENTS) {
     if (c.broll) parts.push(`- B-roll: ${c.broll === 'full' ? 'fills the canvas' : '16:9 window'}${c.brollRequired ? ' (required: set `broll` on the item)' : ' (optional `broll` on the item)'}`);
     if (typeof c.assets === 'function') parts.push('- Image files named in props are checked to exist and staged (paths relative to the timeline)');
     if (c.pack) parts.push(`- Style pack: ${c.pack} (uses the brand accent font)`);
+    if (c.orientation === 'landscape') parts.push('- Landscape only (16:9 long-form); styled by the brand\'s long-form look');
     parts.push(`- Track: ${c.track}`);
     const notes = notesOf(src);
     if (notes) parts.push('', '```text', notes, '```');

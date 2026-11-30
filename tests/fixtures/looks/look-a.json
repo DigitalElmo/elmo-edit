@@ -1,0 +1,12 @@
+{
+  "name": "Test A: dark boxes that slide",
+  "panel": { "shape": "box", "radius": 18, "border": 3, "blur": 28 },
+  "colours": { "bg": "#0B1220", "ink": "#F2F4F8", "accent": "#36C5F0", "panelBg": "#0B1220D9" },
+  "fonts": {
+    "display": { "family": "Inter Tight", "package": "inter-tight", "weights": [800] },
+    "body": { "family": "Inter", "package": "inter", "weights": [500, 700] },
+    "mono": { "family": "JetBrains Mono", "package": "jetbrains-mono", "weights": [700] }
+  },
+  "motion": "slide",
+  "positions": { "name": "bl", "chapter": "left" }
+}

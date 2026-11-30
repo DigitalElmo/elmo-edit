@@ -1,0 +1,12 @@
+{
+  "name": "Test B: light bars that wipe",
+  "panel": { "shape": "bar", "radius": 0, "border": 0, "blur": 0 },
+  "colours": { "bg": "#FFF7E8", "ink": "#1D1A16", "accent": "#E4572E", "panelBg": "#FFF7E8" },
+  "fonts": {
+    "display": { "family": "Anton", "package": "anton", "weights": [400] },
+    "body": { "family": "Inter", "package": "inter", "weights": [500] },
+    "mono": { "family": "JetBrains Mono", "package": "jetbrains-mono", "weights": [700] }
+  },
+  "motion": "wipe",
+  "positions": { "name": "tr", "chapter": "centre" }
+}

@@ -23,6 +23,17 @@ export function validateTimeline(T, COMPONENTS, { baseDir = process.cwd() } = {}
       return;
     }
     const label = `item ${i} (${name})`;
+    const landscapeCard = comp.orientation === 'landscape';
+    const landscapeTimeline = T.orientation === 'landscape';
+    if (landscapeCard && !landscapeTimeline) {
+      errs.push(`${label}: this is a landscape (16:9) card, but the timeline is vertical; add "orientation": "landscape" to the timeline or use a reel card`);
+      return;
+    }
+    if (!landscapeCard && landscapeTimeline) {
+      const lf = Object.keys(COMPONENTS).filter((k) => COMPONENTS[k].orientation === 'landscape');
+      errs.push(`${label}: this is a vertical reel card and would be squashed on a landscape timeline; use an lf- card (${lf.join(', ')})`);
+      return;
+    }
     const { start, end } = it;
     if (!Number.isFinite(start) || !Number.isFinite(end)) {
       errs.push(`${label}: start and end must be numbers of seconds`);

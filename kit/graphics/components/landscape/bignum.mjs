@@ -1,0 +1,37 @@
+// Long-form big number card: one or two numbers that count up side by side, each with a unit and a
+// label, centred. Numbers are shown in the brand locale with the decimals written in the value.
+// props: items (1 or 2 of { value (a number), unit, label }).
+// Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
+import { lfBase, area, card, motion, countUp, decimalsOf, formatNum, listProp } from './look.mjs';
+
+const isNum = (v) => v != null && v !== '' && Number.isFinite(Number(v));
+
+export default {
+  name: 'lf-bignum',
+  ...lfBase('bignum'),
+  summary: 'Long-form big numbers: one or two values that count up, each with a unit and a label.',
+  track: 4,
+  requires: ['items'],
+  defaults: {},
+  validate(p) {
+    const errs = listProp(p.items, 'items', 1, 2, 'numbers');
+    if (errs.length) return errs;
+    p.items.forEach((it, i) => {
+      if (!isNum(it?.value)) errs.push(`items[${i}].value must be a number, got ${JSON.stringify(it?.value)}`);
+    });
+    return errs;
+  },
+  render(item, ctx) {
+    const { props: p, start, end } = item;
+    const { esc, sel, brand } = ctx;
+    const js = motion(ctx, `${sel} .lf-card`, start, end);
+    const nums = p.items.map((it, i) => {
+      const value = Number(it.value);
+      const dec = decimalsOf(it.value);
+      js.push(countUp(ctx, `${sel} .lf-num-${i} .lf-num-v`, value, { decimals: dec, start: start + 0.25 + i * 0.12 }));
+      return `<div class="lf-num lf-num-${i} lf-in"><div class="lf-num-line"><span class="lf-num-v">${esc(formatNum(0, dec, brand.locale))}</span>${it.unit ? `<span class="lf-num-u">${esc(it.unit)}</span>` : ''}</div>${it.label ? `<div class="lf-num-l">${esc(it.label)}</div>` : ''}</div>`;
+    });
+    const html = area(ctx, 'centre', card(ctx, 'lf-bignum', `<div class="lf-nums">${nums.join('')}</div>`));
+    return { html, js: js.join('\n') };
+  },
+};
