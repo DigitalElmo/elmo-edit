@@ -4,8 +4,8 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bedDb, joinLeftovers, joinsFromLaid, issueMessage, parseRms, parsePgm, alphaCheck, endScreenCard } from '../kit/tools/lib/qa.mjs';
-import { musicLevel, qa, main } from '../kit/tools/longform.mjs';
-import { layout } from '../kit/tools/lib/longform.mjs';
+import { musicLevel, qa, main, musicResolver } from '../kit/tools/longform.mjs';
+import { layout, mixGraph } from '../kit/tools/lib/longform.mjs';
 
 const w = (text, start, end) => ({ w: text, start, end });
 const quiet = () => {};
@@ -20,14 +20,14 @@ test('bedDb(-12) = -19.5 and rounds to half a dB', () => {
   assert.throws(() => bedDb(NaN), /measure/);
 });
 
-test('joinLeftovers finds the 0.7 s "...ian gets" fragment right after a cut', () => {
-  const words = [w('so', 8.0, 8.2), w('that', 8.2, 8.5), w('ian', 10.05, 10.4), w('gets', 10.4, 10.75), w('Right', 11.8, 12.1), w('then', 12.1, 12.4), w('we', 12.4, 12.6), w('go', 12.6, 12.9)];
+test('joinLeftovers finds the 0.7 s "...ian gets you" fragment right after a cut', () => {
+  const words = [w('so', 8.0, 8.2), w('that', 8.2, 8.5), w('ian', 10.05, 10.4), w('gets', 10.4, 10.55), w('you', 10.55, 10.75), w('Right', 11.8, 12.1), w('then', 12.1, 12.4), w('we', 12.4, 12.6), w('go', 12.6, 12.9)];
   const issues = joinLeftovers(words, [10]);
   assert.equal(issues.length, 1);
   assert.equal(issues[0].type, 'fragment');
   assert.equal(issues[0].side, 'after');
-  assert.equal(issues[0].text, 'ian gets');
-  assert.match(issueMessage(issues[0]), /At 0:10 there's a leftover '\.\.\.ian gets' right after a cut — trim it\?/);
+  assert.equal(issues[0].text, 'ian gets you');
+  assert.match(issueMessage(issues[0]), /At 0:10 there's a leftover '\.\.\.ian gets you' right after a cut — trim it\?/);
 });
 
 test('joinLeftovers finds a fragment just before a cut, and ignores whole phrases and far words', () => {
@@ -200,4 +200,23 @@ test('CLI: qa with the model missing prints the download question and exits 2; m
     console.error = orig;
     if (prev === undefined) delete process.env.ELMO_WHISPER_MODEL; else process.env.ELMO_WHISPER_MODEL = prev;
   }
+});
+
+test('sfx bare names still go through resolveSfx even when a same-named file sits beside edit.json; music prefers the beside file', () => {
+  const { dir } = fixture();
+  writeFileSync(join(dir, 'whoosh.wav'), 'x');
+  writeFileSync(join(dir, 'bed.mp3'), 'x');
+  const edit = { master: 'a', cams: {}, segments: [], music: [{ file: 'bed.mp3', start: 0, end: 5 }], sfx: [{ t: 1, file: 'whoosh.wav' }] };
+  const calls = [];
+  const { inputs } = mixGraph(edit, { voice: 'v.wav', norm: null, total: 5, resolveFile: (f) => { calls.push(f); return `sfx:${f}`; }, resolveMusic: musicResolver(dir) });
+  assert.deepEqual(calls, ['whoosh.wav']);
+  assert.ok(inputs.flat().includes(join(dir, 'bed.mp3')));
+  assert.ok(inputs.flat().includes('sfx:whoosh.wav'));
+});
+
+test('subs --final reads edit-time words as they are', async () => {
+  const { dir, editPath } = fixture();
+  writeFileSync(join(dir, 'final.json'), JSON.stringify([w('hello', 1, 1.4), w('world', 1.4, 1.9)]));
+  assert.equal(await main(['subs', '--edit', editPath, '--words', join(dir, 'final.json'), '--final']), 0);
+  assert.match(readFileSync(join(dir, 'T.srt'), 'utf8'), /hello world/);
 });

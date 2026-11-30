@@ -438,7 +438,7 @@ export function voiceGraph(edit, laid, fps) {
 
 // Final mix: normalised voice + music beds (ducked under the voice) + SFX, limited. Returns inputs + graph -> [mix].
 // voice: path to the voice wav; norm: loudnorm measurement of it (two-pass), target -14 LUFS.
-export function mixGraph(edit, { voice, norm, total, resolveFile = (f) => f }) {
+export function mixGraph(edit, { voice, norm, total, resolveFile = (f) => f, resolveMusic = resolveFile }) {
   const inputs = [['-i', voice]];
   const g = [];
   const ln = norm
@@ -452,7 +452,7 @@ export function mixGraph(edit, { voice, norm, total, resolveFile = (f) => f }) {
   music.forEach((m, k) => {
     const i = inputs.length;
     const len = Number(m.end) - Number(m.start);
-    inputs.push(['-ss', n6(m.from ?? 0), '-t', n6(len), '-i', resolveFile(m.file)]);
+    inputs.push(['-ss', n6(m.from ?? 0), '-t', n6(len), '-i', resolveMusic(m.file)]);
     const fi = Number(m.fadeIn ?? 1);
     const fo = Number(m.fadeOut ?? 2);
     g.push(`[${i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${Number(m.db ?? -20)}dB,afade=t=in:d=${n6(fi)},afade=t=out:st=${n6(Math.max(0, len - fo))}:d=${n6(fo)},adelay=${Math.round(Number(m.start) * 1000)}:all=1,apad=whole_dur=${n6(total)}[m${k}]`);

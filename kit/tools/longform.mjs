@@ -180,12 +180,10 @@ export function segmentsFromCutlist(edit, cutlist) {
 }
 
 const relTo = (base, f) => (isAbsolute(f) ? f : resolve(base, f));
-// Music and sound-effect files: a bare sound name comes from the sfx folders, anything else is relative to edit.json.
-// A bare name that sits beside edit.json is used from there first.
-const fileResolver = (base) => (f) => {
-  if (/\.(wav|mp3|m4a|aac|flac|ogg)$/i.test(f) && !/[\\/]/.test(f) && !existsSync(relTo(base, f))) return resolveSfx(f, base);
-  return relTo(base, f);
-};
+// Sound effects: a bare sound name comes from the sfx folders, anything else is relative to edit.json.
+const fileResolver = (base) => (f) => (/\.(wav|mp3|m4a|aac|flac|ogg)$/i.test(f) && !/[\\/]/.test(f) ? resolveSfx(f, base) : relTo(base, f));
+// Music beds are the user's own files: a bare name beside edit.json wins, else the same rule as sound effects.
+export const musicResolver = (base) => (f) => (!/[\\/]/.test(f) && existsSync(relTo(base, f)) ? relTo(base, f) : fileResolver(base)(f));
 
 async function prepare(editPath) {
   const edit = readJson(editPath);
@@ -262,7 +260,7 @@ export async function encode({ edit: editPath = 'edit.json', draft = false, out,
   const norm = await loudness(voice);
   const mixWav = join(work, 'mix.wav');
   const resolveFile = fileResolver(base);
-  const mg = mixGraph(edit, { voice, norm, total, resolveFile });
+  const mg = mixGraph(edit, { voice, norm, total, resolveFile, resolveMusic: musicResolver(base) });
   const ms = writeFilterScript(work, 'mix.txt', mg.graph);
   await run(['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', ...mg.inputs.flat(), '-/filter_complex', ms, '-map', '[mix]', '-c:a', 'pcm_s24le', mixWav]);
   log(`sound done (${((Date.now() - t0) / 1000).toFixed(0)}s): voice measured ${norm.I.toFixed(1)} LUFS, normalised to -14`);
@@ -386,7 +384,7 @@ export async function musicLevel({ edit: editPath = 'edit.json', log = console.l
   if (!existsSync(editPath)) throw new Error(`I can't find edit.json at ${editPath}.`);
   const edit = readJson(editPath);
   const base = dirname(editPath);
-  const resolveFile = fileResolver(base);
+  const resolveFile = musicResolver(base);
   const beds = edit.music ?? [];
   const results = [];
   for (const [k, m] of beds.entries()) {
@@ -417,6 +415,10 @@ async function lastFrameAlpha(file) {
   const work = mkdtempSync(join(tmpdir(), 'elmo-alpha-'));
   try {
     const out = join(work, 'a.pgm');
+    const info = await probe(file).catch(() => { throw new Error(`I couldn't read the end screen file ${file} to check it.`); });
+    if (!/^(yuva|rgba|bgra|argb|abgr|gbrap|ya\d|pal8)/.test(info.pixFmt ?? '')) {
+      return { opaque: true, minAlpha: 255, noAlpha: true };
+    }
     try {
       await run(['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', '-sseof', '-0.5', '-i', file, '-vf', 'alphaextract,format=gray', '-update', '1', '-f', 'image2', out]);
     } catch { throw new Error(`I couldn't read the end screen file ${file} to check it.`); }
@@ -473,7 +475,7 @@ export async function qa({ edit: editPath = 'edit.json', file, brand, language, 
     if (card) {
       const a = await alphaFn(cardFile);
       endScreen = { found: true, file: latest.file, start: latest.start, ...a };
-      log(a.opaque
+      log(a.noAlpha ? 'The end screen has no see-through part at all (it is a plain picture or video), so it is solid.' : a.opaque
         ? `The end screen is solid (nothing see-through in the middle, lowest value ${a.minAlpha} of 255).`
         : `The end screen is see-through in the middle (lowest value ${a.minAlpha} of 255), so the video shows through it. Fix the card and re-render.`);
     }

@@ -42,7 +42,7 @@ export function joinsFromLaid(laid, edit) {
 
 // Words that look like a half-word left at a cut: a run of at most `maxWords` words lasting under `maxDur` seconds
 // that starts a phrase right after a join (or ends one right before it), or the same word on both sides of a join.
-export function joinLeftovers(words, joins, { window = 0.5, maxWords = 2, maxDur = 1, pause = 0.4 } = {}) {
+export function joinLeftovers(words, joins, { window = 0.5, maxWords = 3, maxDur = 1, pause = 0.4 } = {}) {
   const issues = [];
   const text = (run) => run.map((x) => x.w).join(' ');
   for (const j of joins) {

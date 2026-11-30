@@ -40,5 +40,10 @@ test('qa checks a real end-screen card: solid passes, see-through middle fails, 
   assert.equal(bad.endScreen.found, true);
   assert.equal(bad.endScreen.opaque, false);
   assert.ok(bad.endScreen.minAlpha < 250);
+  ff('-f', 'lavfi', '-i', 'color=c=white:s=64x64:d=1:r=25', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, 'plain.mp4'));
+  write('plain.mp4');
+  const plain = await run();
+  assert.equal(plain.endScreen.opaque, true);
+  assert.equal(plain.endScreen.noAlpha, true);
   await assert.rejects(() => qa({ edit: editPath, file: join(dir, 'mute.mp4'), log: () => {}, hasAudioFn: async (f) => (await import('../kit/tools/lib/ffmpeg.mjs')).probeAny(f).then((i) => i.hasAudio) }), /no sound/);
 });
