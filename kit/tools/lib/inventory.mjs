@@ -234,7 +234,7 @@ export function formatTable(files, { proxies = 0 } = {}) {
     const cam = e.role === 'still' ? 'photo' : (e.model ?? CAMERA_NAMES[e.family] ?? e.family);
     const words = e.flags.filter((f) => FLAG_WORDS[f]).map((f) => FLAG_WORDS[f]);
     if (e.test) words.unshift('looks like a test take');
-    if (e.chapters) words.unshift(`${e.chapters} files joined into one recording`);
+    if (e.chapters) words.unshift(`${Array.isArray(e.chapters) ? e.chapters.length : e.chapters} files joined into one recording`);
     if (e.role === 'unsupported' && e.note) words.push(e.note);
     return [e.name, cam, e.role === 'still' ? '' : clock(e.duration), words.join('; ')];
   });

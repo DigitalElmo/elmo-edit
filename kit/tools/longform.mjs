@@ -11,6 +11,8 @@
 //        "<TITLE>.srt" (YouTube subtitle file) + "<TITLE> - chapters.txt"
 //   node longform.mjs inventory <files or folders...> [--out inventory.json]
 //        works out what every file is (camera or recorder, anything special) and prints a table
+//   node longform.mjs join [--inventory inventory.json] [--out-dir joined]
+//        joins every chaptered recording (GoPro, DJI) into one file, without re-encoding or touching the originals
 //   node longform.mjs show [--edit edit.json]
 //   node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]
 //        long-form settings saved in <brand folder>/longform.json
@@ -26,6 +28,7 @@ import { sync } from './sync.mjs';
 import { loadBrand } from './lib/brand.mjs';
 import { readPrefs, writePrefs, setPref, learn, parseValue, get as getPref, FILE as PREFS_FILE } from './lib/prefs.mjs';
 import { inventory, formatTable } from './lib/inventory.mjs';
+import { joinInventory } from './lib/join.mjs';
 import { DEFAULT_ENCODE, fpsOf, layout, chunks, chunkGraph, chunkArgs, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
 
 export const USAGE = [
@@ -34,6 +37,7 @@ export const USAGE = [
   '       node longform.mjs encode [--edit edit.json] [--draft] [--out <file>] [--jobs N]',
   '       node longform.mjs subs --words cut/words.json [--edit edit.json]',
   '       node longform.mjs inventory <files or folders...> [--out inventory.json]',
+  '       node longform.mjs join [--inventory inventory.json] [--out-dir joined]',
   '       node longform.mjs show [--edit edit.json]',
   '       node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]',
 ].join('\n');
@@ -195,7 +199,7 @@ export async function main(argv) {
       options: {
         master: { type: 'string' }, cam: { type: 'string', multiple: true }, title: { type: 'string' }, out: { type: 'string' },
         edit: { type: 'string' }, cutlist: { type: 'string' }, words: { type: 'string' }, draft: { type: 'boolean' }, jobs: { type: 'string' },
-        brand: { type: 'string' }, note: { type: 'string' },
+        inventory: { type: 'string' }, 'out-dir': { type: 'string' }, brand: { type: 'string' }, note: { type: 'string' },
         help: { type: 'boolean' },
       },
       allowPositionals: sub === 'prefs' || sub === 'inventory',
@@ -239,6 +243,14 @@ export async function main(argv) {
       console.log(formatTable(inv.files, { proxies: inv.skippedProxies }));
       for (const q of inv.questions) console.log(`\nQuestion: ${q}`);
       console.log(`\nwrote ${outFile}`);
+    } else if (sub === 'join') {
+      const invFile = resolve(v.inventory ?? 'inventory.json');
+      if (!existsSync(invFile)) throw new Error("I can't find inventory.json. Run the inventory step first so I know which files to join.");
+      const inv = readJson(invFile);
+      const outDir = resolve(v['out-dir'] ?? join(dirname(invFile), 'joined'));
+      const r = await joinInventory(inv, outDir);
+      if (r.joined) writeFileSync(invFile, JSON.stringify(inv, null, 1));
+      console.log(r.joined ? `joined ${r.joined} recording(s); updated ${invFile}` : 'Nothing to join: no recording was split into several files.');
     } else if (sub === 'show') {
       const edit = readJson(editPath);
       const laid = layout(edit, fpsOf(edit).fps);
