@@ -20,6 +20,7 @@ export const commands = {
   looks: () => import('./looks.mjs'),
   asmr: () => import('./asmr.mjs'),
   separate: () => import('./separate.mjs'),
+  shot: () => import('./shot.mjs'),
 };
 
 export async function dispatch(argv) {

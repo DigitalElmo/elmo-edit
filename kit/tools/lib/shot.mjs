@@ -1,0 +1,229 @@
+// Screenshot grabber: pure helpers (classify, selectorFor, cleanupScript) + a small Chrome DevTools
+// driver (Node 22 global WebSocket + fetch, no dependencies). Never logs in, never keeps cookies:
+// every run uses a fresh temp profile that is deleted afterwards.
+import { spawn } from 'node:child_process';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+export const BLOCKED_MESSAGE = 'Instagram and TikTok block logged-out visitors; screenshot it on your phone and drop the file in';
+export const MAX_PAGE_HEIGHT = 6000;
+export const TIMEOUT_MS = 45_000;
+export const SCALE = 3;
+const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+
+export class ShotError extends Error {}
+
+const hostIs = (host, domain) => host === domain || host.endsWith(`.${domain}`);
+
+export function classify(url) {
+  let u;
+  try { u = new URL(url); } catch { return { site: 'blocked', reason: `"${url}" is not a web address I can open (it should start with https://)` }; }
+  if (!['http:', 'https:', 'file:'].includes(u.protocol)) return { site: 'blocked', reason: `I can only open web addresses (https://), not ${u.protocol}` };
+  const h = u.hostname.toLowerCase();
+  if (hostIs(h, 'instagram.com') || hostIs(h, 'tiktok.com')) return { site: 'blocked', reason: BLOCKED_MESSAGE };
+  if (hostIs(h, 'x.com') || hostIs(h, 'twitter.com')) return { site: 'x' };
+  if (hostIs(h, 'reddit.com')) return { site: 'reddit' };
+  return { site: 'web' };
+}
+
+// null = whole page. Otherwise { selector, index, hideChildren? }. Throws ShotError on a combination that makes no sense.
+export function selectorFor({ site, what, author, index = 0 }) {
+  if (what === 'page') return null;
+  if (what === 'comment') {
+    if (site !== 'reddit') throw new ShotError('Comment shots only work on Reddit. Use --what post or --what page here.');
+    if (!author) throw new ShotError('A comment shot needs --author <name> (whose comment to grab).');
+    const a = String(author).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    return { selector: `shreddit-comment[author="${a}"]`, index, hideChildren: true };
+  }
+  if (what === 'post') {
+    if (site === 'x') return { selector: 'article', index };
+    if (site === 'reddit') return { selector: 'shreddit-post', index };
+    throw new ShotError('Post shots only work on X or Reddit links. Use --what page for other sites.');
+  }
+  throw new ShotError(`Unknown --what "${what}": use page, post or comment.`);
+}
+
+// A JS expression (string) that removes cookie banners, sign-in dialogs and scrims, then restores
+// scrolling. Never removes the target (or anything holding it), html or body.
+export function cleanupScript(targetSelector = null) {
+  return `(() => {
+  const target = ${JSON.stringify(targetSelector)};
+  const keep = target ? Array.from(document.querySelectorAll(target)) : [];
+  const words = /(^|[\\s_-])(dialog|modal|cookie|cookies|consent|banner|scrim|backdrop|overlay|upsell|gdpr|paywall)([\\s_-]|$)|dialog|modal|cookie|consent|scrim|backdrop|overlay|upsell/i;
+  const roles = 'dialog,[role="dialog"],[role="alertdialog"],[aria-modal="true"],[role="banner"]';
+  const bad = new Set(document.querySelectorAll(roles));
+  document.querySelectorAll('[class],[id]').forEach((e) => {
+    const cls = typeof e.className === 'string' ? e.className : (e.getAttribute('class') || '');
+    if (words.test(cls + ' ' + (e.id || ''))) bad.add(e);
+  });
+  let removed = 0;
+  bad.forEach((e) => {
+    if (e === document.body || e === document.documentElement) return;
+    if (keep.some((k) => e === k || e.contains(k))) return;
+    e.remove(); removed++;
+  });
+  document.querySelectorAll('header,reddit-header-large').forEach((e) => {
+    if (!keep.some((k) => e.contains(k))) e.style.display = 'none';
+  });
+  for (const el of [document.documentElement, document.body]) {
+    el.style.setProperty('overflow', 'auto', 'important');
+    el.style.setProperty('position', 'static', 'important');
+    el.classList.remove('rpl-scroll-lock');
+  }
+  return removed;
+})()`;
+}
+
+export function parseDevtoolsUrl(stderr) {
+  return String(stderr).match(/DevTools listening on (ws:\/\/\S+)/)?.[1] ?? null;
+}
+
+export function shotMessage(raw, url) {
+  const r = String(raw);
+  if (/ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_INTERNET|ERR_ADDRESS|ERR_TIMED_OUT|ERR_SSL|ERR_CERT|ERR_FILE_NOT_FOUND|ERR_BLOCKED/.test(r)) {
+    return `I couldn't open ${url} (${r.replace(/^net::/, '')}). Check the link and your internet connection.`;
+  }
+  return `I couldn't open ${url} (${r}).`;
+}
+
+export async function chromePath() {
+  const { defaultHf } = await import('../doctor.mjs');
+  const r = await defaultHf(['browser', 'path']);
+  const p = r.code === 0 ? r.stdout.trim().split(/\r?\n/).filter(Boolean).pop() : '';
+  if (!p) throw new ShotError('I can\'t find the browser I use for screenshots. Run /elmo-edit:setup and it will get it for you.');
+  return p;
+}
+
+function launchChrome(chrome, profile) {
+  return new Promise((resolve, reject) => {
+    let child;
+    try {
+      child = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--hide-scrollbars', '--mute-audio', '--disable-extensions', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    } catch (e) { reject(new ShotError(`I couldn't start the screenshot browser (${e.message}). Run /elmo-edit:setup.`)); return; }
+    let buf = '';
+    const timer = setTimeout(() => reject(new ShotError('The screenshot browser did not start. Run /elmo-edit:setup to check it.')), 15_000);
+    child.on('error', (e) => { clearTimeout(timer); reject(new ShotError(`I couldn't start the screenshot browser (${e.message}). Run /elmo-edit:setup.`)); });
+    child.on('exit', () => { clearTimeout(timer); reject(new ShotError('The screenshot browser closed straight away. Run /elmo-edit:setup to check it.')); });
+    child.stderr.on('data', (d) => {
+      buf += d;
+      const ws = parseDevtoolsUrl(buf);
+      if (ws) { clearTimeout(timer); child.removeAllListeners('exit'); resolve({ child, ws }); }
+    });
+  });
+}
+
+function connect(wsUrl) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(wsUrl);
+    let id = 0;
+    const pending = new Map();
+    const listeners = [];
+    ws.onmessage = (ev) => {
+      const m = JSON.parse(ev.data);
+      if (m.id && pending.has(m.id)) {
+        const { res, rej } = pending.get(m.id); pending.delete(m.id);
+        if (m.error) rej(new Error(m.error.message)); else res(m.result);
+      } else if (m.method) listeners.forEach((l) => l(m));
+    };
+    ws.onerror = () => reject(new Error('could not connect to the browser'));
+    ws.onclose = () => { for (const { rej } of pending.values()) rej(new Error('browser closed')); pending.clear(); };
+    ws.onopen = () => resolve({
+      send: (method, params = {}) => new Promise((res, rej) => { const i = ++id; pending.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params })); }),
+      on: (fn) => listeners.push(fn),
+      close: () => { try { ws.close(); } catch { /* ignore */ } },
+    });
+  });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Page-level connection: connect straight to the page's own websocket from /json/list.
+async function pageSocket(ws) {
+  const port = new URL(ws).port;
+  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+  let page = list.find((t) => t.type === 'page');
+  if (!page) page = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
+  return connect(page.webSocketDebuggerUrl);
+}
+
+export async function takeShot({ url, out, what, author, index = 0, width = 430, dark = false, settleMs, timeoutMs = TIMEOUT_MS, chrome, warn = () => {}, selectorOverride = null }) {
+  const c = classify(url);
+  if (c.site === 'blocked') throw new ShotError(c.reason);
+  if (!what) what = c.site === 'web' ? 'page' : 'post';
+  const sel = selectorOverride ?? selectorFor({ site: c.site, what, author, index });
+  if (settleMs === undefined) settleMs = c.site === 'web' ? 1500 : 4000;
+  chrome = chrome ?? await chromePath();
+
+  const profile = mkdtempSync(join(tmpdir(), 'elmo-shot-'));
+  let child = null;
+  let page = null;
+  let timer;
+  const deadlineP = new Promise((_, rej) => { timer = setTimeout(() => rej(new ShotError(`That page didn't finish loading within ${Math.round(timeoutMs / 1000)} seconds, so I gave up. Check the link, or try again in a minute.`)), timeoutMs); });
+  const work = (async () => {
+    const launched = await launchChrome(chrome, profile);
+    child = launched.child;
+    page = await pageSocket(launched.ws);
+    const loaded = new Promise((res) => page.on((m) => { if (m.method === 'Page.loadEventFired') res(); }));
+    await page.send('Page.enable');
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height: 1300, deviceScaleFactor: SCALE, mobile: false });
+    await page.send('Emulation.setUserAgentOverride', { userAgent: UA });
+    if (dark) await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+    const nav = await page.send('Page.navigate', { url });
+    if (nav.errorText) throw new ShotError(shotMessage(nav.errorText, url));
+    await loaded;
+    await sleep(settleMs);
+    const ev = async (expression) => {
+      const r = await page.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+      return r.result.value;
+    };
+    await ev(cleanupScript(sel?.selector ?? null));
+    let clip;
+    if (!sel) {
+      const h = await ev('(() => { const b = document.body ? Math.ceil(document.body.getBoundingClientRect().bottom + window.scrollY) : 0; return b >= 100 ? b : Math.ceil(document.documentElement.scrollHeight); })()');
+      const height = Math.min(h, MAX_PAGE_HEIGHT);
+      if (h > MAX_PAGE_HEIGHT) warn(`The page is ${h} pixels tall, so I only captured the top ${MAX_PAGE_HEIGHT}.`);
+      clip = { x: 0, y: 0, width, height, scale: 1 };
+    } else {
+      // Posts and comments render late: look for the element for a few seconds.
+      const find = `(() => { const els = document.querySelectorAll(${JSON.stringify(sel.selector)}); return els.length; })()`;
+      let n = await ev(find);
+      for (let i = 0; n <= sel.index && i < 10; i++) { await sleep(1000); await ev(cleanupScript(sel.selector)); n = await ev(find); }
+      if (n <= sel.index) {
+        throw new ShotError(what === 'comment'
+          ? `I couldn't find a comment by ${author} on that page. Check the spelling, or the comment may be hidden behind a "more replies" link.`
+          : `I couldn't find the ${what} on that page. It may need a login, or the link may not point at a single ${c.site === 'x' ? 'post' : 'post'}.`);
+      }
+      const rect = await ev(`(() => {
+        const el = document.querySelectorAll(${JSON.stringify(sel.selector)})[${sel.index}];
+        ${sel.hideChildren ? `el.querySelectorAll(':scope shreddit-comment, :scope faceplate-partial, :scope [slot^="children"], :scope a[slot="more-comments-permalink"]').forEach((c) => { c.style.display = 'none'; });` : ''}
+        el.scrollIntoView({ block: 'start' });
+        const r = el.getBoundingClientRect();
+        return { x: r.left + window.scrollX, y: r.top + window.scrollY, width: r.width, height: r.height };
+      })()`);
+      if (!rect.width || !rect.height) throw new ShotError(`The ${what} on that page has no size (it didn't render). Try again in a minute.`);
+      clip = { ...rect, scale: 1 };
+    }
+    await sleep(300);
+    const shot = await page.send('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: true, fromSurface: true });
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, Buffer.from(shot.data, 'base64'));
+    return { out, what, site: c.site, width: Math.round(clip.width * SCALE), height: Math.round(clip.height * SCALE) };
+  })();
+  work.catch(() => {}); // a late failure after the deadline must not crash the process
+  try {
+    return await Promise.race([work, deadlineP]);
+  } catch (e) {
+    if (e instanceof ShotError) throw e;
+    throw new ShotError(`The screenshot failed: ${e.message}`);
+  } finally {
+    clearTimeout(timer);
+    try { page?.close(); } catch { /* ignore */ }
+    if (child && child.exitCode === null) {
+      child.kill('SIGKILL');
+      await new Promise((r) => { child.once('exit', r); setTimeout(r, 2000); });
+    }
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}

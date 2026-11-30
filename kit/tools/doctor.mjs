@@ -51,7 +51,7 @@ function execSafe(cmd, args, { timeout = 120_000 } = {}) {
   });
 }
 const defaultExec = (bin, args) => execSafe(bin, args);
-const defaultHf = (args) => { const c = hfCommand(args); return execSafe(c.cmd, c.args); };
+export const defaultHf = (args) => { const c = hfCommand(args); return execSafe(c.cmd, c.args); };
 
 export function parseFfmpegVersion(text) {
   const m = String(text).match(/^ff(?:mpeg|probe) version (\S+)/m);
