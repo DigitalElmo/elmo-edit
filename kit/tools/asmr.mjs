@@ -20,6 +20,7 @@ import { isMain } from '../graphics/engine/args.mjs';
 import { run, probeAny, loudness, writeFilterScript } from './lib/ffmpeg.mjs';
 import { safeTitle } from './lib/filtergraph.mjs';
 import { hdrCaps } from './encode.mjs';
+import { concatList } from './lib/join.mjs';
 import { decodePath } from './lib/sheets.mjs';
 import { streamPcm } from './lib/clipping.mjs';
 import { loadBrand } from './lib/brand.mjs';
@@ -308,7 +309,7 @@ export async function renderAsmr({ edit: editPath = 'edit.json', plan: planFile,
     files.push(file);
     at += n;
   }
-  writeFileSync(join(work, 'parts.txt'), files.map((f) => `file '${f.replaceAll("'", "'\\\\''")}'`).join('\n'));
+  writeFileSync(join(work, 'parts.txt'), concatList(files));
   await runStep([
     '-y', '-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'concat', '-safe', '0', '-i', join(work, 'parts.txt'), '-i', sound,
     '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-t', n6(total / fps), '-movflags', '+faststart', out,

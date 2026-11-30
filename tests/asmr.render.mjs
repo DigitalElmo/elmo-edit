@@ -1,7 +1,7 @@
 // ASMR reel: real ffmpeg runs on small synthetic shoots.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -213,4 +213,17 @@ test('a 14-shot plan renders in 3 parts (6 + 6 + 2) with the right total frames'
   assert.equal(r.frames, 350);
   assert.equal(frameCount(r.out), 350);
   assert.match(msgs.join('\n'), /14 shots in 3 parts/);
+});
+
+test("an edit folder with an apostrophe, a space and an accent still renders a 2-part plan", { timeout: 300_000 }, async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'elmo asmr ')), "Abdul's reel – café");
+  mkdirSync(dir);
+  ff('-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=20', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, 'over.mp4'));
+  wavWith(join(dir, 'mic.wav'), 20);
+  writeFileSync(join(dir, 'edit.json'), JSON.stringify({ title: 'Odd', fps: 25, cams: { over: { file: 'over.mp4' }, mic: { file: 'mic.wav' } }, segments: [] }));
+  const f = join(dir, 'plan.json');
+  writeFileSync(f, JSON.stringify({ cam: 'over', audio: 'mic', shots: Array.from({ length: 8 }, (_, i) => ({ start: i + 1, end: i + 1.8 })) }));
+  const r2 = await renderAsmr({ edit: join(dir, 'edit.json'), plan: f, draft: true, log() {} });
+  assert.equal(r2.chunks, 2);
+  assert.equal(frameCount(r2.out), 8 * 20);
 });
