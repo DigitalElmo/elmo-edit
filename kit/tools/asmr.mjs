@@ -174,12 +174,23 @@ async function pictureSetup(edit, name) {
   return { file, info, input: dec.input, tone: dec.chain.length ? dec.chain.join(',') : null };
 }
 
+// Frames each shot lasts. Picture and sound both use this, so they cannot drift apart across cuts.
+export const shotFrames = (s, fps) => Math.max(1, Math.round((s.end - s.start) * fps));
+
+// At most this many shots (so this many live decoders) in one ffmpeg run; chunks are joined by stream copy.
+export const CHUNK_SHOTS = 6;
+export function chunkShots(shots, size = CHUNK_SHOTS) {
+  const out = [];
+  for (let i = 0; i < shots.length; i += size) out.push(shots.slice(i, i + size));
+  return out;
+}
+
 // Per-shot input args + filter lines, joined with hard cuts into [vc]. crop=false is the small measuring picture.
 export function videoGraph({ edit, shots, pic, fps, fpsStr, size, camName, crop = true }) {
   const inputs = [], g = [], labels = [], frames = [];
   const cropW = 2 * Math.floor((pic.info.height * 9) / 32); // 1214 of 2160 (4:2:0 needs an even width)
   shots.forEach((s, i) => {
-    const n = Math.max(1, Math.round((s.end - s.start) * fps));
+    const n = shotFrames(s, fps);
     frames.push(n);
     const from = camTime(edit, camName, s.start);
     inputs.push([...pic.input, '-ss', n6(Math.max(0, from)), '-t', n6(n / fps + 0.5), '-i', pic.file]);
@@ -197,8 +208,14 @@ export function videoGraph({ edit, shots, pic, fps, fpsStr, size, camName, crop 
 
 // First pass of the colour steadying: one small frame per output frame, reduced to the surface's mean colour.
 async function measureSurface(edit, shots, pic, camName, fps, fpsStr, box, work) {
+  const means = [];
+  for (const [k, part] of chunkShots(shots).entries()) means.push(...await measureChunk(edit, part, pic, camName, fps, fpsStr, box, work, k));
+  return means;
+}
+
+async function measureChunk(edit, shots, pic, camName, fps, fpsStr, box, work, k) {
   const { inputs, g } = videoGraph({ edit, shots, pic, fps, fpsStr, size: [0, 0], camName, crop: false });
-  const script = writeFilterScript(work, 'measure.filter', g);
+  const script = writeFilterScript(work, `measure ${k}.filter`, g);
   const args = ['-v', 'error', '-nostdin', ...inputs.flat(), '-/filter_complex', script, '-map', '[vc]', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'];
   const bytes = 64 * 36 * 3, means = [];
   await new Promise((res, rej) => {
@@ -224,11 +241,9 @@ export async function renderAsmr({ edit: editPath = 'edit.json', plan: planFile,
   try { raw = readJson(planFile); } catch { throw new Error(`The ASMR plan ${planFile} isn't valid JSON, so I can't read it.`); }
   const { edit, base } = await loadEdit(editPath);
   // footage lengths for the range check
-  const durations = {};
-  for (const n of [raw?.cam, raw?.audio].filter((x) => x && edit.cams[x])) {
-    const c = edit.cams[n];
-    durations[n] = (await probeOrExplain(n === raw.audio ? (c.audio ?? c.file) : (c.cfr ?? c.file), `${n} camera`)).duration;
-  }
+  const durations = {}; // by role, so a camera used for both picture and sound is measured for each
+  if (raw?.cam && edit.cams[raw.cam]) durations.cam = (await probeOrExplain(edit.cams[raw.cam].cfr ?? edit.cams[raw.cam].file, `${raw.cam} camera's picture`)).duration;
+  if (raw?.audio && edit.cams[raw.audio]) durations.audio = (await probeOrExplain(edit.cams[raw.audio].audio ?? edit.cams[raw.audio].file, `${raw.audio} camera's sound`)).duration;
   const p = validatePlan(raw, { edit, durations });
   if (steadyArg) {
     const box = String(steadyArg).split(',').map(Number);
@@ -247,7 +262,7 @@ export async function renderAsmr({ edit: editPath = 'edit.json', plan: planFile,
   // 1. Sound: the one mic, light touch (compress the transients, limit, two-pass loudness). No denoise, gate or high-pass.
   const soundIn = [], sg = [];
   p.shots.forEach((s, i) => {
-    const dur = s.end - s.start;
+    const n = shotFrames(s, fps), dur = n / fps; // exactly as long as its picture
     soundIn.push(['-ss', n6(Math.max(0, camTime(edit, p.audio, s.start))), '-t', n6(dur + 0.2), '-i', snd.file]);
     sg.push(`[${i}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=duration=${n6(dur)},asetpts=PTS-STARTPTS,afade=t=in:d=0.015,afade=t=out:st=${n6(Math.max(0, dur - 0.015))}:d=0.015[a${i}]`);
   });
@@ -260,30 +275,47 @@ export async function renderAsmr({ edit: editPath = 'edit.json', plan: planFile,
   await runStep(['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', raw1, '-af', ln, '-c:a', 'pcm_f32le', sound], 'levelling the sound', {});
 
   // 2. Colour steadying (optional): measure, work out gains, apply per frame.
-  const { inputs, g, frames } = videoGraph({ edit, shots: p.shots, pic, fps, fpsStr, size, camName: p.cam });
-  let last = '[vc]null[v]';
+  let gains = null;
   if (p.steady) {
     log('Measuring the table colour frame by frame...');
-    const means = await measureSurface(edit, p.shots, pic, p.cam, fps, fpsStr, p.steady.box, work);
-    const gains = steadyGains(means, { fps });
-    writeFileSync(join(work, 'steady.cmd'), sendcmdScript(gains, fps));
-    const [r, gg, b] = gains[0].map((x) => x.toFixed(5));
-    last = `[vc]sendcmd=f=steady.cmd,scale=in_range=tv:in_color_matrix=bt709:out_range=full,format=gbrp,colorchannelmixer@st=rr=${r}:gg=${gg}:bb=${b},scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p[v]`;
+    gains = steadyGains(await measureSurface(edit, p.shots, pic, p.cam, fps, fpsStr, p.steady.box, work), { fps });
   }
-  g.push(last);
-  const total = frames.reduce((a, b) => a + b, 0);
+  // 3. Picture in chunks of a few shots (each shot is a live decoder), at final quality with closed GOPs, then joined by stream copy.
+  const parts = chunkShots(p.shots);
   const vq = draft ? ['-preset', 'veryfast', '-crf', '22'] : ['-preset', 'slow', '-crf', '12'];
-  log(`Rendering the picture (${p.shots.length} shot${p.shots.length === 1 ? '' : 's'}, ${(total / fps).toFixed(1)} s${draft ? ', draft' : ''})...`);
+  const total = p.shots.reduce((a, s) => a + shotFrames(s, fps), 0);
+  log(`Rendering the picture (${p.shots.length} shot${p.shots.length === 1 ? '' : 's'} in ${parts.length} part${parts.length === 1 ? '' : 's'}, ${(total / fps).toFixed(1)} s${draft ? ', draft' : ''})...`);
+  const files = [];
+  let at = 0;
+  for (const [k, part] of parts.entries()) {
+    const { inputs, g, frames } = videoGraph({ edit, shots: part, pic, fps, fpsStr, size, camName: p.cam });
+    const n = frames.reduce((x, y) => x + y, 0);
+    let last = '[vc]null[v]';
+    if (gains) {
+      const mine = gains.slice(at, at + n);
+      writeFileSync(join(work, `steady ${k}.cmd`), sendcmdScript(mine, fps));
+      const [r, gg, bb] = mine[0].map((x) => x.toFixed(5));
+      last = `[vc]sendcmd=f='steady ${k}.cmd',scale=in_range=tv:in_color_matrix=bt709:out_range=full,format=gbrp,colorchannelmixer@st=rr=${r}:gg=${gg}:bb=${bb},scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p[v]`;
+    }
+    g.push(last);
+    const file = join(work, `part ${k}.mp4`);
+    await runStep([
+      '-y', '-hide_banner', '-loglevel', 'error', '-nostdin', ...inputs.flat(),
+      '-/filter_complex', writeFilterScript(work, `video ${k}.filter`, g), '-map', '[v]', '-frames:v', String(n), '-an',
+      '-c:v', 'libx264', ...vq, '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-x264-params', 'open-gop=0',
+      '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-color_range', 'tv', file,
+    ], `rendering part ${k + 1} of ${parts.length}`, { cwd: work });
+    files.push(file);
+    at += n;
+  }
+  writeFileSync(join(work, 'parts.txt'), files.map((f) => `file '${f.replaceAll("'", "'\\\\''")}'`).join('\n'));
   await runStep([
-    '-y', '-hide_banner', '-loglevel', 'error', '-nostdin', ...inputs.flat(), '-i', sound,
-    '-/filter_complex', writeFilterScript(work, 'video.filter', g), '-map', '[v]', '-map', `${inputs.length}:a`,
-    '-frames:v', String(total), '-c:v', 'libx264', ...vq, '-profile:v', 'high', '-pix_fmt', 'yuv420p',
-    '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-color_range', 'tv',
-    '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-t', n6(total / fps), '-movflags', '+faststart', out,
-  ], 'rendering the picture', { cwd: work });
+    '-y', '-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'concat', '-safe', '0', '-i', join(work, 'parts.txt'), '-i', sound,
+    '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-t', n6(total / fps), '-movflags', '+faststart', out,
+  ], 'joining the parts', {});
   rmSync(raw1, { force: true });
   log(`wrote ${out} (${size[0]}x${size[1]}, ${(total / fps).toFixed(1)} s${draft ? ', DRAFT quality' : ''})`);
-  return { out, width: size[0], height: size[1], frames: total, seconds: total / fps, steady: Boolean(p.steady) };
+  return { out, width: size[0], height: size[1], chunks: parts.length, frames: total, seconds: total / fps, steady: Boolean(p.steady) };
 }
 
 // ---- check -----------------------------------------------------------------------------------------------------

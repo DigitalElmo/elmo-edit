@@ -148,7 +148,7 @@ test('colour steadying cuts the frame-to-frame colour spread on a clip whose col
   const dir = shoot({ drift: true });
   const mk = (steady) => {
     const f = join(dir, `plan-${steady ? 'steady' : 'plain'}.json`);
-    writeFileSync(f, JSON.stringify({ cam: 'over', audio: 'mic', shots: [{ start: 0, end: 4, window: [{ t: 0, x: 0.2 }] }, { start: 4, end: 8, window: [{ t: 4, x: 0.6 }] }], steady: steady ? { box: [0.1, 0.1, 0.8, 0.8] } : null }));
+    writeFileSync(f, JSON.stringify({ cam: 'over', audio: 'mic', shots: Array.from({ length: 8 }, (_, i) => ({ start: i, end: i + 1, window: [{ t: i, x: (i % 4) / 4 }] })), steady: steady ? { box: [0.1, 0.1, 0.8, 0.8] } : null }));
     return f;
   };
   const plain = await renderAsmr({ edit: join(dir, 'edit.json'), plan: mk(false), draft: true, log() {} });
@@ -156,6 +156,7 @@ test('colour steadying cuts the frame-to-frame colour spread on a clip whose col
   execFileSync('cp', [plain.out, plainCopy]);
   const steadied = await renderAsmr({ edit: join(dir, 'edit.json'), plan: mk(true), draft: true, log() {} });
   assert.equal(steadied.steady, true);
+  assert.equal(steadied.chunks, 2, 'eight shots go in two parts, each with its own slice of the gains');
   const a = colourSpread(meanColours(plainCopy)), b = colourSpread(meanColours(steadied.out));
   assert.ok(a > 12, `the test clip should drift (spread ${a})`);
   assert.ok(b < a / 3, `steadied spread ${b} should be well under a third of ${a}`);
@@ -167,4 +168,49 @@ test('a steady box with no table colour in it says so', async () => {
   const f = join(dir, 'p.json');
   writeFileSync(f, JSON.stringify({ cam: 'over', audio: 'mic', shots: [{ start: 1, end: 3 }], steady: { box: [0, 0, 0.02, 0.02] } }));
   await assert.rejects(renderAsmr({ edit: join(dir, 'edit.json'), plan: f, draft: true, log() {} }), /couldn't find any wood-coloured surface/);
+});
+
+const streamDur = (f, s) => Number(execFileSync('ffprobe', ['-v', 'error', '-select_streams', s, '-show_entries', 'stream=duration', '-of', 'csv=p=0', f]).toString().trim());
+
+test('12 shots of 1.37 s at 29.97 fps: sound and picture stay together across every cut', { timeout: 300_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo asmr av '));
+  ff('-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30000/1001:d=25', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, 'over.mp4'));
+  // a click every second at x.5 s on a quiet bed, so we can see where each shot's sound really lands
+  const r = rng(5), n = 48000 * 25, x = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) { x[i * 2] = x[i * 2 + 1] = 0.01 * r(); }
+  for (let k = 0; k < 25; k++) for (let j = 0; j < 144; j++) { const i = Math.round((k + 0.5) * 48000) + j; x[i * 2] = x[i * 2 + 1] = 0.8 * (j % 2 ? 1 : -1); }
+  writeFileSync(join(dir, 'mic.f32'), Buffer.from(x.buffer));
+  ff('-f', 'f32le', '-ar', '48000', '-ac', '2', '-i', join(dir, 'mic.f32'), join(dir, 'mic.wav'));
+  writeFileSync(join(dir, 'edit.json'), JSON.stringify({ title: 'AV', fps: '30000/1001', cams: { over: { file: 'over.mp4' }, mic: { file: 'mic.wav' } }, segments: [] }));
+  const shots = Array.from({ length: 12 }, (_, i) => ({ start: 1 + i * 1.9, end: 1 + i * 1.9 + 1.37 }));
+  const f = join(dir, 'plan.json');
+  writeFileSync(f, JSON.stringify({ cam: 'over', audio: 'mic', shots }));
+  const res = await renderAsmr({ edit: join(dir, 'edit.json'), plan: f, draft: true, log() {} });
+  assert.equal(res.frames, 12 * 41);
+  assert.equal(frameCount(res.out), 12 * 41);
+  const vd = streamDur(res.out, 'v:0'), ad = streamDur(res.out, 'a:0');
+  assert.ok(Math.abs(vd - ad) < 1024 / 48000 + 1e-3, `video ${vd}s vs audio ${ad}s`);
+  // every click sits where its shot's picture says it should
+  const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', res.out, '-vn', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-'], { maxBuffer: 1 << 28 });
+  const a = new Float32Array(raw.buffer, raw.byteOffset, raw.length / 4);
+  const peak = a.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  const hits = [];
+  for (let i = 0; i < a.length; i++) if (Math.abs(a[i]) > peak * 0.4 && (!hits.length || i / 48000 - hits.at(-1) > 0.05)) hits.push(i / 48000);
+  const fd = 41 * 1001 / 30000;
+  const expected = [];
+  shots.forEach((s, i) => { for (let k = 1; k < 26; k++) { const c = k + 0.5; if (c > s.start + 0.08 && c < s.start + fd - 0.08) expected.push(i * fd + (c - s.start)); } });
+  assert.ok(expected.length >= 10);
+  for (const e of expected) assert.ok(hits.some((h) => Math.abs(h - e) < 0.02), `no click near ${e.toFixed(3)}s (found ${hits.map((h) => h.toFixed(3)).join(' ')})`);
+});
+
+test('a 14-shot plan renders in 3 parts (6 + 6 + 2) with the right total frames', { timeout: 300_000 }, async () => {
+  const dir = shoot();
+  const f = join(dir, 'plan14.json');
+  writeFileSync(f, JSON.stringify({ cam: 'over', audio: 'mic', shots: Array.from({ length: 14 }, (_, i) => ({ start: i + 0.5, end: i + 1.5 })) }));
+  const msgs = [];
+  const r = await renderAsmr({ edit: join(dir, 'edit.json'), plan: f, draft: true, log: (m) => msgs.push(m) });
+  assert.equal(r.chunks, 3);
+  assert.equal(r.frames, 350);
+  assert.equal(frameCount(r.out), 350);
+  assert.match(msgs.join('\n'), /14 shots in 3 parts/);
 });

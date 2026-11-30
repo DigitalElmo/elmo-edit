@@ -74,7 +74,7 @@ test('under 30 s of quiet produces the plain offer (separate) or a plain no (ski
 
 test('talkingLine reads in plain English', () => {
   assert.equal(talkingLine({ start: 37.1, end: 37.6 }), 'You can hear talking at 0:37–0:38 — cut it?');
-  assert.equal(talkingLine({ start: 61, end: 64.2 }), 'You can hear talking at 1:01–1:04 — cut it?');
+  assert.equal(talkingLine({ start: 61, end: 64.2 }), 'You can hear talking at 1:01–1:05 — cut it?');
 });
 
 test('surfaceMean keeps wood and leaves skin out', () => {
@@ -113,7 +113,7 @@ test('windowExpr moves the crop between keyframes and stays inside the travel', 
 
 const edit = { cams: { a: { file: 'a.mp4', offset: 0 }, b: { file: 'b.wav', offset: 2 } } };
 test('validatePlan gives plain errors for a bad plan', () => {
-  const dur = { a: 100, b: 100 };
+  const dur = { cam: 100, audio: 100 };
   const ok = { cam: 'a', audio: 'b', shots: [{ start: 10, end: 14, window: [{ t: 10, x: 0.2 }] }] };
   assert.equal(validatePlan(ok, { edit, durations: dur }).shots.length, 1);
   assert.throws(() => validatePlan({ ...ok, cam: 'zzz' }, { edit, durations: dur }), /"zzz", which isn't a camera/);

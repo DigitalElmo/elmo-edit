@@ -151,7 +151,7 @@ export function shortMessage(total, talkOver) {
 const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 // "You can hear talking at 0:37–0:38 — cut it?" (end rounds up so a half-second burst never reads as an empty range)
 export function talkingLine(r) {
-  const a = mmss(r.start), b = mmss(Math.max(r.end, Math.floor(r.start) + 1));
+  const a = mmss(r.start), b = mmss(Math.max(Math.ceil(r.end - 1e-9), Math.floor(r.start) + 1));
   return `You can hear talking at ${a}${a === b ? '' : `–${b}`} — cut it?`;
 }
 
@@ -260,7 +260,7 @@ export function validatePlan(plan, { edit, durations }) {
     for (const [what, name] of [['picture', plan.cam], ['sound', plan.audio]]) {
       const c = edit.cams[name];
       const a = start - offsetAt(c, start), b = end - offsetAt(c, end);
-      const dur = durations[name];
+      const dur = durations[what === 'picture' ? 'cam' : 'audio']; // by role: the same camera can be both
       if (a < -1e-3 || b > dur + 1e-3) throw new Error(`${where} (${start}s to ${end}s) runs outside the ${name} ${what}: that camera only has footage from ${round2(offsetAt(c, 0))}s to ${round2(dur + offsetAt(c, dur))}s on the shoot clock.`);
     }
     return { start, end, window: win };
