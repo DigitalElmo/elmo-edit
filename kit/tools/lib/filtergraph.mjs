@@ -76,10 +76,23 @@ export function chooseHdrTier(hdr, caps = {}, { allowApprox = false } = {}) {
 }
 
 // HDR -> SDR bt709 tv-range chain for a tier. Returns {chain, warning, input} or null for SDR.
-export function hdrChain(hdr, { tier, range = 'tv' } = {}) {
+// Filters that turn a frame upright for a clip's rotation flag (degrees, as ffprobe reports it).
+// Needed on the VideoToolbox path: hardware frames skip ffmpeg's automatic rotation.
+export function rotateFilter(rotation) {
+  const r = ((Math.round(Number(rotation) || 0) % 360) + 360) % 360;
+  if (r === 180) return 'hflip,vflip';
+  if (r === 270) return 'transpose=1';
+  if (r === 90) return 'transpose=2';
+  return null;
+}
+
+export function hdrChain(hdr, { tier, range = 'tv', rotation = 0 } = {}) {
   if (!hdr || hdr === 'none' || tier === 'none') return null;
   if (tier === 'zscale') return { chain: ZSCALE_TONEMAP(hdr, range), warning: null, input: [] };
-  if (tier === 'videotoolbox') return { chain: VT_TONEMAP, warning: null, input: VT_INPUT };
+  if (tier === 'videotoolbox') {
+    const rot = rotateFilter(rotation);
+    return { chain: rot ? `${VT_TONEMAP},${rot}` : VT_TONEMAP, warning: null, input: VT_INPUT };
+  }
   const what = hdr === 'pq' ? 'PQ (HDR10) footage will look flat and washed out' : 'HLG highlights may clip and the picture may look too bright';
   return {
     chain: `colorspace=all=bt709:iall=bt2020:itrc=bt2020-10:irange=${range === 'pc' ? 'pc' : 'tv'}:range=tv:format=yuv420p`,
@@ -101,7 +114,7 @@ function colorArg(c) {
 
 export function buildFinalGraph(opts) {
   const {
-    source, audio, alpha = null, alphaSize = null, width: W, height: H, fps, range = 'tv', matrix = 'unknown',
+    source, audio, alpha = null, alphaSize = null, width: W, height: H, fps, range = 'tv', matrix = 'unknown', rotation = 0,
     segments, duration, split = null, ending = null, hflip = false, blur = [],
     hdr = 'none', hdrTier = 'none', sfx = [],
   } = opts;
@@ -116,7 +129,7 @@ export function buildFinalGraph(opts) {
   const between = (a, b) => `between(t,${n6(a - half)},${n6(b - half)})`;
   const enable = (spans) => spans.map(([a, b]) => between(a, b)).join('+');
   const warnings = [];
-  const tone = hdrChain(hdr, { tier: hdrTier, range });
+  const tone = hdrChain(hdr, { tier: hdrTier, range, rotation });
   if (tone?.warning) warnings.push(tone.warning);
   const inputs = [[...(tone?.input ?? []), '-i', source], ['-i', audio]];
   let alphaIdx = -1;

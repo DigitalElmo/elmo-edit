@@ -343,3 +343,15 @@ test('encodeArgs: exact final settings; draft is veryfast CRF 20', () => {
   assert.match(d, /-preset veryfast -crf 20/);
   assert.ok(!d.includes('-crf 8'));
 });
+
+test('VideoToolbox tone map turns rotated iPhone clips upright (hardware frames skip auto-rotation)', async () => {
+  const { hdrChain, rotateFilter } = await import('../kit/tools/lib/filtergraph.mjs');
+  assert.equal(rotateFilter(-180), 'hflip,vflip');
+  assert.equal(rotateFilter(180), 'hflip,vflip');
+  assert.equal(rotateFilter(-90), 'transpose=1');
+  assert.equal(rotateFilter(90), 'transpose=2');
+  assert.equal(rotateFilter(0), null);
+  assert.match(hdrChain('hlg', { tier: 'videotoolbox', rotation: -180 }).chain, /format=yuv420p,hflip,vflip$/);
+  assert.doesNotMatch(hdrChain('hlg', { tier: 'videotoolbox', rotation: 0 }).chain, /flip|transpose/);
+  assert.doesNotMatch(hdrChain('hlg', { tier: 'zscale', rotation: -180 }).chain, /flip/, 'software paths are auto-rotated by ffmpeg');
+});

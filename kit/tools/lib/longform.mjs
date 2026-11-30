@@ -1,0 +1,394 @@
+// Pure builders for long-form (16:9, multi-camera) edits. No I/O: longform.mjs probes files and runs ffmpeg.
+//
+// edit.json (all times in seconds):
+//   fps       frames per second: a number (25) or a fraction string ("30000/1001" for 29.97)
+//   cams      { <name>: { file, offset, audio?, grade? } }   offset = master-clock time of that camera's first frame (sync.mjs)
+//             audio = a cleaned sound file for this camera (same timing as its clip); grade = ffmpeg filters for its colour
+//   master    camera whose clock every segment uses (its offset is 0)
+//   segments  [{ start, end, video, audio }] in master time, in order, snapped to the output frame grid.
+//             video: a cam name, or { file, from, grade? } for b-roll (from = seconds into that file).
+//             audio: a cam name, or { <cam>: dB, ... } to mix cams (e.g. { "face": 0, "top": -4 }).
+//             layout (optional), on top of video:
+//               { type: "pip", cam, corner: "tl"|"tr"|"bl"|"br", size: 0.28, focus: 0.5 }   cam in a rounded box
+//               { type: "split", left, right, ratio: 0.5, focus: { left: 0.5, right: 0.5 } }  two cams side by side
+//             focus = where to crop across the source, 0 = left edge, 1 = right edge.
+//             zoom (optional, full-frame segments): { from: 1, to: 1.08, cx: 0.5, cy: 0.5 } slow push-in, centre in 0-1
+//   blurs     [{ cam, from, to, box: [x, y, w, h] }]   privacy blur on that camera's picture, in its own clip seconds,
+//             box in 0-1 of its upright frame
+//   cards     [{ start, file }]               pre-rendered alpha clips (ProRes 4444), start in edit time
+//   music     [{ file, start, end, from, db, fadeIn, fadeOut, duck }]   edit time
+//   sfx       [{ t, file, db }]               edit time
+//   mutes     [{ start, end }]                edit time: voice silenced (e.g. under a bleep sfx)
+//   chapters  [{ t, title }]                  edit time
+//   encode    { crf, preset, chunk, jobs }
+// "Edit time" is the finished video's clock: segments laid end to end from 0.
+
+export const DEFAULT_ENCODE = { crf: 14, preset: 'slow', chunk: 60, jobs: 3 };
+
+const n6 = (n) => String(Number(Number(n).toFixed(6)));
+
+// edit.fps as a number, and as the exact string ffmpeg filters take ("30000/1001" stays exact).
+export function fpsOf(edit) {
+  const f = edit.fps ?? 25;
+  if (typeof f === 'string' && f.includes('/')) {
+    const [a, b] = f.split('/').map(Number);
+    if (!(a > 0 && b > 0)) throw new Error(`fps "${f}" is not a valid fraction`);
+    return { fps: a / b, fpsStr: f };
+  }
+  if (!(Number(f) > 0)) throw new Error(`fps "${f}" is not a number`);
+  return { fps: Number(f), fpsStr: String(f) };
+}
+
+export const audioMix = (audio) => (typeof audio === 'string' ? { [audio]: 0 } : { ...audio });
+
+// Frames each segment contributes, and its edit-time start. Throws on bad segments.
+export function layout(edit, fps) {
+  const segs = edit.segments ?? [];
+  if (!segs.length) throw new Error('edit.json has no segments');
+  const cams = edit.cams ?? {};
+  let frame = 0;
+  let prevEnd = -Infinity;
+  return segs.map((s, i) => {
+    const where = `segment ${i + 1} (${s.start}-${s.end})`;
+    if (!(s.end > s.start)) throw new Error(`${where}: end must be after start`);
+    if (s.start < prevEnd - 1e-6) throw new Error(`${where}: overlaps the segment before it (segments must be in order)`);
+    prevEnd = s.end;
+    const frames = Math.round((s.end - s.start) * fps);
+    if (frames < 1) throw new Error(`${where}: shorter than one frame`);
+    if (typeof s.video === 'string' && !cams[s.video]) throw new Error(`${where}: unknown camera "${s.video}"`);
+    if (typeof s.video === 'object' && !s.video?.file) throw new Error(`${where}: b-roll needs a file`);
+    for (const c of Object.keys(audioMix(s.audio ?? edit.master))) if (!cams[c]) throw new Error(`${where}: unknown audio camera "${c}"`);
+    if (s.layout) {
+      const L = s.layout;
+      if (!['pip', 'split'].includes(L.type)) throw new Error(`${where}: layout type must be "pip" or "split"`);
+      for (const c of layoutCams(L)) if (!cams[c]) throw new Error(`${where}: unknown layout camera "${c}"`);
+      if (L.type === 'pip' && L.corner && !['tl', 'tr', 'bl', 'br'].includes(L.corner)) throw new Error(`${where}: pip corner must be tl, tr, bl or br`);
+      if (L.type === 'pip' && L.size !== undefined && !(L.size > 0.1 && L.size < 0.6)) throw new Error(`${where}: pip size is a share of the width, between 0.1 and 0.6`);
+      if (L.type === 'split' && L.ratio !== undefined && !(L.ratio >= 0.25 && L.ratio <= 0.75)) throw new Error(`${where}: split ratio must be between 0.25 and 0.75`);
+    }
+    if (s.zoom) {
+      const z = s.zoom;
+      if (s.layout) throw new Error(`${where}: zoom works on full-frame segments only, not with a layout`);
+      for (const k of ['from', 'to']) if (z[k] !== undefined && !(z[k] >= 1 && z[k] <= 1.5)) throw new Error(`${where}: zoom ${k} must be between 1 and 1.5`);
+      for (const k of ['cx', 'cy']) if (z[k] !== undefined && !(z[k] >= 0 && z[k] <= 1)) throw new Error(`${where}: zoom ${k} must be between 0 and 1`);
+    }
+    const out = { ...s, index: i, frames, editStart: frame / fps, editEnd: (frame + frames) / fps };
+    frame += frames;
+    return out;
+  });
+}
+
+// Extra cameras a layout pulls in.
+export const layoutCams = (L) => (!L ? [] : L.type === 'pip' ? [L.cam] : [L.left, L.right]);
+
+// Source time on a camera for a master-clock time.
+export const camTime = (edit, cam, t) => t - Number(edit.cams[cam].offset ?? 0);
+
+// Checks every segment's camera/audio lies inside that file. durations = { <cam>: seconds }.
+export function coverageProblems(edit, laid, durations) {
+  const out = [];
+  for (const s of laid) {
+    const need = new Set([...(typeof s.video === 'string' ? [s.video] : []), ...Object.keys(audioMix(s.audio ?? edit.master)), ...layoutCams(s.layout)]);
+    for (const c of need) {
+      const a = camTime(edit, c, s.start);
+      const b = a + s.frames / fpsOf(edit).fps;
+      if (a < -1e-3 || b > durations[c] + 1e-3) out.push(`segment ${s.index + 1}: camera "${c}" only covers 0-${durations[c].toFixed(2)}s of its file, this needs ${a.toFixed(2)}-${b.toFixed(2)}s`);
+    }
+  }
+  return out;
+}
+
+// Groups segments into chunks of about `target` seconds, breaking only between segments.
+export function chunks(laid, target = 60) {
+  const out = [];
+  let cur = [];
+  for (const s of laid) {
+    cur.push(s);
+    if (s.editEnd - cur[0].editStart >= target) { out.push(cur); cur = []; }
+  }
+  if (cur.length) out.push(cur);
+  return out.map((segs, i) => ({ index: i, segments: segs, start: segs[0].editStart, end: segs.at(-1).editEnd, frames: segs.reduce((t, s) => t + s.frames, 0) }));
+}
+
+// Colour/HDR chain for one source so every angle meets as bt709 tv-range 4:2:0.
+export function colourChain(info, { tone = null } = {}) {
+  if (tone) return [tone, 'format=yuv420p'];
+  const BT601 = { smpte170m: 'bt601-6-525', bt470bg: 'bt601-6-625' };
+  if (BT601[info.matrix]) return [`colorspace=all=bt709:iall=${BT601[info.matrix]}:irange=${info.range === 'pc' ? 'pc' : 'tv'}:range=tv:format=yuv420p`];
+  return [`scale=in_range=${info.range === 'pc' ? 'full' : 'tv'}:out_range=tv`, 'format=yuv420p'];
+}
+
+// Blurs on one camera that overlap [from, from + dur] of its clip.
+export function blursFor(edit, cam, from, dur) {
+  if (!cam) return [];
+  return (edit.blurs ?? []).filter((b) => b.cam === cam && b.to > from && b.from < from + dur + 0.5);
+}
+
+// Slow push-in with sub-pixel motion: perspective samples a shrinking window (cubic), so no 1-pixel stepping.
+// z goes from zoom.from to zoom.to across the segment, eased in and out; the window stays inside the frame.
+export function zoomFilter(zoom, w, h, frames) {
+  const z0 = Number(zoom.from ?? 1);
+  const z1 = Number(zoom.to ?? 1.06);
+  const cx = Number(zoom.cx ?? 0.5);
+  const cy = Number(zoom.cy ?? 0.5);
+  const p = `(1-cos(PI*min(in/${Math.max(1, frames - 1)},1)))/2`;
+  const z = `(${n6(z0)}+${n6(z1 - z0)}*${p})`;
+  const X = `(W/2+${n6(cx - 0.5)}*(W-W/${z}))`;
+  const Y = `(H/2+${n6(cy - 0.5)}*(H-H/${z}))`;
+  const l = `(${X}-W/(2*${z}))`, r = `(${X}+W/(2*${z}))`, t = `(${Y}-H/(2*${z}))`, b = `(${Y}+H/(2*${z}))`;
+  return `perspective=x0='${l}':y0='${t}':x1='${r}':y1='${t}':x2='${l}':y2='${b}':x3='${r}':y3='${b}':interpolation=cubic:sense=source:eval=frame`;
+}
+
+// One chunk's ffmpeg inputs + filter graph (video only).
+// infos: { <cam>: probe info, <b-roll file>: probe info }; tones: { <key>: hdr chain or null }.
+export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones = {}, hdrInput = {} }) {
+  const inputs = [];
+  const g = [];
+  const even = (x) => 2 * Math.round(x / 2);
+  // One source, cut to this segment and fitted (crop to fill) to w x h. Returns its output label.
+  const fpsStr = fpsOf(edit).fpsStr;
+  const source = (s, video, w, h, focus, label, zoom = null) => {
+    const isCam = typeof video === 'string';
+    const key = isCam ? video : video.file;
+    const file = isCam ? edit.cams[video].file : video.file;
+    const from = isCam ? camTime(edit, video, s.start) : Number(video.from ?? 0);
+    const idx = inputs.length;
+    inputs.push([...(hdrInput[key] ?? []), '-ss', n6(Math.max(0, from)), '-t', n6(s.frames / fps + 0.5), '-i', file]);
+    const fx = Math.min(1, Math.max(0, Number(focus ?? 0.5)));
+    const grade = isCam ? (edit.cams[video].grade ? [edit.cams[video].grade] : []) : (video.grade ? [video.grade] : []);
+    // 1. tone map / grade at the source's own size, 2. privacy blurs (source coordinates), 3. fit, zoom, trim.
+    g.push(`[${idx}:v]${[...(tones[key] ? [tones[key]] : ['null']), ...grade].join(',')}[${label}g]`);
+    let cur = `${label}g`;
+    const dur = s.frames / fps;
+    blursFor(edit, isCam ? video : null, from, dur).forEach((b, j) => {
+      const [bx, by, bw, bh] = b.box.map(Number);
+      const a = Math.max(0, b.from - from);
+      const z = Math.min(dur + 0.5, b.to - from);
+      const t = `${label}b${j}`;
+      g.push(`[${cur}]split[${t}m][${t}c]`);
+      // Heavy blur, then a soft-edged alpha so the patch melts into the picture instead of a hard box.
+      g.push(`[${t}c]crop=w=iw*${n6(bw)}:h=ih*${n6(bh)}:x=iw*${n6(bx)}:y=ih*${n6(by)},boxblur=luma_radius='min(w,h)/5':luma_power=4:chroma_radius='min(cw,ch)/5':chroma_power=4,format=yuva444p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='255*clip(min(min(X,W-1-X),min(Y,H-1-Y))/(0.18*min(W,H)),0,1)'[${t}k]`);
+      g.push(`[${t}m][${t}k]overlay=x=main_w*${n6(bx)}:y=main_h*${n6(by)}:enable='between(t,${n6(a)},${n6(z)})'[${t}]`);
+      cur = t;
+    });
+    const chain = [
+      `fps=${fpsStr}`,
+      `scale=${w}:${h}:force_original_aspect_ratio=increase:flags=lanczos`, `crop=${w}:${h}:(iw-${w})*${n6(fx)}:(ih-${h})/2`, 'setsar=1',
+      ...(zoom ? [zoomFilter(zoom, w, h, s.frames)] : []),
+      ...(tones[key] ? ['format=yuv420p'] : colourChain(infos[key])),
+      `trim=end_frame=${s.frames}`, 'setpts=PTS-STARTPTS',
+    ];
+    g.push(`[${cur}]${chain.join(',')}[${label}]`);
+    return label;
+  };
+  // Rounded-corner alpha mask, drawn once and held for the whole segment.
+  const roundMask = (w, h, r, frames, label) => {
+    g.push(`color=c=white:s=${w}x${h}:r=${fpsStr}:d=${n6(1 / fps)},format=gray,geq=lum='255*lte(pow(max(max(${r}-X,X-(W-1-${r})),0),2)+pow(max(max(${r}-Y,Y-(H-1-${r})),0),2),${r * r})',loop=loop=${frames}:size=1:start=0,trim=end_frame=${frames},setpts=PTS-STARTPTS[${label}]`);
+    return label;
+  };
+  chunk.segments.forEach((s, k) => {
+    const L = s.layout;
+    if (!L) { source(s, s.video, W, H, 0.5, `v${k}`, s.zoom); return; }
+    if (L.type === 'split') {
+      const gap = even(W * 0.004);
+      const lw = even((W - gap) * Number(L.ratio ?? 0.5));
+      const rw = W - gap - lw;
+      source(s, L.left, lw, H, L.focus?.left, `l${k}`);
+      source(s, L.right, rw, H, L.focus?.right, `r${k}`);
+      g.push(`color=c=0x0E1A3A:s=${W}x${H}:r=${fpsStr},trim=end_frame=${s.frames},setpts=PTS-STARTPTS,format=yuv420p[bg${k}]`);
+      g.push(`[bg${k}][l${k}]overlay=0:0[bl${k}]`);
+      g.push(`[bl${k}][r${k}]overlay=${lw + gap}:0,format=yuv420p[v${k}]`);
+      return;
+    }
+    // pip: main picture full frame, the inset cam in a rounded box with a thin light border
+    source(s, s.video, W, H, 0.5, `m${k}`);
+    const iw = even(W * Number(L.size ?? 0.28));
+    const ih = even(iw * 9 / 16);
+    const bw = even(W * 0.003);
+    const r = Math.round(iw * 0.045);
+    const margin = even(W * 0.035);
+    const c = L.corner ?? 'br';
+    const x = c.endsWith('l') ? margin : W - margin - iw - 2 * bw;
+    const y = c.startsWith('t') ? margin : H - margin - ih - 2 * bw;
+    source(s, L.cam, iw, ih, L.focus, `p${k}`);
+    roundMask(iw, ih, r, s.frames, `pm${k}`);
+    roundMask(iw + 2 * bw, ih + 2 * bw, r + bw, s.frames, `bm${k}`);
+    g.push(`[p${k}]format=yuva420p[pa${k}]`, `[pa${k}][pm${k}]alphamerge[pr${k}]`);
+    g.push(`color=c=0xEEF0FB:s=${iw + 2 * bw}x${ih + 2 * bw}:r=${fpsStr},trim=end_frame=${s.frames},setpts=PTS-STARTPTS,format=yuva420p[bc${k}]`, `[bc${k}][bm${k}]alphamerge[br${k}]`);
+    g.push(`[m${k}][br${k}]overlay=${x}:${y}[mb${k}]`);
+    g.push(`[mb${k}][pr${k}]overlay=${x + bw}:${y + bw},format=yuv420p[v${k}]`);
+  });
+  const n = chunk.segments.length;
+  g.push(`${chunk.segments.map((_, k) => `[v${k}]`).join('')}concat=n=${n}:v=1:a=0[base]`);
+  let cur = 'base';
+  const cards = (edit.cards ?? []).filter((c) => c.start < chunk.end && c.start + c.duration > chunk.start);
+  cards.forEach((c, j) => {
+    const idx = inputs.length;
+    const skip = Math.max(0, chunk.start - c.start);
+    inputs.push([...(skip > 0 ? ['-ss', n6(skip)] : []), '-i', c.file]);
+    const at = Math.max(0, c.start - chunk.start);
+    g.push(`[${idx}:v]${c.width !== W || c.height !== H ? `scale=${W}:${H}:flags=lanczos,` : ''}format=yuva444p,setpts=PTS-STARTPTS+${n6(at)}/TB[c${j}]`);
+    g.push(`[${cur}][c${j}]overlay=0:0:format=auto:eof_action=pass[o${j}]`);
+    cur = `o${j}`;
+  });
+  g.push(`[${cur}]format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv[v]`);
+  return { inputs, graph: g, duration: chunk.frames / fps };
+}
+
+export function chunkArgs({ script, inputs, out, frames, crf = DEFAULT_ENCODE.crf, preset = DEFAULT_ENCODE.preset, draft = false }) {
+  const vq = draft ? ['-preset', 'veryfast', '-crf', '22'] : ['-preset', preset, '-crf', String(crf)];
+  return [
+    '-y', '-hide_banner', '-loglevel', 'error', '-nostdin',
+    ...inputs.flat(), '-/filter_complex', script, '-map', '[v]', '-frames:v', String(frames), '-an',
+    // Closed GOPs, every chunk starts on an IDR frame: chunks join with stream copy, no re-encode.
+    '-c:v', 'libx264', ...vq, '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-x264-params', 'open-gop=0',
+    '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-color_range', 'tv',
+    out,
+  ];
+}
+
+// Voice track: every segment's chosen audio, cut and joined. Segments that carry on from the one before
+// (same sound, no time skipped, e.g. a camera switch mid-sentence) are one continuous piece with no join;
+// real cuts get 15 ms fades. A camera's `audio` file (cleaned sound) replaces its clip's own sound.
+// Returns inputs + graph -> [voice].
+export function voiceGraph(edit, laid, fps) {
+  const key = (s) => JSON.stringify(Object.entries(audioMix(s.audio ?? edit.master)).sort());
+  const runs = [];
+  for (const s of laid) {
+    const prev = runs.at(-1);
+    const dur = s.frames / fps;
+    if (prev && prev.key === key(s) && Math.abs(prev.end - s.start) < 0.002) { prev.end = s.start + dur; prev.dur += dur; continue; }
+    runs.push({ key: key(s), mix: audioMix(s.audio ?? edit.master), start: s.start, end: s.start + dur, dur });
+  }
+  const used = [...new Set(runs.flatMap((r) => Object.keys(r.mix)))];
+  const inputs = used.map((c) => ['-i', edit.cams[c].audio ?? edit.cams[c].file]);
+  const idx = Object.fromEntries(used.map((c, i) => [c, i]));
+  const g = [];
+  const uses = Object.fromEntries(used.map((c) => [c, 0]));
+  for (const r of runs) for (const c of Object.keys(r.mix)) uses[c]++;
+  for (const c of used) g.push(`[${idx[c]}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=${uses[c]}${Array.from({ length: uses[c] }, (_, k) => `[${c}_${k}]`).join('')}`);
+  const take = Object.fromEntries(used.map((c) => [c, 0]));
+  const fade = 0.015; // 15 ms: 10 ms still left audible clicks on some cuts
+  runs.forEach((r, i) => {
+    const parts = Object.entries(r.mix).map(([c, db], j) => {
+      const a = camTime(edit, c, r.start);
+      const lab = `s${i}_${j}`;
+      g.push(`[${c}_${take[c]++}]atrim=start=${n6(a)}:end=${n6(a + r.dur)},asetpts=PTS-STARTPTS,volume=${Number(db)}dB[${lab}]`);
+      return `[${lab}]`;
+    });
+    const body = parts.length > 1 ? `${parts.join('')}amix=inputs=${parts.length}:normalize=0:duration=longest,` : `${parts[0]}`;
+    g.push(`${body}afade=t=in:d=${fade},afade=t=out:st=${n6(Math.max(0, r.dur - fade))}:d=${fade},apad=whole_dur=${n6(r.dur)},atrim=end=${n6(r.dur)}[a${i}]`);
+  });
+  // mutes (edit time): silence the voice under a bleep
+  const mutes = (edit.mutes ?? []).map((m) => `volume=0:enable='between(t,${n6(m.start)},${n6(m.end)})'`);
+  g.push(`${runs.map((_, i) => `[a${i}]`).join('')}concat=n=${runs.length}:v=0:a=1${mutes.length ? `,${mutes.join(',')}` : ''}[voice]`);
+  return { inputs, graph: g };
+}
+
+// Final mix: normalised voice + music beds (ducked under the voice) + SFX, limited. Returns inputs + graph -> [mix].
+// voice: path to the voice wav; norm: loudnorm measurement of it (two-pass), target -14 LUFS.
+export function mixGraph(edit, { voice, norm, total, resolveFile = (f) => f }) {
+  const inputs = [['-i', voice]];
+  const g = [];
+  const ln = norm
+    ? `loudnorm=I=-14:TP=-1.5:LRA=11:measured_I=${norm.I}:measured_TP=${norm.TP}:measured_LRA=${norm.LRA}:measured_thresh=${norm.thresh}:offset=${norm.offset}:linear=true`
+    : 'anull';
+  const music = edit.music ?? [];
+  const sfx = edit.sfx ?? [];
+  const ducked = music.filter((m) => m.duck !== false).length;
+  g.push(`[0:a]${ln},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=${1 + (ducked ? 1 : 0)}[vo]${ducked ? '[vsc]' : ''}`);
+  const beds = [];
+  music.forEach((m, k) => {
+    const i = inputs.length;
+    const len = Number(m.end) - Number(m.start);
+    inputs.push(['-ss', n6(m.from ?? 0), '-t', n6(len), '-i', resolveFile(m.file)]);
+    const fi = Number(m.fadeIn ?? 1);
+    const fo = Number(m.fadeOut ?? 2);
+    g.push(`[${i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${Number(m.db ?? -20)}dB,afade=t=in:d=${n6(fi)},afade=t=out:st=${n6(Math.max(0, len - fo))}:d=${n6(fo)},adelay=${Math.round(Number(m.start) * 1000)}:all=1,apad=whole_dur=${n6(total)}[m${k}]`);
+    beds.push({ label: `m${k}`, duck: m.duck !== false });
+  });
+  const parts = ['[vo]'];
+  const duckBeds = beds.filter((b) => b.duck);
+  if (duckBeds.length) {
+    const lab = duckBeds.length > 1 ? 'mus' : duckBeds[0].label;
+    if (duckBeds.length > 1) g.push(`${duckBeds.map((b) => `[${b.label}]`).join('')}amix=inputs=${duckBeds.length}:normalize=0:duration=longest[mus]`);
+    // Music drops ~12 dB while the voice is talking and comes back up in the gaps.
+    g.push(`[${lab}][vsc]sidechaincompress=threshold=0.03:ratio=6:attack=30:release=500:makeup=1[duck]`);
+    parts.push('[duck]');
+  }
+  for (const b of beds.filter((x) => !x.duck)) parts.push(`[${b.label}]`);
+  sfx.forEach((p, k) => {
+    const i = inputs.length;
+    inputs.push(['-i', resolveFile(p.file)]);
+    g.push(`[${i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${Number(p.db ?? -14)}dB,adelay=${Math.round(Number(p.t) * 1000)}:all=1[x${k}]`);
+    parts.push(`[x${k}]`);
+  });
+  const tail = `alimiter=limit=0.89:level=false:latency=1,apad=whole_dur=${n6(total)},atrim=end=${n6(total)}[mix]`;
+  g.push(parts.length > 1 ? `${parts.join('')}amix=inputs=${parts.length}:normalize=0:duration=first,${tail}` : `[vo]${tail}`);
+  return { inputs, graph: g };
+}
+
+// Master-clock words -> edit-time words, keeping only words heard in a segment whose audio is the master camera.
+export function editWords(words, laid, edit) {
+  const out = [];
+  for (const w of words) {
+    const mid = (w.start + w.end) / 2;
+    const s = laid.find((x) => mid >= x.start && mid < x.start + (x.editEnd - x.editStart));
+    if (!s) continue;
+    if (!(edit.master in audioMix(s.audio ?? edit.master))) continue;
+    const shift = s.editStart - s.start;
+    out.push({ w: w.w, start: Math.max(s.editStart, w.start + shift), end: Math.min(s.editEnd, w.end + shift) });
+  }
+  return out;
+}
+
+const stamp = (t, sep = ',') => {
+  const ms = Math.round(t * 1000);
+  const h = Math.floor(ms / 3600000);
+  const m = Math.floor(ms / 60000) % 60;
+  const s = Math.floor(ms / 1000) % 60;
+  const f = ms % 1000;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}${sep}${String(f).padStart(3, '0')}`;
+};
+
+// Subtitle cues: up to `maxChars` per cue, at most `maxDur` seconds, break on pauses over `gap`.
+export function srt(words, { maxChars = 42, maxDur = 5, gap = 0.6 } = {}) {
+  const cues = [];
+  let cur = [];
+  const flush = () => { if (cur.length) cues.push(cur); cur = []; };
+  for (const w of words) {
+    if (cur.length) {
+      const text = [...cur, w].map((x) => x.w).join(' ');
+      const last = cur.at(-1);
+      if (text.length > maxChars || w.end - cur[0].start > maxDur || w.start - last.end > gap) flush();
+    }
+    cur.push(w);
+    if (/[.?!]$/.test(w.w) && cur.length > 2) flush();
+  }
+  flush();
+  return cues.map((c, i) => {
+    const next = cues[i + 1];
+    const end = next ? Math.min(c.at(-1).end + 0.4, next[0].start) : c.at(-1).end + 0.4;
+    return `${i + 1}\n${stamp(c[0].start)} --> ${stamp(end)}\n${c.map((x) => x.w).join(' ')}\n`;
+  }).join('\n');
+}
+
+// YouTube chapter list for the description. YouTube needs the first at 0:00, at least 3, each 10 s or longer.
+export function chapterText(chapters, total) {
+  const list = [...(chapters ?? [])].sort((a, b) => a.t - b.t);
+  const problems = [];
+  if (list.length < 3) problems.push('YouTube needs at least 3 chapters');
+  if (list.length && list[0].t !== 0) problems.push('the first chapter must start at 0:00');
+  list.forEach((c, i) => {
+    const end = list[i + 1]?.t ?? total;
+    if (end - c.t < 10) problems.push(`chapter "${c.title}" is under 10 s`);
+  });
+  const fmt = (t) => {
+    const s = Math.floor(t);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor(s / 60) % 60;
+    const ss = String(s % 60).padStart(2, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+  };
+  return { text: list.map((c) => `${fmt(c.t)} ${c.title}`).join('\n'), problems };
+}

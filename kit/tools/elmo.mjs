@@ -14,6 +14,9 @@ export const commands = {
   demo: () => import('./demo.mjs'),
   carousel: () => import('./carousel.mjs'),
   brand: () => import('./brand.mjs'),
+  sync: () => import('./sync.mjs'),
+  longform: () => import('./longform.mjs'),
+  reframe: () => import('./reframe.mjs'),
 };
 
 export async function dispatch(argv) {

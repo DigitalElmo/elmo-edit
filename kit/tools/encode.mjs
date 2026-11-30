@@ -146,7 +146,7 @@ export async function encode(o) {
   const attempt = async (hdrTier) => {
     const r = buildFinalGraph({
       source, audio, alpha, alphaSize: alphaInfo && { width: alphaInfo.width, height: alphaInfo.height },
-      width: src.width, height: src.height, fps: src.fps, range: src.range, matrix: src.matrix,
+      width: src.width, height: src.height, fps: src.fps, range: src.range, matrix: src.matrix, rotation: src.rotation,
       segments: cutlist.segments, duration, ...tlo, hdr: src.hdr, hdrTier, sfx,
     });
     const script = writeFilterScript(outDir, `${basename(outFile, extname(outFile))}_filter.txt`, r.graph);
