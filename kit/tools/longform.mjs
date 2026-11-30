@@ -34,7 +34,7 @@ import { filterHallucinations, transcriptText, transcriptCheck, resolveLanguage,
 import { isMain } from '../graphics/engine/args.mjs';
 import { run, probe, probeAny, loudness, writeFilterScript, audioDuration } from './lib/ffmpeg.mjs';
 import { safeTitle, chooseHdrTier, hdrChain } from './lib/filtergraph.mjs';
-import { resolveSfx } from './encode.mjs';
+import { resolveSfx, hdrCaps } from './encode.mjs';
 import { sync } from './sync.mjs';
 import { driftReport, driftMessage, driftPoints, verdictMessage } from './lib/drift.mjs';
 import { loadBrand } from './lib/brand.mjs';
@@ -42,8 +42,7 @@ import { readPrefs, writePrefs, setPref, learn, parseValue, get as getPref, FILE
 import { inventory, formatTable } from './lib/inventory.mjs';
 import { joinInventory } from './lib/join.mjs';
 import { normalise } from './lib/normalise.mjs';
-import { hdrCaps } from './encode.mjs';
-import { proxyArgs, sheetArgs, sheetEvery, widenNote, sheetTimes, writeLabels } from './lib/sheets.mjs';
+import { decodePath, sheetNameRe, checkEvery, proxyArgs, sheetArgs, sheetEvery, widenNote, sheetTimes, writeLabels } from './lib/sheets.mjs';
 import { measureSource, micScore, isSafetyTrack, writeClean, chooseMic, CLIP_SHARE } from './lib/clipping.mjs';
 import { DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
 
@@ -361,6 +360,10 @@ function camSources(editPath, only) {
   }) };
 }
 
+function needDuration(info, name) {
+  if (!(info.duration > 0)) throw new Error(`I can't tell how long the clip for camera "${name}" is, so I can't use it. The file may be damaged or still being written.`);
+}
+
 export async function proxies({ edit: editPath = 'edit.json', cam, log = console.log } = {}) {
   editPath = resolve(editPath);
   const { base, cams } = camSources(editPath, cam);
@@ -371,9 +374,13 @@ export async function proxies({ edit: editPath = 'edit.json', cam, log = console
     const out = join(dir, `${c.name}.mp4`);
     if (existsSync(out) && statSync(out).mtimeMs >= statSync(c.src).mtimeMs) { log(`${c.name}: the preview is already there (${out}).`); made.push(out); continue; }
     const info = await probe(c.src);
+    needDuration(info, c.name);
+    const caps = await hdrCaps();
+    const warn = decodePath(info, { caps }).warning;
+    if (warn) log(`WARNING: ${warn}`);
     const part = `${out}.part.mp4`;
     log(`${c.name}: making a quick-to-scrub preview...`);
-    try { await run(proxyArgs(info, c.src, part, { caps: await hdrCaps() })); renameSync(part, out); } catch (e) { rmSync(part, { force: true }); throw e; }
+    try { await run(proxyArgs(info, c.src, part, { caps })); renameSync(part, out); } catch (e) { rmSync(part, { force: true }); throw e; }
     made.push(out);
   }
   log(`Previews are in ${dir}`);
@@ -381,6 +388,7 @@ export async function proxies({ edit: editPath = 'edit.json', cam, log = console
 }
 
 export async function sheets({ edit: editPath = 'edit.json', cam, every = 2, log = console.log } = {}) {
+  every = checkEvery(every);
   editPath = resolve(editPath);
   const { base, cams } = camSources(editPath, cam);
   const dir = join(base, 'sheets');
@@ -388,19 +396,28 @@ export async function sheets({ edit: editPath = 'edit.json', cam, every = 2, log
   let count = 0;
   for (const c of cams) {
     const proxy = join(base, 'proxy', `${c.name}.mp4`);
-    const src = existsSync(proxy) ? proxy : c.src;
+    let src = c.src;
+    if (existsSync(proxy)) {
+      if (statSync(proxy).mtimeMs >= statSync(c.src).mtimeMs) src = proxy;
+      else log(`${c.name}: the preview is older than the footage, so I'm reading the footage itself (run proxies again to refresh it).`);
+    }
     const info = await probe(src);
+    needDuration(info, c.name);
+    const caps = await hdrCaps();
+    const warn = decodePath(info, { caps }).warning;
+    if (warn) log(`WARNING: ${warn}`);
     const note = widenNote(info.duration, every);
     if (note) log(note);
     const e = sheetEvery(info.duration, every);
-    for (const f of readdirSync(dir)) if (f.startsWith(`${c.name}-`) && f.endsWith('.jpg')) rmSync(join(dir, f));
+    const mine = sheetNameRe(c.name);
+    for (const f of readdirSync(dir)) if (mine.test(f)) rmSync(join(dir, f));
     const work = join(base, '.work', `labels-${c.name}`);
     rmSync(work, { recursive: true, force: true });
     try {
       const labels = writeLabels(work, sheetTimes(info.duration, every), { offset: c.offset, long: info.duration >= 3600 });
-      await run(sheetArgs({ info, src, outPattern: join(dir, `${c.name}-%03d.jpg`), every: e, labels, caps: await hdrCaps() }));
+      await run(sheetArgs({ info, src, outPattern: join(dir, `${c.name}-%03d.jpg`), every: e, labels, caps }));
     } finally { rmSync(work, { recursive: true, force: true }); }
-    const n = readdirSync(dir).filter((f) => f.startsWith(`${c.name}-`) && f.endsWith('.jpg')).length;
+    const n = readdirSync(dir).filter((f) => mine.test(f)).length;
     log(`${c.name}: ${n} sheet(s), ${sheetTimes(info.duration, every).length} pictures.`);
     count += n;
   }

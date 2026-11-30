@@ -38,3 +38,23 @@ test('clock formats mm:ss and hours, and labels are valid PPM', () => {
   const img = labelPpm([{ text: '01:23', color: [255, 255, 255] }], 120);
   assert.equal(img.data.subarray(0, 2).toString(), 'P6');
 });
+
+import { decodePath, sheetNameRe, checkEvery } from '../kit/tools/lib/sheets.mjs';
+test('sheet names match exactly: cam does not match cam-2', () => {
+  assert.ok(sheetNameRe('cam').test('cam-001.jpg'));
+  assert.ok(!sheetNameRe('cam').test('cam-2-001.jpg'));
+  assert.ok(sheetNameRe('a.b').test('a.b-012.jpg') && !sheetNameRe('a.b').test('axb-012.jpg'));
+});
+test('rough tone map without zscale or VideoToolbox carries a warning', () => {
+  const d = decodePath({ codec: 'hevc', hdr: 'hlg', range: 'tv' }, { platform: 'linux', caps: { zscale: false, scaleVt: false, videotoolbox: false } });
+  assert.match(d.warning, /NOT TONE-MAPPED/);
+  assert.equal(decodePath({ codec: 'h264', hdr: 'none' }, { platform: 'linux' }).warning, undefined);
+});
+test('proxies are tagged SDR bt709', () => {
+  const a = proxyArgs({ codec: 'hevc', hdr: 'hlg' }, 'i', 'o', { platform: 'linux' });
+  assert.equal(a[a.indexOf('-color_trc') + 1], 'bt709');
+});
+test('--every must be a positive number', () => {
+  assert.equal(checkEvery('3'), 3);
+  for (const bad of ['0', '-2', 'abc']) assert.throws(() => checkEvery(bad), /above zero/);
+});

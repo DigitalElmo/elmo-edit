@@ -28,3 +28,29 @@ test('sheets for a 40 s testsrc make 1 sheet with 20 tiles; proxies make a 720p 
   assert.ok(existsSync(join(dir, 'sheets', 'a-001.jpg')));
   console.log(logs.join('\n'));
 });
+
+import { utimesSync } from 'node:fs';
+import { probe } from '../kit/tools/lib/ffmpeg.mjs';
+
+test('cam and cam-2 sheets stay separate; stale proxy is ignored; an HLG proxy probes as SDR', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo sheets2 '));
+  const hlg = join(dir, 'hlg.mp4');
+  ff('-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=25:duration=10', '-pix_fmt', 'yuv420p10le', '-c:v', 'libx265', '-x265-params', 'log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc',
+    '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc', hlg);
+  assert.equal((await probe(hlg)).hdr, 'hlg');
+  const editPath = join(dir, 'edit.json');
+  writeFileSync(editPath, JSON.stringify({ fps: 25, master: 'cam', cams: { cam: { file: hlg }, 'cam-2': { file: hlg } }, segments: [] }));
+  await proxies({ edit: editPath, cam: 'cam', log: () => {} });
+  assert.equal((await probe(join(dir, 'proxy', 'cam.mp4'))).hdr, 'none');
+  await sheets({ edit: editPath, cam: 'cam-2', every: 2, log: () => {} });
+  const logs = [];
+  await sheets({ edit: editPath, cam: 'cam', every: 2, log: (l) => logs.push(l) });
+  assert.deepEqual(readdirSync(join(dir, 'sheets')).sort(), ['cam-001.jpg', 'cam-2-001.jpg']);
+  // make the proxy older than the source
+  const old = new Date(Date.now() - 3600e3 * 24);
+  utimesSync(join(dir, 'proxy', 'cam.mp4'), old, old);
+  const logs2 = [];
+  await sheets({ edit: editPath, cam: 'cam', every: 2, log: (l) => logs2.push(l) });
+  assert.ok(logs2.some((l) => /older than the footage/.test(l)), logs2.join('\n'));
+  assert.deepEqual(readdirSync(join(dir, 'sheets')).sort(), ['cam-001.jpg', 'cam-2-001.jpg']);
+});

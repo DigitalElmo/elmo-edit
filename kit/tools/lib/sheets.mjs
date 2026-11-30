@@ -26,7 +26,7 @@ export function decodePath(info, { platform = process.platform, caps } = {}) {
   // a preview may use the rough tone map when this ffmpeg has no proper one
   const { tier } = chooseHdrTier(hdr, { ...c, videotoolbox: false }, { allowApprox: true });
   const h = hdrChain(hdr, { tier, range: info.range });
-  return { input: h.input, chain: [h.chain] };
+  return { input: h.input, chain: [h.chain], warning: h.warning };
 }
 
 // 720p H.264 preview with AAC sound, quick to scrub.
@@ -34,6 +34,7 @@ export function proxyArgs(info, src, out, opts = {}) {
   const { input, chain } = decodePath(info, opts);
   return ['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', ...input, '-i', src,
     '-map', '0:v:0', '-map', '0:a?', '-vf', [...chain, 'scale=-2:720', 'format=yuv420p'].join(','),
+    '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-color_range', 'tv',
     '-c:v', 'libx264', '-preset', 'fast', '-crf', '23', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', out];
 }
 
@@ -123,4 +124,13 @@ export function sheetArgs({ info, src, outPattern, every, labels, platform, caps
   const graph = `[0:v]${[...chain, `fps=1/${every}`, `scale=${TILE_WIDTH}:-2`].join(',')}[t];[t][1:v]overlay=6:6:eof_action=pass,tile=${TILE_COLS}x${TILE_ROWS}`;
   return ['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', ...input, '-i', src,
     '-framerate', `1/${every}`, '-i', labels.pattern, '-an', '-filter_complex', graph, '-q:v', '3', '-start_number', '1', outPattern];
+}
+
+// Exact file name of a sheet for a camera (so "cam" never matches "cam-2").
+export const sheetNameRe = (name) => new RegExp(`^${String(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-\\d{3}\\.jpg$`);
+
+export function checkEvery(every) {
+  const n = Number(every);
+  if (!(n > 0) || !Number.isFinite(n)) throw new Error('--every needs a number of seconds above zero, for example --every 2.');
+  return n;
 }
