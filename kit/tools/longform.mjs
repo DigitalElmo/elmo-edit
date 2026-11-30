@@ -29,7 +29,8 @@ import { loadBrand } from './lib/brand.mjs';
 import { readPrefs, writePrefs, setPref, learn, parseValue, get as getPref, FILE as PREFS_FILE } from './lib/prefs.mjs';
 import { inventory, formatTable } from './lib/inventory.mjs';
 import { joinInventory } from './lib/join.mjs';
-import { DEFAULT_ENCODE, fpsOf, layout, chunks, chunkGraph, chunkArgs, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
+import { normalise } from './lib/normalise.mjs';
+import { DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
 
 export const USAGE = [
   'Usage: node longform.mjs init --master <name>=<clip> [--cam <name>=<clip> ...] [--title T] [--out edit.json]',
@@ -38,6 +39,7 @@ export const USAGE = [
   '       node longform.mjs subs --words cut/words.json [--edit edit.json]',
   '       node longform.mjs inventory <files or folders...> [--out inventory.json]',
   '       node longform.mjs join [--inventory inventory.json] [--out-dir joined]',
+  '       node longform.mjs normalise [--inventory inventory.json] [--edit edit.json] [--brand B]',
   '       node longform.mjs show [--edit edit.json]',
   '       node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]',
 ].join('\n');
@@ -85,7 +87,8 @@ const relTo = (base, f) => (isAbsolute(f) ? f : resolve(base, f));
 async function prepare(editPath) {
   const edit = readJson(editPath);
   const base = dirname(editPath);
-  for (const c of Object.values(edit.cams)) { c.file = relTo(base, c.file); if (c.audio) c.audio = relTo(base, c.audio); }
+  for (const c of Object.values(edit.cams)) { c.file = relTo(base, c.file); if (c.audio) c.audio = relTo(base, c.audio); if (c.cfr) c.cfr = relTo(base, c.cfr); if (c.lut) c.lut = relTo(base, c.lut); }
+  checkLuts(edit, existsSync);
   for (const s of edit.segments) if (typeof s.video === 'object') s.video = { ...s.video, file: relTo(base, s.video.file) };
   const { fps } = fpsOf(edit);
   const W = Number(edit.width ?? 3840);
@@ -94,7 +97,8 @@ async function prepare(editPath) {
   const infos = {};
   for (const [name, c] of Object.entries(edit.cams)) {
     if (!existsSync(c.file)) throw new Error(`Camera "${name}" file not found: ${c.file}`);
-    infos[name] = await probe(c.file);
+    if (c.cfr && !existsSync(c.cfr)) throw new Error(`The steady-rate copy for camera "${name}" is missing (${c.cfr}). Run the normalise step again to remake it.`);
+    infos[name] = await probe(c.cfr ?? c.file);
   }
   for (const s of laid) if (typeof s.video === 'object' && !infos[s.video.file]) {
     if (!existsSync(s.video.file)) throw new Error(`B-roll not found: ${s.video.file}`);
@@ -251,6 +255,16 @@ export async function main(argv) {
       const r = await joinInventory(inv, outDir, { save: (i) => writeFileSync(invFile, JSON.stringify(i, null, 1)) });
       if (r.failed.length) { console.error(`${r.failed.length} recording(s) could not be joined (the rest were).`); return 1; }
       console.log(r.joined ? `joined ${r.joined} recording(s); updated ${invFile}` : 'Nothing to join: no recording was split into several files.');
+    } else if (sub === 'normalise') {
+      const invFile = resolve(v.inventory ?? 'inventory.json');
+      if (!existsSync(invFile)) throw new Error("I can't find inventory.json. Run the inventory step first so I know which files to look at.");
+      const inv = readJson(invFile);
+      const edit = existsSync(editPath) ? readJson(editPath) : null;
+      const prefs = readPrefs(loadBrand(v.brand).dir);
+      await normalise(inv, { dir: join(dirname(invFile), 'cfr'), edit, prefs });
+      writeFileSync(invFile, JSON.stringify(inv, null, 1));
+      if (edit) writeFileSync(editPath, JSON.stringify(edit, null, 1));
+      console.log(`updated ${invFile}${edit ? ` and ${editPath}` : ''}`);
     } else if (sub === 'show') {
       const edit = readJson(editPath);
       const laid = layout(edit, fpsOf(edit).fps);

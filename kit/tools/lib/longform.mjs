@@ -110,6 +110,31 @@ export function chunks(laid, target = 60) {
   return out.map((segs, i) => ({ index: i, segments: segs, start: segs[0].editStart, end: segs.at(-1).editEnd, frames: segs.reduce((t, s) => t + s.frames, 0) }));
 }
 
+// Where a user downloads their own camera LUT. Official LUTs are never bundled.
+export const LUT_SOURCES = {
+  sony: 'https://pro.sony/ue_US/support-resources',
+  dji: 'https://www.dji.com/lut',
+  samsung: 'https://developer.samsung.com/mobile/samsung-log-video.html',
+  apple: 'https://developer.apple.com/download/all/?q=Apple%20Log',
+  gopro: 'https://gopro.github.io/labs/log/',
+};
+
+// Two layers: the option value escapes \ ' and : ; the single-quoted filtergraph then needs each ' closed, escaped and reopened.
+const escFilter = (p) => String(p).replace(/[\\':]/g, (m) => '\\' + m).replace(/'/g, "'\\''");
+// The user's own .cube file, applied in float so log footage is not clipped, back to 10-bit after.
+export const lutFilter = (path) => `format=gbrpf32le,lut3d=file='${escFilter(path)}':interp=tetrahedral,format=yuv420p10le`;
+
+// Plain error if a camera's LUT file is missing. exists is injectable for tests.
+export function checkLuts(edit, exists) {
+  for (const [name, c] of Object.entries(edit.cams)) {
+    if (!c.lut || exists(c.lut)) continue;
+    const url = LUT_SOURCES[c.family];
+    throw new Error("I can't find the colour file (LUT) for camera \"" + name + "\": " + c.lut + '. '
+      + (url ? 'You can download your own from ' + url + ', then tell me where you saved it.'
+        : "Download the one your camera maker publishes for its flat 'log' footage, then tell me where you saved it."));
+  }
+}
+
 // Colour/HDR chain for one source so every angle meets as bt709 tv-range 4:2:0.
 export function colourChain(info, { tone = null } = {}) {
   if (tone) return [tone, 'format=yuv420p'];
@@ -150,14 +175,15 @@ export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones
   const source = (s, video, w, h, focus, label, zoom = null) => {
     const isCam = typeof video === 'string';
     const key = isCam ? video : video.file;
-    const file = isCam ? edit.cams[video].file : video.file;
+    const file = isCam ? (edit.cams[video].cfr ?? edit.cams[video].file) : video.file;
     const from = isCam ? camTime(edit, video, s.start) : Number(video.from ?? 0);
     const idx = inputs.length;
     inputs.push([...(hdrInput[key] ?? []), '-ss', n6(Math.max(0, from)), '-t', n6(s.frames / fps + 0.5), '-i', file]);
     const fx = Math.min(1, Math.max(0, Number(focus ?? 0.5)));
     const grade = isCam ? (edit.cams[video].grade ? [edit.cams[video].grade] : []) : (video.grade ? [video.grade] : []);
     // 1. tone map / grade at the source's own size, 2. privacy blurs (source coordinates), 3. fit, zoom, trim.
-    g.push(`[${idx}:v]${[...(tones[key] ? [tones[key]] : ['null']), ...grade].join(',')}[${label}g]`);
+    const lut = isCam && edit.cams[video].lut ? [lutFilter(edit.cams[video].lut)] : [];
+    g.push(`[${idx}:v]${[...(tones[key] ? [tones[key]] : ['null']), ...lut, ...grade].join(',')}[${label}g]`);
     let cur = `${label}g`;
     const dur = s.frames / fps;
     blursFor(edit, isCam ? video : null, from, dur).forEach((b, j) => {
