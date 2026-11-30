@@ -1,6 +1,27 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.2.0 (1 Dec 2026)
+
+Long-form editing.
+
+- New skill `longform` (`/elmo-edit:longform`): turns a shoot from any setup (phone only, face cam plus overhead,
+  GoPro, DJI, mirrorless, separate sound recorders, one camera or several) into a finished 16:9 YouTube video.
+- Steps, each one tool call that writes one file so an edit can stop and pick up again: inventory, lossless join of
+  split files, steady copies of variable-frame-rate clips, your own LUT on log footage, sync by sound with drift
+  correction, sound clean-up (only where it clips), accurate transcription with a filter for invented lines,
+  previews and contact sheets, camera colour match, story edit with camera switches, push-ins, cold open and
+  time-skip cards, privacy blurs, music levelled from the voice, QA on the finished mix, 4K final, subtitles and chapters.
+- Landscape cards in each person's own look: six very different starting looks rendered on their own footage, or one
+  described from scratch. Nobody's look is copied.
+- Short-form suggestions from every long video, reframed to 9:16 with face tracking (Mac) and the long video's blurs.
+- ASMR reel from the talk-free handling sounds, with optional voice removal (Demucs, installed only with a yes).
+- Setup asks the long-form questions once, saves the answers in your brand folder (`longform.json`) and learns when you
+  change something during an edit.
+- `doctor` also checks the Swift compiler, VideoToolbox, the accurate speech model, the voice-removal tool and your LUTs.
+- Fix: audio is decoded from the start of each file everywhere timing matters (seeking first misread some OBS
+  recordings by about 0.74 seconds).
+
+## 0.1.0 (21 Oct 2026)
 
 First version.
 

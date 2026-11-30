@@ -7,10 +7,11 @@
     {
       "name": "elmo-edit",
       "source": "./",
-      "description": "Edit short-form reels, write scripts and build carousels in one brand look, from Claude Code."
+      "description": "Edit short-form reels and long YouTube videos, write scripts and build carousels in your own look, from Claude Code.",
+      "version": "0.2.0"
     }
   ],
   "metadata": {
-    "description": "Elmo Edit: edit short-form reels, write scripts and build carousels in one brand look, from Claude Code."
+    "description": "Elmo Edit: edit short-form reels and long YouTube videos, write scripts and build carousels in your own look, from Claude Code."
   }
 }

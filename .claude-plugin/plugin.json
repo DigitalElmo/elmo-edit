@@ -1,10 +1,23 @@
 {
   "name": "elmo-edit",
-  "version": "0.1.0",
-  "description": "Edit short-form reels, write scripts and build carousels in one brand look, from Claude Code.",
-  "author": { "name": "Digital Elmo", "url": "https://www.instagram.com/digital_elmo" },
+  "version": "0.2.0",
+  "description": "Edit short-form reels and long YouTube videos, write scripts and build carousels in your own look, from Claude Code.",
+  "author": {
+    "name": "Digital Elmo",
+    "url": "https://www.instagram.com/digital_elmo"
+  },
   "homepage": "https://github.com/digitalelmo/elmo-edit",
   "repository": "https://github.com/digitalelmo/elmo-edit",
   "license": "MIT",
-  "keywords": ["video", "reels", "shorts", "captions", "hyperframes", "carousel"]
+  "keywords": [
+    "video",
+    "reels",
+    "shorts",
+    "captions",
+    "hyperframes",
+    "carousel",
+    "youtube",
+    "multicam",
+    "long-form"
+  ]
 }
