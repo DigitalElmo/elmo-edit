@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve, basename, isAbsolute, dirname, extname } from 'node:path';
 import { KIT_ROOT, REPO_ROOT, elmoHome, slugify } from './paths.mjs';
+import { LANDSCAPE } from '../../graphics/engine/scale.mjs';
 
 export const DEFAULT_BRAND = {
   id: 'default',
@@ -51,6 +52,75 @@ function deepMerge(base, over) {
   return out;
 }
 
+// Problems with one font entry ({ family, weights, package | file }); `path` names it in the message.
+function fontErrors(f, path) {
+  if (!f || typeof f.family !== 'string' || !f.family.trim()) return [`${path} needs a family`];
+  if (!Array.isArray(f.weights) || !f.weights.length) return [`${path} needs a weights list`];
+  if (!f.package && !f.file) return [`${path} needs a package or a file`];
+  return [];
+}
+
+// The long-form look (brand.longform.look): how landscape cards are drawn. Each person designs their
+// own (look designer); no look ships in DEFAULT_BRAND. Sizes are design px on the 1920 grid.
+export const LOOK_SHAPES = ['box', 'pill', 'bar', 'none'];
+export const LOOK_MOTIONS = ['slide', 'fade', 'pop', 'wipe', 'draw'];
+export const LOOK_NAME_POSITIONS = ['bl', 'br', 'tl', 'tr'];
+export const LOOK_CHAPTER_POSITIONS = ['left', 'centre'];
+const LOOK_COLOUR_KEYS = ['bg', 'ink', 'accent', 'panelBg'];
+const LOOK_FONT_KEYS = ['display', 'body', 'mono'];
+const LOOK_HEX = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
+
+export const NO_LOOK_MESSAGE = "This brand has no long-form look yet, so landscape cards don't know their colours, fonts or shapes. "
+  + 'Run the look designer first: `node tools/elmo.mjs looks preview` shows the starting looks on your own footage, '
+  + 'then `node tools/elmo.mjs looks save <look>` puts the one you pick into your brand (or ask Claude to design one from a description).';
+
+const oneOf = (list) => {
+  const qs = list.map((v) => `"${v}"`);
+  return qs.length > 1 ? `${qs.slice(0, -1).join(', ')} or ${qs.at(-1)}` : qs[0];
+};
+
+function enumError(v, list, path) {
+  if (v === undefined) return [`${path} is missing: choose one of ${oneOf(list)}`];
+  return list.includes(v) ? [] : [`${path} must be one of ${oneOf(list)}, got ${JSON.stringify(v)}`];
+}
+
+// Plain-English problems with a look; empty means it can be used. Every message names the field.
+export function validateLook(look) {
+  const P = 'longform.look';
+  if (!isObj(look)) return [`${P} must be a set of settings (name, panel, colours, fonts, motion, positions), got ${JSON.stringify(look)}`];
+  const errs = [];
+  if (typeof look.name !== 'string' || !look.name.trim()) errs.push(`${P}.name needs a name (a short label such as "Clean editorial")`);
+  const panel = look.panel;
+  if (!isObj(panel)) errs.push(`${P}.panel is missing (shape, radius, border, blur)`);
+  else {
+    errs.push(...enumError(panel.shape, LOOK_SHAPES, `${P}.panel.shape`));
+    for (const k of ['radius', 'border', 'blur']) {
+      const v = panel[k];
+      if (!(typeof v === 'number' && Number.isFinite(v) && v >= 0)) errs.push(`${P}.panel.${k} must be a number, 0 or more (px on the 1920-wide design), got ${JSON.stringify(v)}`);
+    }
+  }
+  const colours = look.colours;
+  if (!isObj(colours)) errs.push(`${P}.colours is missing (${LOOK_COLOUR_KEYS.join(', ')})`);
+  else {
+    for (const k of LOOK_COLOUR_KEYS) {
+      const v = colours[k];
+      if (v === undefined) errs.push(`${P}.colours.${k} is missing`);
+      else if (typeof v !== 'string' || !LOOK_HEX.test(v)) errs.push(`${P}.colours.${k} must be a hex colour like #1A2B3C (or #1A2B3CCC to make it see-through), got ${JSON.stringify(v)}`);
+    }
+  }
+  const fonts = look.fonts;
+  if (!isObj(fonts)) errs.push(`${P}.fonts is missing (${LOOK_FONT_KEYS.join(', ')})`);
+  else for (const k of LOOK_FONT_KEYS) errs.push(...fontErrors(fonts[k], `${P}.fonts.${k}`));
+  errs.push(...enumError(look.motion, LOOK_MOTIONS, `${P}.motion`));
+  const pos = look.positions;
+  if (!isObj(pos)) errs.push(`${P}.positions is missing (name, chapter)`);
+  else {
+    errs.push(...enumError(pos.name, LOOK_NAME_POSITIONS, `${P}.positions.name`));
+    errs.push(...enumError(pos.chapter, LOOK_CHAPTER_POSITIONS, `${P}.positions.chapter`));
+  }
+  return errs;
+}
+
 export function validateBrand(b) {
   const errs = [];
   for (const k of COLOR_KEYS) {
@@ -58,12 +128,7 @@ export function validateBrand(b) {
     if (v === undefined) errs.push(`colors.${k} is missing`);
     else if (typeof v !== 'string' || !HEX.test(v)) errs.push(`colors.${k} must be a #RRGGBB hex colour, got ${JSON.stringify(v)}`);
   }
-  for (const k of FONT_KEYS) {
-    const f = b?.fonts?.[k];
-    if (!f || typeof f.family !== 'string' || !f.family.trim()) errs.push(`fonts.${k} needs a family`);
-    else if (!Array.isArray(f.weights) || !f.weights.length) errs.push(`fonts.${k} needs a weights list`);
-    else if (!f.package && !f.file) errs.push(`fonts.${k} needs a package or a file`);
-  }
+  for (const k of FONT_KEYS) errs.push(...fontErrors(b?.fonts?.[k], `fonts.${k}`));
   const h = b?.canvas?.height;
   const fz = b?.layout?.faceZone;
   if (!Array.isArray(fz) || fz.length !== 2 || !fz.every(Number.isFinite) || !(fz[0] < fz[1]) || fz[0] < 0 || fz[1] > h) {
@@ -74,6 +139,11 @@ export function validateBrand(b) {
   }
   for (const k of ['safeWidth', 'shadow']) {
     if (!Number.isFinite(b?.layout?.[k])) errs.push(`layout.${k} must be a number`);
+  }
+  // A look is optional (vertical reels never need one); when present it must be complete.
+  if (b?.longform != null) {
+    if (!isObj(b.longform)) errs.push(`longform must be a set of settings, got ${JSON.stringify(b.longform)}`);
+    else if (b.longform.look != null) errs.push(...validateLook(b.longform.look));
   }
   return errs;
 }
@@ -171,10 +241,14 @@ export function safeLeft(brand) {
   return Math.round((brand.canvas.width - brand.layout.safeWidth - brand.layout.shadow) / 2);
 }
 
-export function fontFiles(brand) {
+// The brand's font files. With { look: true } (landscape renders) the long-form look's fonts are
+// added after the brand's, so a look's fonts get bundled into the render the same way.
+export function fontFiles(brand, { look = false } = {}) {
   const out = [];
-  for (const k of FONT_KEYS) {
-    const f = brand.fonts[k];
+  const entries = FONT_KEYS.map((k) => brand.fonts[k]);
+  const lookFonts = look ? brand.longform?.look?.fonts : null;
+  if (lookFonts) entries.push(...LOOK_FONT_KEYS.map((k) => lookFonts[k]).filter(Boolean));
+  for (const f of entries) {
     for (const weight of f.weights) {
       let src;
       if (f.file) {
@@ -190,8 +264,8 @@ export function fontFiles(brand) {
 
 // fontFiles plus a unique file name for each font inside the composition's assets/fonts/.
 // Two different files with the same basename get the family slug as a prefix.
-export function fontAssets(brand) {
-  const files = fontFiles(brand);
+export function fontAssets(brand, opts) {
+  const files = fontFiles(brand, opts);
   const count = new Map();
   for (const src of new Set(files.map((f) => f.src))) count.set(basename(src), (count.get(basename(src)) ?? 0) + 1);
   const seen = new Map();
@@ -210,10 +284,29 @@ export function fontAssets(brand) {
 const FONT_FORMATS = { '.woff2': 'woff2', '.woff': 'woff', '.ttf': 'truetype', '.otf': 'opentype' };
 const cssString = (s) => `'${String(s).replace(/[\\']/g, '\\$&')}'`;
 
-export function brandCss(brand, { K = 1 } = {}) {
+// CSS custom properties and @font-face rules for a page. K scales design px to canvas px.
+// orientation 'landscape' (K = width / 1920) also emits the long-form look as --lf-* variables, sets
+// --safe-l / --safe-w to the title-safe box and bundles the look's fonts; it throws NO_LOOK_MESSAGE
+// when the brand has no look. Any other orientation is the vertical output, unchanged.
+export function brandCss(brand, { K = 1, orientation } = {}) {
+  const landscape = orientation === 'landscape';
+  const look = brand.longform?.look;
+  if (landscape && !look) throw new Error(NO_LOOK_MESSAGE);
   const c = brand.colors;
   const q = cssString;
   const px = (n) => `${Math.round(n * K)}px`;
+  const safe = landscape
+    ? [`--safe-l:${px(LANDSCAPE.titleSafe.x)}`, `--safe-w:${px(LANDSCAPE.titleSafe.w)}`]
+    : [`--safe-l:${px(safeLeft(brand))}`, `--safe-w:${px(brand.layout.safeWidth)}`];
+  const lf = landscape
+    ? [
+      `--lf-bg:${look.colours.bg}`, `--lf-ink:${look.colours.ink}`, `--lf-accent:${look.colours.accent}`, `--lf-panel-bg:${look.colours.panelBg}`,
+      `--lf-font-display:${q(look.fonts.display.family)}, sans-serif`,
+      `--lf-font-body:${q(look.fonts.body.family)}, sans-serif`,
+      `--lf-font-mono:${q(look.fonts.mono.family)}, monospace`,
+      `--lf-radius:${px(look.panel.radius)}`, `--lf-border:${px(look.panel.border)}`, `--lf-blur:${px(look.panel.blur)}`,
+    ]
+    : [];
   const root = [
     `--ink:${c.ink}`, `--primary:${c.primary}`, `--highlight:${c.highlight}`, `--alert:${c.alert}`,
     `--good:${c.good}`, `--paper:${c.paper}`, `--key:${c.key}`, `--text:${c.text}`,
@@ -221,9 +314,10 @@ export function brandCss(brand, { K = 1 } = {}) {
     `--f-body:${q(brand.fonts.body.family)}, sans-serif`,
     `--f-mono:${q(brand.fonts.mono.family)}, monospace`,
     `--f-accent:${q(brand.fonts.accent.family)}, sans-serif`,
-    `--safe-l:${px(safeLeft(brand))}`, `--safe-w:${px(brand.layout.safeWidth)}`,
+    ...safe,
+    ...lf,
   ].join(';');
-  const faces = fontAssets(brand).map((f) => {
+  const faces = fontAssets(brand, { look: landscape }).map((f) => {
     const fmt = FONT_FORMATS[extname(f.file).toLowerCase()] ?? 'woff2';
     return `@font-face{font-family:${q(f.family)};font-weight:${f.weight};font-style:normal;font-display:block;src:url(${q(`assets/fonts/${f.file}`)}) format('${fmt}')}`;
   });

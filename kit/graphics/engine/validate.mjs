@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { probe } from '../../tools/lib/ffmpeg.mjs';
 import { isImage } from './media.mjs';
 import { PANELS } from './split.mjs';
+import { ORIENTATIONS } from './timeline.mjs';
 
 // Returns a list of human-readable problems; empty means the timeline can be built.
 // Messages name the item index and component so the user can find the line in the JSON.
@@ -10,6 +11,9 @@ export function validateTimeline(T, COMPONENTS, { baseDir = process.cwd() } = {}
   const errs = [];
   const D = Number(T.duration);
   if (!(D > 0)) errs.push('timeline: duration must be a positive number of seconds');
+  if (T.orientation != null && !ORIENTATIONS.includes(T.orientation)) {
+    errs.push(`timeline: "orientation" must be "vertical" or "landscape" (a 9:16 reel or a 16:9 long-form video), got ${JSON.stringify(T.orientation)}`);
+  }
   if (!Array.isArray(T.items)) return [...errs, 'timeline: items must be a list'];
   T.items.forEach((it, i) => {
     const name = it?.component;

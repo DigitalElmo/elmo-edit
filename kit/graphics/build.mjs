@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync } from
 import { dirname, join, resolve, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { KIT_ROOT } from '../tools/lib/paths.mjs';
-import { loadBrand, brandCss, fontAssets, safeLeft } from '../tools/lib/brand.mjs';
+import { loadBrand, brandCss, fontAssets, safeLeft, NO_LOOK_MESSAGE } from '../tools/lib/brand.mjs';
 import { parseArgs, isMain, USAGE } from './engine/args.mjs';
 import { makeScale, scaleCss } from './engine/scale.mjs';
 import { readJson, normalizeTimeline } from './engine/timeline.mjs';
@@ -45,12 +45,12 @@ export function resolveBrand(argBrand, raw, tlDir) {
   return loadBrand();
 }
 
-function copyAssets(outDir, brand) {
+function copyAssets(outDir, brand, { look = false } = {}) {
   const fonts = join(outDir, 'assets', 'fonts');
   const vendor = join(outDir, 'assets', 'vendor');
   mkdirSync(fonts, { recursive: true });
   mkdirSync(vendor, { recursive: true });
-  for (const f of fontAssets(brand)) {
+  for (const f of fontAssets(brand, { look })) {
     if (!existsSync(f.src)) throw new Error(`Font file not found for ${f.family} ${f.weight}: ${f.src}`);
     copyFileSync(f.src, join(fonts, f.file));
   }
@@ -89,6 +89,28 @@ export function componentCss(used, { split = false, sunset = false } = {}) {
   return parts.join('\n');
 }
 
+// The context every component gets in render(item, ctx), before the per-item fields (idx, id, sel,
+// media, credit, placeholder, asset, assetSize). Vertical timelines get exactly what they always had,
+// plus orientation 'vertical', titleSafe null and look (the brand's long-form look, or null).
+// Landscape (K = width / 1920): titleSafe is the title-safe box in canvas px, SAFE_L / SAFE_W are its
+// x and width, and look is brand.longform.look (build() refuses a landscape timeline without one).
+export function engineContext(T, brand) {
+  const W = T.width;
+  const H = T.height;
+  const landscape = T.orientation === 'landscape';
+  const { K, u, q } = makeScale({ width: W, fps: T.fps, orientation: T.orientation });
+  const titleSafe = landscape ? T.zones.titleSafe : null;
+  return {
+    K, u, q, T, brand, W, H,
+    SAFE_L: landscape ? titleSafe.x : u(safeLeft(brand)),
+    SAFE_W: landscape ? titleSafe.w : u(brand.layout.safeWidth),
+    zones: T.zones, esc, icons: makeIcons(u), colorVar, jsLiteral,
+    orientation: landscape ? 'landscape' : 'vertical',
+    titleSafe,
+    look: brand.longform?.look ?? null,
+  };
+}
+
 // Proof helpers: `only` renders just that item (captions off); `captionsOnly` renders just the
 // captions; `noCaptions` renders every item without captions. They exist so proof.mjs can
 // snapshot each layer on its own and measure it. `instantAll` draws every item fully on frame 0
@@ -110,15 +132,16 @@ export async function build({ timeline, words, brand: brandArg, bg, out, only, c
   if (wordsPath && !existsSync(wordsPath)) errors.push(`words file not found: ${wordsPath}`);
   if (!errors.length) errors.push(...await validateMedia(T, COMPONENTS, { baseDir: tlDir }));
   if (only != null && !T.items.some((it) => it.idx === only)) errors.push(`--only ${only}: the timeline has no item ${only} (0 to ${T.items.length - 1})`);
+  const landscape = T.orientation === 'landscape';
+  if (landscape && !brand.longform?.look) errors.push(NO_LOOK_MESSAGE);
   if (errors.length) return { errors };
 
-  const W = T.width;
-  const H = T.height;
-  const { K, u, q } = makeScale({ width: W, fps: T.fps });
+  const base = engineContext(T, brand);
+  const { W, H, K, u, q } = base;
   const outPath = resolve(out ?? join(HERE, 'index.html'));
   const outDir = dirname(outPath);
   mkdirSync(outDir, { recursive: true });
-  copyAssets(outDir, brand);
+  copyAssets(outDir, brand, { look: landscape });
 
   const stageOpts = { baseDir: tlDir, outDir, W, H, fps: T.fps };
   const drawn = captionsOnly ? [] : only != null ? T.items.filter((it) => it.idx === only) : T.items;
@@ -129,8 +152,6 @@ export async function build({ timeline, words, brand: brandArg, bg, out, only, c
     try { const { width, height } = await probe(resolve(tlDir, src)); sizes.set(src, { width, height }); } catch { /* size stays unknown */ }
   }
   const bgParts = await background(BG, stageOpts, q, T.duration);
-  const icons = makeIcons(u);
-  const base = { K, u, q, T, brand, W, H, SAFE_L: u(safeLeft(brand)), SAFE_W: u(brand.layout.safeWidth), zones: T.zones, esc, icons, colorVar, jsLiteral };
 
   const htmlParts = [];
   const jsParts = [];
@@ -183,7 +204,7 @@ export async function build({ timeline, words, brand: brandArg, bg, out, only, c
   if (caps.js) jsParts.push(caps.js);
 
   const used = [...new Set(drawn.map((it) => it.component))];
-  const css = `${brandCss(brand, { K })}${scaleCss(componentCss(used, { split: anySplit, sunset: anySunset }), u)}`;
+  const css = `${brandCss(brand, { K, orientation: T.orientation })}${scaleCss(componentCss(used, { split: anySplit, sunset: anySunset }), u)}`;
   const page = renderPage({
     W, H, fps: T.fps, duration: q(T.duration), css, background: bgParts,
     body: htmlParts.join('\n'), js: jsParts.join('\n'), source: basename(timelinePath), noExit,

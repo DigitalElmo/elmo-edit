@@ -37,7 +37,7 @@ export function validateBrandPath(p) {
     return lines.length > 1 ? lines.slice(1).map((l) => l.replace(/^- /, '')) : [e.message];
   }
   const errs = [];
-  for (const f of fontFiles(brand)) {
+  for (const f of fontFiles(brand, { look: true })) {
     if (!existsSync(f.src)) errs.push(`font file for ${f.family} ${f.weight} not found: ${f.src}`);
   }
   if (!brand.id || !/^[a-z0-9][a-z0-9-]*$/.test(brand.id)) errs.push(`id must be lower-case letters, digits and dashes, got ${JSON.stringify(brand.id)}`);
