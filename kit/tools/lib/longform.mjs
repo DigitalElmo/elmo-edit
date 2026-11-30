@@ -292,7 +292,9 @@ export function voiceGraph(edit, laid, fps) {
   const g = [];
   const uses = Object.fromEntries(used.map((c) => [c, 0]));
   for (const r of runs) for (const c of Object.keys(r.mix)) uses[c]++;
-  for (const c of used) g.push(`[${idx[c]}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=${uses[c]}${Array.from({ length: uses[c] }, (_, k) => `[${c}_${k}]`).join('')}`);
+  // a recorder with a measured clock error (cams.<x>.speed = playback factor): resample it back to real time
+  const speedOf = (c) => { const k = Number(edit.cams[c].speed ?? 1); return k && Math.abs(k - 1) > 1e-9 ? `asetrate=48000*${k},aresample=48000,` : ''; };
+  for (const c of used) g.push(`[${idx[c]}:a]aresample=48000,${speedOf(c)}aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=${uses[c]}${Array.from({ length: uses[c] }, (_, k) => `[${c}_${k}]`).join('')}`);
   const take = Object.fromEntries(used.map((c) => [c, 0]));
   const fade = 0.015; // 15 ms: 10 ms still left audible clicks on some cuts
   runs.forEach((r, i) => {

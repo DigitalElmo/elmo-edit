@@ -13,6 +13,8 @@
 //        works out what every file is (camera or recorder, anything special) and prints a table
 //   node longform.mjs join [--inventory inventory.json] [--out-dir joined]
 //        joins every chaptered recording (GoPro, DJI) into one file, without re-encoding or touching the originals
+//   node longform.mjs drift [--edit edit.json] [--cam <name>] [--every 60]
+//        checks whether a recorder's clock drifts against the master and saves a speed fix
 //   node longform.mjs show [--edit edit.json]
 //   node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]
 //        long-form settings saved in <brand folder>/longform.json
@@ -21,10 +23,11 @@ import { cpus } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from '../graphics/engine/args.mjs';
-import { run, probe, loudness, writeFilterScript } from './lib/ffmpeg.mjs';
+import { run, probe, probeAny, loudness, writeFilterScript } from './lib/ffmpeg.mjs';
 import { safeTitle, chooseHdrTier, hdrChain } from './lib/filtergraph.mjs';
 import { hdrCaps, resolveSfx } from './encode.mjs';
 import { sync } from './sync.mjs';
+import { driftReport, driftMessage, driftPoints, verdictMessage } from './lib/drift.mjs';
 import { loadBrand } from './lib/brand.mjs';
 import { readPrefs, writePrefs, setPref, learn, parseValue, get as getPref, FILE as PREFS_FILE } from './lib/prefs.mjs';
 import { inventory, formatTable } from './lib/inventory.mjs';
@@ -40,6 +43,7 @@ export const USAGE = [
   '       node longform.mjs inventory <files or folders...> [--out inventory.json]',
   '       node longform.mjs join [--inventory inventory.json] [--out-dir joined]',
   '       node longform.mjs normalise [--inventory inventory.json] [--edit edit.json] [--brand B]',
+  '       node longform.mjs drift [--edit edit.json] [--cam <name>] [--every 60]',
   '       node longform.mjs show [--edit edit.json]',
   '       node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]',
 ].join('\n');
@@ -52,15 +56,27 @@ const pair = (s) => {
   return [s.slice(0, i), resolve(s.slice(i + 1))];
 };
 
-export async function init({ master, cam = [], title = 'Long form', out = 'edit.json', fps = 25 }) {
+export async function init({ master, cam = [], title = 'Long form', out = 'edit.json', fps = 25, offset = [], force = false, log = console.log }) {
   const [mName, mFile] = pair(master);
   const info = await probe(mFile);
   const cams = { [mName]: { file: mFile, offset: 0 } };
+  const given = Object.fromEntries(offset.map((o) => { const i = String(o).indexOf('='); const n = Number(String(o).slice(i + 1)); if (i < 1 || !Number.isFinite(n)) throw new Error(`Expected --offset <name>=<seconds>, got "${o}"`); return [String(o).slice(0, i), n]; }));
+  const names = cam.map((c) => c.slice(0, Math.max(0, c.indexOf('='))));
+  for (const k of Object.keys(given)) if (!names.includes(k)) throw new Error(`--offset names "${k}", but there is no camera called that. Cameras: ${names.join(', ') || 'none'}.`);
   for (const c of cam) {
     const [name, file] = pair(c);
+    const ci = await probeAny(file);
+    if (ci.hasAudio === false) {
+      if (given[name] === undefined) throw new Error(`Camera "${name}" has no sound, so I can't line it up by sound. Tell me where it starts on ${mName}'s clock with --offset ${name}=<seconds>.`);
+      log(`${name}: no sound, using your offset of ${given[name]}s`);
+      cams[name] = { file, offset: given[name] };
+      continue;
+    }
+    if (given[name] !== undefined) { log(`${name}: using your offset of ${given[name]}s (not syncing by sound)`); cams[name] = { file, offset: given[name] }; continue; }
     const r = await sync(mFile, file);
-    if (r.confidence < 3) console.warn(`WARNING: ${name} synced with low confidence (${r.confidence}); check it by eye`);
-    console.log(`${name}: starts at ${r.offset}s on ${mName}'s clock (confidence ${r.confidence})`);
+    const v = verdictMessage(name, r.confidence);
+    log(`${v.text} It starts at ${r.offset}s on ${mName}'s clock (confidence ${r.confidence}).`);
+    if (v.verdict === 'stop' && !force) throw new Error(v.text);
     cams[name] = { file, offset: r.offset, confidence: r.confidence };
   }
   const end = Math.floor(info.duration * fps) / fps;
@@ -71,6 +87,59 @@ export async function init({ master, cam = [], title = 'Long form', out = 'edit.
   };
   writeFileSync(resolve(out), JSON.stringify(edit, null, 1));
   return edit;
+}
+
+// Measures each recorder against the master along the whole overlap and saves a speed fix when the drift is steady.
+// syncFn is injectable for tests.
+export async function drift({ edit: editPath = 'edit.json', cam, every = 60, log = console.log, syncFn = sync } = {}) {
+  editPath = resolve(editPath);
+  const edit = readJson(editPath);
+  const base = dirname(editPath);
+  const { fps } = fpsOf(edit);
+  const master = edit.cams[edit.master];
+  const mFile = relTo(base, master.audio ?? master.file);
+  const mDur = (await probeAny(mFile)).duration;
+  const names = Object.keys(edit.cams).filter((n) => n !== edit.master && (!cam || n === cam));
+  if (cam && !names.length) throw new Error(`There's no camera called "${cam}" in ${editPath} (other than the master).`);
+  const results = {};
+  for (const name of names) {
+    const c = edit.cams[name];
+    const file = relTo(base, c.audio ?? c.file);
+    const info = await probeAny(file);
+    if (info.hasAudio === false) { log(`${name}: has no sound, so there is nothing to check.`); continue; }
+    const from = Math.max(0, Number(c.offset ?? 0));
+    const to = Math.min(mDur, Number(c.offset ?? 0) + info.duration);
+    const ats = driftPoints(from, to, { every });
+    if (ats.length < 2) { log(`${name}: the overlap is too short to check drift.`); continue; }
+    const points = [];
+    let expect = Number(c.offset ?? 0);
+    for (const at of ats) {
+      const r = await syncFn(mFile, file, { startAt: at, maxSeconds: 30, expectOffset: expect });
+      // a 30 s window that drifts inside itself gives a blurrier peak than the whole start (about 3 on pure noise),
+      // so only throw away checks that are barely above a coin toss
+      if (r.confidence < 2) { log(`${name}: skipped the check at ${Math.round(at)}s (couldn't match the sound there).`); continue; }
+      // the offset is the average over the window, so it belongs to the window's middle
+      points.push({ at: at + 15, offset: r.offset });
+      expect = r.offset;
+    }
+    if (points.length < 2) { log(`${name}: too few clear checks to measure drift.`); continue; }
+    const rep = driftReport(points, fps);
+    const label = `The ${name}`;
+    log(driftMessage(label, rep, fps));
+    results[name] = rep;
+    if (rep.maxFrames <= 1) { delete c.speed; delete c.anchors; continue; }
+    if (rep.linear) {
+      c.speed = rep.speed;
+      // offset at the recorder's own start (u = 0): m = offset + u at drift-free time
+      c.offset = Math.round((rep.intercept / (1 - rep.slope)) * 1000) / 1000;
+      delete c.anchors;
+    } else {
+      c.anchors = points.map((p) => ({ at: p.at, offset: p.offset }));
+      delete c.speed;
+    }
+  }
+  writeFileSync(editPath, JSON.stringify(edit, null, 1));
+  return results;
 }
 
 export function segmentsFromCutlist(edit, cutlist) {
@@ -203,7 +272,7 @@ export async function main(argv) {
       options: {
         master: { type: 'string' }, cam: { type: 'string', multiple: true }, title: { type: 'string' }, out: { type: 'string' },
         edit: { type: 'string' }, cutlist: { type: 'string' }, words: { type: 'string' }, draft: { type: 'boolean' }, jobs: { type: 'string' },
-        inventory: { type: 'string' }, 'out-dir': { type: 'string' }, brand: { type: 'string' }, note: { type: 'string' },
+        inventory: { type: 'string' }, offset: { type: 'string', multiple: true }, force: { type: 'boolean' }, every: { type: 'string' }, 'out-dir': { type: 'string' }, brand: { type: 'string' }, note: { type: 'string' },
         help: { type: 'boolean' },
       },
       allowPositionals: sub === 'prefs' || sub === 'inventory',
@@ -215,8 +284,10 @@ export async function main(argv) {
   try {
     if (sub === 'init') {
       if (!v.master) throw new Error('--master <name>=<clip> is required');
-      const e = await init({ master: v.master, cam: v.cam ?? [], title: v.title, out: v.out ?? 'edit.json' });
+      const e = await init({ master: v.master, cam: v.cam ?? [], title: v.title, out: v.out ?? 'edit.json', offset: v.offset ?? [], force: v.force });
       console.log(`wrote ${resolve(v.out ?? 'edit.json')} (${Object.keys(e.cams).length} camera(s))`);
+    } else if (sub === 'drift') {
+      await drift({ edit: editPath, cam: v.cam?.[0], every: v.every ? Number(v.every) : 60 });
     } else if (sub === 'segments') {
       if (!v.cutlist) throw new Error('--cutlist is required');
       const e = segmentsFromCutlist(readJson(editPath), readJson(resolve(v.cutlist)));

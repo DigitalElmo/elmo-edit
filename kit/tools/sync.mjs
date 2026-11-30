@@ -15,9 +15,9 @@ export const USAGE = 'Usage: node sync.mjs <main clip> <other clip> [--max-secon
 export const RATE = 4000;
 
 // Mono 16-bit PCM at RATE Hz, first maxSeconds only, as Float64Array.
-export function pcm(file, maxSeconds = 900) {
+export function pcm(file, maxSeconds = 900, start = 0) {
   return new Promise((ok, fail) => {
-    const child = spawn('ffmpeg', ['-v', 'error', '-nostdin', '-t', String(maxSeconds), '-i', resolve(file), '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('ffmpeg', ['-v', 'error', '-nostdin', ...(start > 0 ? ['-ss', String(start)] : []), '-t', String(maxSeconds), '-i', resolve(file), '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'], { stdio: ['ignore', 'pipe', 'pipe'] });
     const parts = [];
     let err = '';
     child.stdout.on('data', (d) => parts.push(d));
@@ -67,7 +67,8 @@ export function fft(re, im, inv = false) {
 }
 
 // Lag (in samples) that best lines b up with a: a[t] ~ b[t - lag]. Returns {lag, confidence}.
-export function bestLag(a, b) {
+// range { min, max } (samples) limits where the best peak may be; the runner-up is still taken over every lag.
+export function bestLag(a, b, range = {}) {
   let n = 1;
   while (n < a.length + b.length) n <<= 1;
   const ar = new Float64Array(n); const ai = new Float64Array(n);
@@ -85,7 +86,9 @@ export function bestLag(a, b) {
   // Lags from -(b.length-1) to a.length-1; negative lags wrap to the end.
   let best = -Infinity; let at = 0;
   const val = (lag) => ar[(lag + n) % n];
-  for (let lag = -(b.length - 1); lag < a.length; lag++) {
+  const lo = Math.max(-(b.length - 1), range.min ?? -Infinity);
+  const hi = Math.min(a.length - 1, range.max ?? Infinity);
+  for (let lag = Math.ceil(lo); lag <= hi; lag++) {
     const v = val(lag);
     if (v > best) { best = v; at = lag; }
   }
@@ -99,10 +102,22 @@ export function bestLag(a, b) {
   return { lag: at, confidence: second > 0 ? best / second : Infinity };
 }
 
-export async function sync(main, other, { maxSeconds = 900 } = {}) {
-  const [a, b] = await Promise.all([pcm(main, maxSeconds), pcm(other, maxSeconds)]);
-  const { lag, confidence } = bestLag(a, b);
-  return { offset: Math.round((lag / RATE) * 1000) / 1000, confidence: Math.round(confidence * 100) / 100 };
+// startAt: read the main clip from there (a window of maxSeconds), and the other clip from just before where the
+// same sound should be (expectOffset = where the other clip starts on main's clock), searching +/- `search` seconds.
+// Without startAt the whole start of both clips is compared, as before.
+export async function sync(main, other, { maxSeconds = 900, startAt, expectOffset = 0, search = 5 } = {}) {
+  if (startAt === undefined) {
+    const [a, b] = await Promise.all([pcm(main, maxSeconds), pcm(other, maxSeconds)]);
+    const { lag, confidence } = bestLag(a, b);
+    return { offset: Math.round((lag / RATE) * 1000) / 1000, confidence: Math.round(confidence * 100) / 100 };
+  }
+  const s0 = Math.max(0, startAt - expectOffset - search);
+  const [a, b] = await Promise.all([pcm(main, maxSeconds, startAt), pcm(other, maxSeconds + 2 * search, s0)]);
+  // offset = startAt - s0 + lag / RATE, so keep it within expectOffset +/- search
+  const base = startAt - s0;
+  const range = { min: Math.floor((expectOffset - search - base) * RATE), max: Math.ceil((expectOffset + search - base) * RATE) };
+  const { lag, confidence } = bestLag(a, b, range);
+  return { offset: Math.round((base + lag / RATE) * 1000) / 1000, confidence: Math.round(confidence * 100) / 100 };
 }
 
 export async function main(argv) {
