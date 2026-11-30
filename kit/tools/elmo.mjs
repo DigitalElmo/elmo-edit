@@ -19,6 +19,7 @@ export const commands = {
   reframe: () => import('./reframe.mjs'),
   looks: () => import('./looks.mjs'),
   asmr: () => import('./asmr.mjs'),
+  separate: () => import('./separate.mjs'),
 };
 
 export async function dispatch(argv) {

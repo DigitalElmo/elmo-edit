@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "separators": [
+    {
+      "id": "demucs-mlx",
+      "name": "Demucs (fast, Apple Silicon Macs only)",
+      "platforms": ["darwin"],
+      "bin": "demucs-mlx",
+      "install": [
+        { "say": "Make a private Python space for this tool (nothing else on your Mac is touched).", "cmd": ["python3", "-m", "venv", "~/.elmo-edit/separators/demucs-mlx/venv"] },
+        { "say": "Install the tool into it (about 300 MB).", "cmd": ["~/.elmo-edit/separators/demucs-mlx/venv/bin/pip", "install", "demucs-mlx"] },
+        { "say": "The first run downloads its sound model (about 640 MB), once." }
+      ],
+      "command": ["{bin}", "-n", "htdemucs_ft", "-o", "{outDir}", "{in}"],
+      "outputs": { "sum": ["drums", "bass", "other"] },
+      "speed": "About 8 seconds per minute of sound.",
+      "licence": { "code": "MIT", "weights": "MIT", "shareable": true }
+    },
+    {
+      "id": "audio-separator",
+      "name": "Audio Separator with BS-Roformer (slower, any Mac or PC)",
+      "platforms": ["darwin", "linux", "win32"],
+      "bin": "audio-separator",
+      "install": [
+        { "say": "Make a private Python space for this tool.", "cmd": ["python3", "-m", "venv", "~/.elmo-edit/separators/audio-separator/venv"] },
+        { "say": "Install the tool into it (over 1 GB).", "cmd": ["~/.elmo-edit/separators/audio-separator/venv/bin/pip", "install", "audio-separator[cpu]"] },
+        { "say": "The first run downloads its sound model (about 620 MB), once." }
+      ],
+      "command": ["{bin}", "{in}", "-m", "model_bs_roformer_ep_317_sdr_12.9755.ckpt", "--model_file_dir", "{modelDir}", "--output_dir", "{outDir}", "--output_format", "WAV", "--single_stem", "Instrumental", "--custom_output_names", "{\"Instrumental\":\"{stem}-instrumental\"}"],
+      "outputs": { "file": "*-instrumental*.wav" },
+      "speed": "About a minute per minute of sound.",
+      "licence": { "code": "MIT", "weights": "not stated by the model's authors", "shareable": "unknown" }
+    }
+  ]
+}
