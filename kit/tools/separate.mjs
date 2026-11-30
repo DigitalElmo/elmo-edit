@@ -116,7 +116,7 @@ function installRunner(argv) {
 
 // Installs one separator into its own private Python space, step by step, saying what each step is.
 // runner(argv) -> { code, stderr } is injectable so tests install nothing. Throws plain-English errors.
-export async function installSeparator(id, { runner = installRunner, python, env = process.env, platform = process.platform, log = console.log } = {}) {
+export async function installSeparator(id, { runner = installRunner, python, env = process.env, platform = process.platform, log = console.log, status = separatorStatus } = {}) {
   const steps = installSteps(id, { env, platform, python });
   for (const [i, step] of steps.entries()) {
     log(`Step ${i + 1} of ${steps.length}: ${step.say}`);
@@ -124,7 +124,11 @@ export async function installSeparator(id, { runner = installRunner, python, env
     const r = await runner(step.argv);
     if (r.code !== 0) throw new Error(`The install didn't finish at step ${i + 1} (${step.say}). ${lastLines(r.stderr) || 'No details were given.'} Nothing else on your computer was changed; fix that and run it again.`);
   }
-  log(`${id} is installed. Save it as your choice with: prefs set separator ${id}`);
+  if (!status(id, { env, platform }).installed) {
+    const name = find(id)?.name ?? id;
+    throw new Error(`The install finished but I can't find ${name} - try again, or tell me the last lines above.`);
+  }
+  log(`${id} is installed. Save it as your choice with:\n  node "\${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform prefs set separator ${id} --brand <your brand>`);
 }
 
 const lastLines = (s, n = 4) => String(s).trim().split('\n').slice(-n).join(' ').slice(0, 400);

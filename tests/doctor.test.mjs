@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runChecks, parseFfmpegVersion, exitCode, installHints, checkKit, KEYS, REQUIRED } from '../kit/tools/doctor.mjs';
+import { runChecks, parseFfmpegVersion, exitCode, installHints, checkKit, table, KEYS, REQUIRED } from '../kit/tools/doctor.mjs';
 
 const HF_DOCTOR = JSON.stringify({
   ok: false,
@@ -111,7 +111,7 @@ test('transcribe is required: no whisper-cli and no Parakeet fails with per-OS h
 });
 
 test('transcribe is ok through HYPERFRAMES_WHISPER_PATH or an installed Parakeet model', async () => {
-  const viaEnv = await runChecks({ ...noWhisper(), kitRoot: '/kit', exists: (p) => p === 'C:/w/whisper-cli.exe' || true, env: { HYPERFRAMES_WHISPER_PATH: 'C:/w/whisper-cli.exe' }, nodeVersion: '22.1.0' });
+  const viaEnv = await runChecks({ ...noWhisper(), kitRoot: '/kit', exists: () => true, env: { HYPERFRAMES_WHISPER_PATH: 'C:/w/whisper-cli.exe' }, nodeVersion: '22.1.0' });
   assert.equal(viaEnv.transcribe.ok, true);
   assert.match(viaEnv.transcribe.detail, /HYPERFRAMES_WHISPER_PATH/);
   const envMissing = await runChecks({ ...noWhisper(), kitRoot: '/kit', exists: (p) => !p.includes('whisper-cli'), env: { HYPERFRAMES_WHISPER_PATH: 'C:/nope/whisper-cli.exe' }, nodeVersion: '22.1.0' });
@@ -170,7 +170,7 @@ test('accurateModel: reports the 1.5 GB download when missing, ok when the file 
   assert.equal(missing.accurateModel.ok, false);
   assert.match(missing.accurateModel.detail, /1\.5 GB/);
   assert.match(missing.accurateModel.detail, /setup can download it/);
-  const have = await runChecks(lf({ opts: { exists: (p) => /ggml-large-v3-turbo\.bin$/.test(p) || true } }));
+  const have = await runChecks(lf({ opts: { exists: () => true, sizeOf: () => 1.6e9 } }));
   assert.equal(have.accurateModel.ok, true);
 });
 
@@ -208,4 +208,18 @@ test('doctor tolerates no brand and no prefs without throwing', async () => {
   const r = await runChecks({ ...fakes(), ...KIT_OK, nodeVersion: '22.12.0', loadPrefs: () => { throw new Error('no brand'); } });
   assert.equal(r.separator.ok, false);
   assert.equal(r.luts.ok, true);
+});
+
+test('accurateModel fails when the file is too small (incomplete download)', async () => {
+  const r = await runChecks(lf({ opts: { exists: () => true, sizeOf: () => 2e8 } }));
+  assert.equal(r.accurateModel.ok, false);
+  assert.match(r.accurateModel.detail, /incomplete.*run setup again/);
+});
+
+test('table: every detail starts at the same column, even for the longest key', async () => {
+  const r = await runChecks(lf());
+  const rows = table(r).split('\n');
+  const cols = rows.map((row, i) => row.indexOf(r[KEYS[i]].detail));
+  assert.equal(new Set(cols).size, 1, cols.join());
+  for (const [i, k] of KEYS.entries()) assert.match(rows[i], new RegExp(`${k}  +\\S`));
 });

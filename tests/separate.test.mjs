@@ -182,13 +182,17 @@ test('installSeparator runs every step through the runner, says each step, and s
   const said = [];
   const ran = [];
   const runner = async (argv) => { ran.push(argv); return { code: 0, stderr: '' }; };
-  await installSeparator('demucs-mlx', { runner, python: 'python3.11', env, log: (m) => said.push(m) });
+  const ready = () => ({ installed: true });
+  await installSeparator('demucs-mlx', { runner, python: 'python3.11', env, status: ready, log: (m) => said.push(m) });
   assert.equal(ran.length, 2, 'two real commands, the third step is only a note');
   assert.deepEqual(ran[0].slice(0, 3), ['python3.11', '-m', 'venv']);
   assert.match(ran[1][0], /venv.*pip$/);
   assert.ok(said.some((m) => /private Python space/.test(m)));
   assert.ok(said.some((m) => /first run downloads/.test(m)), 'note-only step is shown');
 
+  assert.ok(said.some((m) => m.includes('longform prefs set separator demucs-mlx --brand <your brand>')), 'full command printed');
+  await assert.rejects(installSeparator('demucs-mlx', { runner, python: 'python3.11', env, status: () => ({ installed: false }), log: () => {} }),
+    /install finished but I can't find Demucs/);
   const failing = async () => ({ code: 1, stderr: 'ERROR: no matching distribution\nfound for demucs-mlx' });
   await assert.rejects(installSeparator('demucs-mlx', { runner: failing, python: 'python3.11', env, log: () => {} }),
     (e) => /didn't finish/.test(e.message) && /no matching distribution/.test(e.message));

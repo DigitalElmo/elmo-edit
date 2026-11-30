@@ -15,7 +15,7 @@
 // --json prints {node, ffmpeg, ffprobe, hyperframes, browser, kit, transcribe, hdr, telemetry, swift,
 // videotoolbox, accurateModel, separator, luts}, each {ok, version?, detail}.
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from '../graphics/engine/args.mjs';
@@ -121,8 +121,13 @@ async function checkVideotoolbox(exec, platform) {
     : { ok: false, detail: 'This copy of ffmpeg cannot use your Mac\'s built-in video speed-up; edits still work, just slower.' };
 }
 
-function checkAccurateModel(env, exists) {
+const MIN_MODEL_BYTES = 1.4e9;
+const fileSize = (p) => { try { return statSync(p).size; } catch { return null; } };
+
+function checkAccurateModel(env, exists, sizeOf) {
   const path = modelPath(env);
+  const size = exists(path) ? sizeOf(path) : null;
+  if (size !== null && size < MIN_MODEL_BYTES) return { ok: false, detail: `the accurate speech model download looks incomplete (${(size / 1e9).toFixed(2)} GB of about 1.5 GB) - run setup again: ${path}` };
   return exists(path)
     ? { ok: true, detail: `accurate speech model installed: ${path}` }
     : { ok: false, detail: `the accurate speech model (1.5 GB, used for long videos) is not downloaded yet; setup can download it (expected at ${path})` };
@@ -148,7 +153,7 @@ function checkLutFiles(prefs, exists) {
   return { ok: false, detail: `colour file(s) not found: ${lines.join('; ')}` };
 }
 
-export async function runChecks({ exec = defaultExec, hfRun = defaultHf, nodeVersion = process.versions.node, kitRoot = KIT_ROOT, exists = existsSync, env = process.env, platform = process.platform, prefs, loadPrefs = defaultLoadPrefs, sepStatus = separatorStatus } = {}) {
+export async function runChecks({ exec = defaultExec, hfRun = defaultHf, nodeVersion = process.versions.node, kitRoot = KIT_ROOT, exists = existsSync, env = process.env, platform = process.platform, prefs, loadPrefs = defaultLoadPrefs, sizeOf = fileSize, sepStatus = separatorStatus } = {}) {
   const out = {};
   const major = Number(String(nodeVersion).replace(/^v/, '').split('.')[0]);
   out.node = major >= MIN_NODE
@@ -207,7 +212,7 @@ export async function runChecks({ exec = defaultExec, hfRun = defaultHf, nodeVer
   const safe = async (fn, what) => { try { return await fn(); } catch (e) { return { ok: false, detail: `could not check ${what}: ${e.message}` }; } };
   out.swift = await safe(() => checkSwift(exec, platform), 'face tracking');
   out.videotoolbox = await safe(() => checkVideotoolbox(exec, platform), 'the video speed-up');
-  out.accurateModel = await safe(() => checkAccurateModel(env, exists), 'the speech model');
+  out.accurateModel = await safe(() => checkAccurateModel(env, exists, sizeOf), 'the speech model');
   out.separator = await safe(() => checkSeparator(p, sepStatus, platform), 'voice removal');
   out.luts = await safe(() => checkLutFiles(p, exists), 'colour files');
 
@@ -245,7 +250,8 @@ export function installHints(r, platform = process.platform, { kitRoot = KIT_ROO
 }
 
 export function table(r) {
-  const rows = KEYS.map((k) => `${r[k].ok ? 'ok  ' : (REQUIRED.includes(k) ? 'FAIL' : 'warn')}  ${k.padEnd(12)}${r[k].detail}`);
+  const width = Math.max(...KEYS.map((k) => k.length)) + 2;
+  const rows = KEYS.map((k) => `${r[k].ok ? 'ok  ' : (REQUIRED.includes(k) ? 'FAIL' : 'warn')}  ${k.padEnd(width)}${r[k].detail}`);
   return rows.join('\n');
 }
 
