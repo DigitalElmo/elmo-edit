@@ -45,3 +45,25 @@ test('a tone track resampled 0.02 % slower is measured within 1 ms per minute, a
   const raw = await sync(main, mic, { startAt: 255, maxSeconds: 30, expectOffset: 0 });
   assert.ok(Math.abs(raw.offset) > 0.04, `uncorrected end ${raw.offset}`);
 });
+
+test('a 0.73 s gap inserted at 17.5 s is found by sound and saved as a step there', { timeout: 300_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo drift step '));
+  const SECS = 120;
+  const ref = join(dir, 'ref.wav'); const main = join(dir, 'main.mp4'); const rec = join(dir, 'rec.wav');
+  ff('-f', 'lavfi', '-i', `anoisesrc=d=${SECS + 2}:c=white:r=48000:seed=7`, '-af', 'tremolo=f=2.3:d=1,volume=0.5', '-ac', '1', ref);
+  ff('-f', 'lavfi', '-i', `color=c=black:size=160x90:rate=30:duration=${SECS}`, '-i', ref, '-t', String(SECS), '-c:v', 'libx264', '-c:a', 'aac', '-b:a', '256k', '-map', '0:v', '-map', '1:a', main);
+  // a 0.73 s gap inserted in the recorder at 17.5 s (the other recording dropped that moment): everything after
+  // comes 0.73 s later in the recorder
+  ff('-i', ref, '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono:d=0.73', '-filter_complex', '[0:a]asplit[x][y];[x]atrim=end=17.5[p];[y]atrim=start=17.5,asetpts=PTS-STARTPTS[q];[p][1:a][q]concat=n=3:v=0:a=1[a]', '-map', '[a]', '-ac', '1', rec);
+  const editPath = join(dir, 'edit.json');
+  writeFileSync(editPath, JSON.stringify({ fps: 30, master: 'cam', cams: { cam: { file: main, offset: 0 }, rec: { file: rec, offset: 0 } }, segments: [] }));
+  const lines = [];
+  await drift({ edit: editPath, every: 10, log: (l) => lines.push(l) });
+  const saved = JSON.parse(readFileSync(editPath, 'utf8')).cams.rec;
+  console.log(lines.join('\n'), saved);
+  assert.equal(saved.anchors?.length, 2, JSON.stringify(saved.anchors));
+  const mid = (saved.anchors[0].at + saved.anchors[1].at) / 2;
+  assert.ok(Math.abs(mid - 17.5) <= 0.5, `step at ${mid}`);
+  assert.ok(Math.abs(saved.anchors[0].offset) < 0.01 && Math.abs(saved.anchors[1].offset + 0.73) < 0.01, JSON.stringify(saved.anchors));
+  assert.match(lines.join('\n'), /One recording lost about 0\.73 s of sound around 0:1[78]/);
+});

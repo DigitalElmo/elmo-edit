@@ -45,14 +45,14 @@ import { run, probe, probeAny, loudness, writeFilterScript, audioDuration } from
 import { safeTitle, chooseHdrTier, hdrChain } from './lib/filtergraph.mjs';
 import { resolveSfx, hdrCaps } from './encode.mjs';
 import { sync } from './sync.mjs';
-import { driftReport, driftMessage, driftPoints, verdictMessage } from './lib/drift.mjs';
+import { driftReport, driftMessage, driftPoints, verdictMessage, cleanPoints, findSteps, bisectStep, stepAnchors, stepMessage, strayEdge, SURE } from './lib/drift.mjs';
 import { loadBrand, NO_LOOK_MESSAGE } from './lib/brand.mjs';
 import { render } from './render.mjs';
-import { planCards, matchExisting, cardTimeline, CARD_FILE } from './lib/lfcards.mjs';
+import { planCards, matchExisting, cardTimeline, cardRate, CARD_FILE } from './lib/lfcards.mjs';
 import { readPrefs, writePrefs, setPref, learn, parseValue, get as getPref, FILE as PREFS_FILE } from './lib/prefs.mjs';
 import { inventory, formatTable } from './lib/inventory.mjs';
 import { joinInventory } from './lib/join.mjs';
-import { normalise } from './lib/normalise.mjs';
+import { normalise, nearestRate } from './lib/normalise.mjs';
 import { mapRange } from './lib/shorts.mjs';
 import { reframe } from './reframe.mjs';
 import { concatList } from './lib/join.mjs';
@@ -94,7 +94,16 @@ const pair = (s) => {
   return [s.slice(0, i), resolve(s.slice(i + 1))];
 };
 
-export async function init({ master, cam = [], title = 'Long form', out = 'edit.json', fps = 25, offset = [], force = false, log = console.log }) {
+// The edit's frame: the master's own size (an upright master goes in a 1920x1080 frame) and the standard frame rate
+// nearest to the master's, unless fps is given.
+export function frameFor(info, fps) {
+  const rate = fps ?? (info.fps > 0 ? nearestRate(info.fps) : 25);
+  const f = typeof rate === 'string' && !rate.includes('/') ? Number(rate) : rate;
+  const upright = info.height > info.width;
+  return { fps: f, width: upright || !(info.width > 0) ? 1920 : info.width, height: upright || !(info.height > 0) ? 1080 : info.height };
+}
+
+export async function init({ master, cam = [], title = 'Long form', out = 'edit.json', fps, offset = [], force = false, log = console.log }) {
   const [mName, mFile] = pair(master);
   const info = await probe(mFile);
   const cams = { [mName]: { file: mFile, offset: 0 } };
@@ -118,17 +127,21 @@ export async function init({ master, cam = [], title = 'Long form', out = 'edit.
     if (v.verdict === 'stop' && !force) throw new Error(v.text);
     cams[name] = { file, offset: r.offset, confidence: r.confidence };
   }
-  const end = Math.floor(info.duration * fps) / fps;
+  const frame = frameFor(info, fps);
+  const F = fpsOf(frame).fps;
+  const end = Math.floor(info.duration * F + 1e-6) / F;
   const edit = {
-    title, width: 3840, height: 2160, fps, master: mName, cams,
-    segments: [{ start: 0, end, video: mName, audio: mName }],
+    title, width: frame.width, height: frame.height, fps: frame.fps, master: mName, cams,
+    segments: [{ start: 0, end, video: mName }],
     cards: [], music: [], sfx: [], chapters: [], encode: { ...DEFAULT_ENCODE },
   };
   writeFileSync(resolve(out), JSON.stringify(edit, null, 1));
   return edit;
 }
 
-// Measures each recorder against the master along the whole overlap and saves a speed fix when the drift is steady.
+// Measures each recorder against the master along the whole overlap and saves a fix: a speed when the drift is
+// steady, anchors when it is not. Stray checks (no shared sound in that window) are left out, and a jump that stays
+// (the recorder dropped a moment of sound) is narrowed down to half a second and saved as two anchors 0.2 s apart.
 // syncFn is injectable for tests.
 export async function drift({ edit: editPath = 'edit.json', cam, every = 60, log = console.log, syncFn = sync } = {}) {
   editPath = resolve(editPath);
@@ -140,6 +153,8 @@ export async function drift({ edit: editPath = 'edit.json', cam, every = 60, log
   const mDur = (await probeAny(mFile)).duration;
   const names = Object.keys(edit.cams).filter((n) => n !== edit.master && (!cam || n === cam));
   if (cam && !names.length) throw new Error(`There's no camera called "${cam}" in ${editPath} (other than the master).`);
+  const WIN = 30;
+  const BISECT_WIN = 10;
   const results = {};
   for (const name of names) {
     const c = edit.cams[name];
@@ -148,32 +163,83 @@ export async function drift({ edit: editPath = 'edit.json', cam, every = 60, log
     if (info.hasAudio === false) { log(`${name}: has no sound, so there is nothing to check.`); continue; }
     const from = Math.max(0, Number(c.offset ?? 0));
     const to = Math.min(mDur, Number(c.offset ?? 0) + info.duration);
-    const ats = driftPoints(from, to, { every });
+    const ats = driftPoints(from, to, { win: WIN, every });
     if (ats.length < 2) { log(`${name}: the overlap is too short to check drift.`); continue; }
     const points = [];
     let expect = Number(c.offset ?? 0);
     for (const at of ats) {
-      const r = await syncFn(mFile, file, { startAt: at, maxSeconds: 30, expectOffset: expect });
+      const r = await syncFn(mFile, file, { startAt: at, maxSeconds: WIN, expectOffset: expect });
       // a 30 s window that drifts inside itself gives a blurrier peak than the whole start (about 3 on pure noise),
-      // so only throw away checks that are barely above a coin toss
+      // so only throw away checks that are barely above a coin toss here; cleanPoints sorts out the rest
       if (r.confidence < 2) { log(`${name}: skipped the check at ${Math.round(at)}s (couldn't match the sound there).`); continue; }
       // the offset is the average over the window, so it belongs to the window's middle
-      points.push({ at: at + 15, offset: r.offset });
-      expect = r.offset;
+      points.push({ start: at, at: at + WIN / 2, offset: r.offset, confidence: r.confidence });
+      if (r.confidence >= SURE) expect = r.offset;
     }
     if (points.length < 2) { log(`${name}: too few clear checks to measure drift.`); continue; }
-    const rep = driftReport(points, fps);
+    // The first windows can straddle a jump near the very start and come back unclear, so the offset found when the
+    // edit was set up (measured from the start of both files) stands in as a check at the start whenever the first
+    // clear check disagrees with it. Like any lone check at the start, it only survives if the sound confirms it.
+    const offset0 = Number(c.offset ?? 0);
+    const firstSure = points.find((p) => p.confidence >= SURE) ?? points[0];
+    if (Math.abs(firstSure.offset - offset0) > 3 / fps && firstSure.start > from) {
+      points.unshift({ start: from, at: from, offset: offset0, confidence: Math.max(SURE, Number(c.confidence ?? SURE)), virtual: true });
+    }
+    const { good, dropped } = cleanPoints(points, fps);
+    if (dropped.length) log(`${name}: left out ${dropped.length} check${dropped.length === 1 ? '' : 's'} where the sound didn't match clearly (at ${dropped.map((p) => `${Math.round(p.start)}s`).join(', ')}).`);
+    if (good.length < 2) { log(`${name}: too few clear checks to measure drift.`); continue; }
+    let rep = driftReport(good, fps);
     const label = `The ${name}`;
-    log(driftMessage(label, rep, fps));
     results[name] = rep;
-    if (rep.maxFrames <= 1) { delete c.speed; delete c.anchors; continue; }
+    if (rep.maxFrames <= 1) { log(driftMessage(label, rep, fps)); delete c.speed; delete c.anchors; continue; }
+    let steps = [];
+    let spliced = false;
+    // a stray check at the very start or end can pose as a step until the sound says otherwise (one pass per end,
+    // plus the final one)
+    for (let pass = 0; pass < 3; pass++) {
+      const found = good.length >= 3 ? findSteps(good, fps) : [];
+      steps = [];
+      let stray = -1;
+      for (const s of found) {
+        const mid = (s.before + s.after) / 2;
+        const measure = (t) => {
+          const startAt = Math.round(Math.min(Math.max(from, t - BISECT_WIN / 2), Math.max(from, to - BISECT_WIN)) * 1000) / 1000;
+          return syncFn(mFile, file, { startAt, maxSeconds: BISECT_WIN, expectOffset: mid });
+        };
+        // the jump lies after the start of the last window that still had the old offset, and before the end of the
+        // first window with the new one
+        const b = await bisectStep({ lo: good[s.i].start, hi: good[s.i + 1].start + WIN, before: s.before, after: s.after, measure, tol: 1 / fps + 1e-9 });
+        const step = { ...s, ...b };
+        stray = strayEdge(good, step);
+        if (stray >= 0) break;
+        steps.push(step);
+      }
+      if (stray < 0) break;
+      if (!good[stray].virtual) log(`${name}: left out the check at ${Math.round(good[stray].start)}s (the sound around it didn't agree with it).`);
+      good.splice(stray, 1);
+      spliced = true;
+      steps = [];
+    }
+    if (spliced) {
+      rep = driftReport(good, fps);
+      results[name] = rep;
+      if (rep.maxFrames <= 1) { log(driftMessage(label, rep, fps)); delete c.speed; delete c.anchors; continue; }
+    }
+    if (steps.length) {
+      for (const step of steps) log(stepMessage(name, step));
+      c.anchors = stepAnchors(good, steps, fps);
+      delete c.speed;
+      results[name] = { ...rep, steps: steps.map(({ at, before, after, lo, hi, exact, unclear }) => ({ at, before, after, lo, hi, exact, unclear })) };
+      continue;
+    }
+    log(driftMessage(label, rep, fps));
     if (rep.linear) {
       c.speed = rep.speed;
       // offset at the recorder's own start (u = 0): m = offset + u at drift-free time
       c.offset = Math.round((rep.intercept / (1 - rep.slope)) * 1000) / 1000;
       delete c.anchors;
     } else {
-      c.anchors = points.map((p) => ({ at: p.at, offset: p.offset }));
+      c.anchors = good.map((p) => ({ at: p.at, offset: p.offset }));
       delete c.speed;
     }
   }
@@ -185,7 +251,8 @@ export function segmentsFromCutlist(edit, cutlist) {
   const F = fpsOf(edit).fps;
   const snap = (t) => Math.round(t * F) / F;
   edit.segments = cutlist.segments
-    .map(([a, b]) => ({ start: snap(a), end: Math.floor(b * F + 1e-6) / F, video: edit.master, audio: edit.master }))
+    // no audio: the voice follows the chosen mic (edit.mic, from the clean step), else the master camera
+    .map(([a, b]) => ({ start: snap(a), end: Math.floor(b * F + 1e-6) / F, video: edit.master }))
     .filter((s) => s.end > s.start);
   return edit;
 }
@@ -206,6 +273,7 @@ async function prepare(editPath) {
   const W = Number(edit.width ?? 3840);
   const H = Number(edit.height ?? 2160);
   const laid = layout(edit, fps);
+  for (const w of laid.warnings ?? []) console.warn(`WARNING: ${w}`);
   const infos = {};
   for (const [name, c] of Object.entries(edit.cams)) {
     if (!existsSync(c.file)) throw new Error(`Camera "${name}" file not found: ${c.file}`);
@@ -477,19 +545,19 @@ export async function qa({ edit: editPath = 'edit.json', file, brand, language, 
   else log(`No leftover half-words at the ${joins.length} cut(s) I checked.`);
 
   let endScreen = { found: false };
-  const latest = (edit.cards ?? []).filter((c) => c?.file && Number.isFinite(c.start)).reduce((a, b) => (!a || b.start > a.start ? b : a), null);
-  if (latest) {
-    const cardFile = relTo(base, latest.file);
-    if (!existsSync(cardFile)) throw new Error(`The end screen file ${cardFile} isn't there, so I can't check it.`);
-    const info = await cardInfoFn(cardFile);
-    const card = endScreenCard([{ ...latest, duration: info.duration }], total);
-    if (card) {
-      const a = await alphaFn(cardFile);
-      endScreen = { found: true, file: latest.file, start: latest.start, ...a };
-      log(a.noAlpha ? 'The end screen has no see-through part at all (it is a plain picture or video), so it is solid.' : a.opaque
-        ? `The end screen is solid (nothing see-through in the middle, lowest value ${a.minAlpha} of 255).`
-        : `The end screen is see-through in the middle (lowest value ${a.minAlpha} of 255), so the video shows through it. Fix the card and re-render.`);
-    }
+  const placed = [];
+  for (const c of (edit.cards ?? []).filter((x) => x?.file && Number.isFinite(x.start))) {
+    const cardFile = relTo(base, c.file);
+    if (!existsSync(cardFile)) throw new Error(`The card file ${cardFile} isn't there, so I can't check the end screen. Run the cards step again.`);
+    placed.push({ ...c, path: cardFile, duration: (await cardInfoFn(cardFile)).duration });
+  }
+  const card = endScreenCard(placed, total, { cardPlan: edit.cardPlan });
+  if (card) {
+    const a = await alphaFn(card.path);
+    endScreen = { found: true, file: card.file, start: card.start, ...a };
+    log(a.noAlpha ? 'The end screen has no see-through part at all (it is a plain picture or video), so it is solid.' : a.opaque
+      ? `The end screen is solid (nothing see-through in the middle, lowest value ${a.minAlpha} of 255).`
+      : `The end screen is see-through in the middle (lowest value ${a.minAlpha} of 255), so the video shows through it. Fix the card and re-render.`);
   }
   if (!endScreen.found) log('There is no end screen at the end of this edit, so nothing to check there.');
 
@@ -674,8 +742,8 @@ export async function cards({ edit: editPath = 'edit.json', brand, only, log = c
       try { await renderFn('alpha', { project: proj, timeline: tl, brand, out: tmp }); }
       catch (e) { throw new Error(`I couldn't draw card ${i + 1} (${c.type} at ${c.start}s): ${e.message}`); }
       if (!existsSync(tmp)) throw new Error(`I couldn't draw card ${i + 1} (${c.type} at ${c.start}s): the renderer finished but made no file.`);
-      const got = Math.round((await probeFn(tmp)).duration * fps);
-      if (got !== c.frames) throw new Error(`Card ${i + 1} (${c.type}) came out ${got} frames long but should be ${c.frames}, so I didn't use it. Run the cards step again.`);
+      const got = Math.round((await probeFn(tmp)).duration * cardRate(fps));
+      if (got !== c.drawFrames) throw new Error(`Card ${i + 1} (${c.type}) came out ${got} frames long but should be ${c.drawFrames}, so I didn't use it. Run the cards step again.`);
       fresh.set(i, tmp);
     }
     // 2. Everything worked: renumber the kept files (via temporary names so none can collide), then move the new ones in.
@@ -744,9 +812,11 @@ export async function clip({ edit: editPath = 'edit.json', from, to, name, mode,
     const total = r.pieces.reduce((a, p) => a + p.dur, 0);
     const list = join(work, 'pieces.txt');
     writeFileSync(list, concatList(parts));
-    // Sound: master camera over every piece, cut and joined, exactly as long as the picture.
-    const inputs = r.pieces.flatMap((p) => ['-ss', String(Math.max(0, Math.round(camTime(edit, edit.master, p.masterStart) * 1e6) / 1e6)), '-t', String(p.dur), '-i', audioSrc]);
-    const fg = `${r.pieces.map((_, i) => `[${i}:a:0]aresample=48000,asetpts=PTS-STARTPTS[a${i}]`).join(';')};${r.pieces.map((_, i) => `[a${i}]`).join('')}concat=n=${r.pieces.length}:v=0:a=1,apad=whole_dur=${total},atrim=end=${total}[a]`;
+    // Sound: master camera over every piece, cut and joined, exactly as long as the picture. Decoded from the start
+    // and cut by time (atrim), like the long-form voice: seeking on the input misreads some OBS .mov audio tracks.
+    const at = (p) => Math.max(0, Math.round(camTime(edit, edit.master, p.masterStart) * 1e6) / 1e6);
+    const inputs = ['-i', audioSrc];
+    const fg = `[0:a:0]asplit=${r.pieces.length}${r.pieces.map((_, i) => `[s${i}]`).join('')};${r.pieces.map((p, i) => `[s${i}]atrim=start=${at(p)}:end=${Math.round((at(p) + p.dur) * 1e6) / 1e6},asetpts=PTS-STARTPTS,aresample=48000[a${i}]`).join(';')};${r.pieces.map((_, i) => `[a${i}]`).join('')}concat=n=${r.pieces.length}:v=0:a=1,apad=whole_dur=${total},atrim=end=${total}[a]`;
     const wav = join(work, 'voice.wav');
     await runFn(['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', ...inputs, '-filter_complex', fg, '-map', '[a]', '-c:a', 'pcm_s24le', wav]);
     const finalFile = join(dir, 'source.mkv');
@@ -868,7 +938,7 @@ export async function main(argv) {
     } else if (sub === 'show') {
       const edit = readJson(editPath);
       const laid = layout(edit, fpsOf(edit).fps);
-      for (const s of laid) console.log(`${s.editStart.toFixed(2).padStart(8)}  ${typeof s.video === 'string' ? s.video : 'b-roll'}  master ${s.start}-${s.end}  audio ${JSON.stringify(s.audio ?? edit.master)}`);
+      for (const s of laid) console.log(`${s.editStart.toFixed(2).padStart(8)}  ${typeof s.video === 'string' ? s.video : 'b-roll'}  master ${s.start}-${s.end}  audio ${JSON.stringify(s.audio ?? edit.mic ?? edit.master)}`);
       console.log(`total ${laid.at(-1).editEnd.toFixed(2)}s in ${laid.length} segments`);
     } else if (sub === 'prefs') {
       const [action, key, raw] = parsed.positionals;

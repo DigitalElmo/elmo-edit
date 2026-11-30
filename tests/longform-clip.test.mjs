@@ -78,3 +78,19 @@ test('clip refuses an existing folder without --force, and tracking off-Mac says
   await assert.rejects(clip({ edit: editPath, from: 2, to: 6, name: '', log() {} }), /--name/);
   assert.ok(readFileSync(editPath, 'utf8'));
 });
+
+test('clip sound is decoded from the start and cut by time (no input seeking), matching the long-form voice', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo clip seek '));
+  const editPath = join(dir, 'edit.json');
+  writeFileSync(editPath, JSON.stringify(E));
+  writeFileSync(join(dir, 'face.mp4'), 'x');
+  writeFileSync(join(dir, 'top.mov'), 'x');
+  const runs = [];
+  await clip({ edit: editPath, from: 8, to: 13, name: 'seek', mode: 'center', log() {}, reframeFn: async () => {}, runFn: async (a) => { runs.push(a); } });
+  const voice = runs.find((a) => a.join(' ').includes('pcm_s24le') && a.includes('-filter_complex'));
+  const firstInput = voice.indexOf('-i');
+  assert.ok(!voice.slice(0, firstInput).includes('-ss'), `no -ss before the sound input: ${voice.join(' ')}`);
+  const fg = voice[voice.indexOf('-filter_complex') + 1];
+  assert.match(fg, /atrim=start=28:end=30/);
+  assert.match(fg, /atrim=start=30:end=33/);
+});

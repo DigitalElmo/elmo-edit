@@ -103,7 +103,7 @@ check. `L` stands for `cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/too
 9. **Story edit (you).** Gentle pause cuts on the master
    (`cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" cut plan "<master file>" --words words.json --out cut/cutlist.json`),
    `L segments --cutlist cut/cutlist.json`, then plan cameras, layouts, dead time (per `deadTime`), the opening (a
-   true cold open isn't possible yet: steps.md 9c), upright footage (per `uprightFit`), `L movement --brand <brand>` (per `movement`), chapters, cards (`cardPlan`) and
+   cold open works: list that segment first, steps.md 9c), upright footage (per `uprightFit`), `L movement --brand <brand>` (per `movement`), chapters, cards (`cardPlan`) and
    music (per `music`). Check with `L show`.
 10. **Privacy scan (you).** Every sheet of every camera: labels, IMEI and serial numbers, emails, passwords, Wi-Fi
     names, notifications, contact names, addresses → `blurs`. List every blur for them.

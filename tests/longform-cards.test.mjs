@@ -213,3 +213,24 @@ test('a folder with accents and non-Latin letters works, and --only says the oth
   await run(editPath, fakes(), { only: 1, log: (m) => lines.push(m) });
   assert.match(lines.at(-1), /The other cards were left as they were\.$/);
 });
+
+test('fps 30000/1001: cards are drawn at the whole rate HyperFrames renders (30) and their length checks out', async () => {
+  // HyperFrames renders a whole number of frames per second: given 29.97 it writes a 30 fps clip and rounds the
+  // length up, so a 3 s card came out 91 frames long. This fake does the same.
+  const calls = [];
+  const renderFn = async (_mode, { timeline, out }) => { calls.push(JSON.parse(readFileSync(timeline, 'utf8'))); writeFileSync(out, 'fake'); };
+  const probeFn = async () => {
+    const tl = calls.at(-1);
+    const rate = Math.round(tl.fps);
+    const q = Number((Math.round(tl.duration * tl.fps) / tl.fps).toFixed(4));
+    return { duration: Math.ceil(q * rate - 1e-6) / rate };
+  };
+  const { editPath } = setup({ fps: '30000/1001' });
+  const r = await cards({ edit: editPath, log: () => {}, brandFn: brandFn(), renderFn, probeFn });
+  assert.equal(r.rendered, 4);
+  for (const tl of calls) assert.equal(tl.fps, 30);
+  // the hash still follows the edit's own rate
+  const plan25 = planCards(saved(editPath), { fps: 25, look: LOOK });
+  const plan2997 = planCards(saved(editPath), { fps: 30000 / 1001, look: LOOK });
+  assert.notEqual(plan25[0].hash, plan2997[0].hash);
+});

@@ -127,3 +127,149 @@ test('drift sub-command: no drift leaves speed unset; linear drift saves speed; 
   const s2 = JSON.parse(readFileSync(editPath)).cams.mic;
   assert.ok(Array.isArray(s2.anchors) && s2.speed === undefined);
 });
+
+// --- Task 22 (real footage): steps, stray windows, init defaults ---
+
+// A 4-minute pair where one recording dropped 0.73 s of sound around 17.5 s. `fake` answers like sync():
+// a window reports the side of the step that covers most of it.
+function stepEdit(dur = 240) {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo step '));
+  const main = join(dir, 'main.mp4'); const rec = join(dir, 'rec.wav');
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=c=black:size=160x90:rate=30:duration=${dur}`, '-f', 'lavfi', '-i', `anullsrc=d=${dur}`, '-shortest', '-c:v', 'libx264', '-c:a', 'aac', main]);
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `anullsrc=d=${dur}`, rec]);
+  const editPath = join(dir, 'edit.json');
+  writeFileSync(editPath, JSON.stringify({ fps: 30, master: 'cam', cams: { cam: { file: main, offset: 0 }, rec: { file: rec, offset: 0 } }, segments: [] }));
+  return editPath;
+}
+const sideOf = (startAt, maxSeconds, at, before, after) => (startAt + maxSeconds / 2 < at ? before : after);
+
+test('drift: a 0.73 s step at 17.5 s with two corrupted windows becomes two anchors 0.2 s apart at the step', async () => {
+  const editPath = stepEdit(120);
+  const calls = [];
+  const syncFn = async (_m, _o, { startAt, maxSeconds, expectOffset }) => {
+    calls.push({ startAt, maxSeconds, expectOffset });
+    if (maxSeconds === 30 && startAt === 40) return { offset: 0.35, confidence: 30 };   // corrupted, sure of itself
+    if (maxSeconds === 30 && startAt === 70) return { offset: -0.1, confidence: 4 };    // corrupted, unsure
+    return { offset: sideOf(startAt, maxSeconds, 17.5, 0, -0.73), confidence: 30 };
+  };
+  const lines = [];
+  await drift({ edit: editPath, every: 5, log: (l) => lines.push(l), syncFn });
+  const rec = JSON.parse(readFileSync(editPath, 'utf8')).cams.rec;
+  assert.equal(rec.speed, undefined);
+  assert.equal(rec.anchors.length, 2, JSON.stringify(rec.anchors));
+  const [a, b] = rec.anchors;
+  assert.ok(Math.abs(b.at - a.at - 0.2) < 1e-6, 'two anchors 0.2 s apart');
+  assert.ok(Math.abs((a.at + b.at) / 2 - 17.5) <= 0.5, `step at ${(a.at + b.at) / 2}`);
+  assert.ok(Math.abs(a.offset) < 0.01 && Math.abs(b.offset + 0.73) < 0.01, JSON.stringify(rec.anchors));
+  // the bisect uses 10 s windows, expects the middle of the two sides, and stays bounded
+  const bis = calls.filter((c) => c.maxSeconds === 10);
+  assert.ok(bis.length >= 1 && bis.length <= 8, `${bis.length} bisect checks`);
+  for (const c of bis) assert.ok(Math.abs(c.expectOffset + 0.365) < 0.01);
+  assert.match(lines.join('\n'), /One recording lost about 0\.73 s of sound around 0:1[78]/);
+});
+
+test('drift: the real-footage numbers (5 s and 30 s spacing) give a step at 17-20 s and ignore the strays', async () => {
+  // measured on two OBS recordings (startAt -> [offset, confidence], 30 s windows)
+  const thirty = { 0: [0.001, 9.1], 30: [-0.375, 5.3], 45: [-0.738, 3.9], 60: [-0.735, 19.2], 75: [-0.524, 37.9], 90: [-0.730, 28.2], 135: [-0.743, 74.2], 195: [-0.732, 47.7] };
+  const five = { 15: [0.001, 20], 20: [-0.737, 20], 25: [-0.6, 20], 50: [-0.052, 20], 95: [-0.423, 20] };
+  for (const every of [5, 30]) {
+    const editPath = stepEdit(240);
+    const syncFn = async (_m, _o, { startAt, maxSeconds }) => {
+      if (maxSeconds === 10) return { offset: sideOf(startAt, 10, 18.3, 0.001, -0.735), confidence: 12 };
+      const hit = (every === 5 && five[startAt]) || thirty[startAt];
+      if (hit) return { offset: hit[0], confidence: hit[1] };
+      return { offset: startAt < 17 ? 0.001 : -0.735, confidence: 20 };
+    };
+    const lines = [];
+    await drift({ edit: editPath, every, log: (l) => lines.push(l), syncFn });
+    const rec = JSON.parse(readFileSync(editPath, 'utf8')).cams.rec;
+    assert.equal(rec.anchors?.length, 2, `every ${every}: ${JSON.stringify(rec.anchors)} ${lines}`);
+    const mid = (rec.anchors[0].at + rec.anchors[1].at) / 2;
+    assert.ok(mid >= 17 && mid <= 20, `every ${every}: step at ${mid}`);
+    assert.ok(Math.abs(rec.anchors[0].offset - 0.001) < 0.005, JSON.stringify(rec.anchors));
+    assert.ok(Math.abs(rec.anchors[1].offset + 0.735) < 0.01, JSON.stringify(rec.anchors));
+    assert.match(lines.join('\n'), /One recording lost about 0\.7\d s of sound around 0:(17|18|19|20)/);
+  }
+});
+
+test('drift: when the sound near the step is too unclear, the step goes in the middle of what is known and says so', async () => {
+  const editPath = stepEdit(120);
+  const syncFn = async (_m, _o, { startAt, maxSeconds }) => (maxSeconds === 10
+    ? { offset: 2.5, confidence: 1.2 }   // matches neither side: the sound there is unclear
+    : { offset: sideOf(startAt, 30, 27.5, 0, -0.73), confidence: 30 });
+  const lines = [];
+  await drift({ edit: editPath, every: 10, log: (l) => lines.push(l), syncFn });
+  const rec = JSON.parse(readFileSync(editPath, 'utf8')).cams.rec;
+  assert.equal(rec.anchors.length, 2);
+  const mid = (rec.anchors[0].at + rec.anchors[1].at) / 2;
+  // last window on the old side starts at 10, first on the new side starts at 20 (ends at 50): middle = 30
+  assert.ok(Math.abs(mid - 30) < 1e-6, `step at ${mid}`);
+  assert.match(lines.join('\n'), /couldn't pin it down/i);
+});
+
+test('drift: a steady ramp with one stray window is still a speed fix, not anchors', async () => {
+  const editPath = stepEdit(240);
+  const syncFn = async (_m, _o, { startAt }) => (startAt === 60 ? { offset: 0.9, confidence: 25 } : { offset: startAt * 0.0005, confidence: 30 });
+  const lines = [];
+  await drift({ edit: editPath, every: 30, log: (l) => lines.push(l), syncFn });
+  const rec = JSON.parse(readFileSync(editPath, 'utf8')).cams.rec;
+  assert.equal(rec.anchors, undefined);
+  assert.ok(Math.abs(rec.speed - 1 / 1.0005) < 1e-6, String(rec.speed));
+  assert.match(lines.join('\n'), /left out 1 check .*at 60s/);
+  assert.match(lines.join('\n'), /drifts \d+ ms/);
+});
+
+test('drift: a lone stray check at the very start is not taken for a step once the sound disagrees with it', async () => {
+  const editPath = stepEdit(240);
+  const calls = [];
+  const syncFn = async (_m, _o, { startAt, maxSeconds }) => {
+    calls.push(maxSeconds);
+    if (maxSeconds === 30 && startAt === 0) return { offset: 0.5, confidence: 30 };
+    return { offset: -0.73, confidence: 30 };
+  };
+  const lines = [];
+  await drift({ edit: editPath, every: 30, log: (l) => lines.push(l), syncFn });
+  const rec = JSON.parse(readFileSync(editPath, 'utf8')).cams.rec;
+  assert.equal(rec.anchors, undefined, JSON.stringify(rec.anchors));
+  assert.match(lines.join('\n'), /left out the check at 0s/);
+  assert.match(lines.join('\n'), /No drift/);
+  assert.ok(calls.filter((m) => m === 10).length <= 8);
+});
+
+test('bisectStep: a straddling window (low confidence, but right on one side) still steers; one matching neither side stops it', async () => {
+  const { bisectStep } = await import('../kit/tools/lib/drift.mjs');
+  const near = await bisectStep({ lo: 0, hi: 40, before: 0, after: -0.73, tol: 0.034, measure: async (t) => ({ offset: t < 17.5 ? 0 : -0.73, confidence: Math.abs(t - 17.5) < 3 ? 1.3 : 30 }) });
+  assert.equal(near.unclear, false);
+  assert.ok(near.exact && Math.abs(near.at - 17.5) <= 0.5, JSON.stringify(near));
+  assert.ok(near.checks <= 8);
+  const lost = await bisectStep({ lo: 0, hi: 40, before: 0, after: -0.73, tol: 0.034, measure: async () => ({ offset: 3.1, confidence: 1.3 }) });
+  assert.deepEqual([lost.unclear, lost.at, lost.checks], [true, 20, 1]);
+  const capped = await bisectStep({ lo: 0, hi: 1000, before: 0, after: -0.73, measure: async () => ({ offset: 0, confidence: 30 }) });
+  assert.equal(capped.checks, 8);
+  assert.equal(capped.exact, false);
+});
+
+test('init: frame rate and size come from the master (nearest standard rate), portrait master gets a 1920x1080 frame', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo init '));
+  const land = join(dir, 'land.mp4'); const port = join(dir, 'port.mp4');
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30000/1001:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', land]);
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=360x640:rate=60:duration=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', port]);
+  const a = await init({ master: `cam=${land}`, out: join(dir, 'a.json'), log: () => {} });
+  assert.equal(a.fps, '30000/1001');
+  assert.deepEqual([a.width, a.height], [1280, 720]);
+  const b = await init({ master: `cam=${port}`, out: join(dir, 'b.json'), log: () => {} });
+  assert.equal(b.fps, 60);
+  assert.deepEqual([b.width, b.height], [1920, 1080]);
+  const c = await init({ master: `cam=${land}`, out: join(dir, 'c.json'), fps: 25, log: () => {} });
+  assert.equal(c.fps, 25, 'an fps you give wins');
+});
+
+test('sync windows read the sound the way the encoder does: decoded from the start, then cut (no input seeking)', async () => {
+  const { pcmArgs } = await import('../kit/tools/sync.mjs');
+  // Input seeking (-ss before -i) misreads some OBS .mov audio tracks by ~0.74 s from about 18 s in, which looked
+  // like dropped sound. The voice track is decoded from the start and cut by time, so sync must do the same.
+  const a = pcmArgs('/x/cam.mov', 30, 125);
+  assert.ok(a.indexOf('-ss') > a.indexOf('-i'), `-ss must come after -i: ${a.join(' ')}`);
+  assert.deepEqual(a.slice(a.indexOf('-ss'), a.indexOf('-ss') + 4), ['-ss', '125', '-t', '30']);
+  assert.ok(!pcmArgs('/x/cam.mov', 30, 0).includes('-ss'));
+});

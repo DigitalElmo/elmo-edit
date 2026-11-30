@@ -14,10 +14,18 @@ import { isMain } from '../graphics/engine/args.mjs';
 export const USAGE = 'Usage: node sync.mjs <main clip> <other clip> [--max-seconds 900] [--json]';
 export const RATE = 4000;
 
-// Mono 16-bit PCM at RATE Hz, first maxSeconds only, as Float64Array.
+// ffmpeg arguments for pcm(). The window is cut AFTER decoding from the start (-ss after -i), the way the encoder's
+// voice track reads a file (whole decode, then atrim). Seeking on the input instead (-ss before -i) misreads some
+// OBS .mov audio tracks by about 0.74 s from partway in, which looks exactly like dropped sound. Decoding audio is
+// cheap (about 1,000x real time), so accuracy wins.
+export function pcmArgs(file, maxSeconds = 900, start = 0) {
+  return ['-v', 'error', '-nostdin', '-i', resolve(file), '-vn', ...(start > 0 ? ['-ss', String(start)] : []), '-t', String(maxSeconds), '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'];
+}
+
+// Mono 16-bit PCM at RATE Hz, maxSeconds from `start`, as Float64Array.
 export function pcm(file, maxSeconds = 900, start = 0) {
   return new Promise((ok, fail) => {
-    const child = spawn('ffmpeg', ['-v', 'error', '-nostdin', ...(start > 0 ? ['-ss', String(start)] : []), '-t', String(maxSeconds), '-i', resolve(file), '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('ffmpeg', pcmArgs(file, maxSeconds, start), { stdio: ['ignore', 'pipe', 'pipe'] });
     const parts = [];
     let err = '';
     child.stdout.on('data', (d) => parts.push(d));

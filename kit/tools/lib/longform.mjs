@@ -7,7 +7,10 @@ import { cropPath, cropExpr } from '../reframe.mjs';
 //   cams      { <name>: { file, offset, audio?, grade? } }   offset = master-clock time of that camera's first frame (sync.mjs)
 //             audio = a cleaned sound file for this camera (same timing as its clip); grade = ffmpeg filters for its colour; match = colour-match gains (colorchannelmixer), applied before grade
 //   master    camera whose clock every segment uses (its offset is 0)
-//   segments  [{ start, end, video, audio }] in master time, in order, snapped to the output frame grid.
+//   mic       (optional, set by the clean step) the camera whose sound is the voice: segments without `audio` use it
+//   segments  [{ start, end, video, audio }] in master time, snapped to the output frame grid, in the order they play.
+//             Any master-time order works (a cold open, a reordered story); a repeated range plays twice (with a warning).
+//             audio left out = edit.mic, else the master camera.
 //             video: a cam name, or { file, from, grade? } for b-roll (from = seconds into that file).
 //             audio: a cam name, or { <cam>: dB, ... } to mix cams (e.g. { "face": 0, "top": -4 }).
 //             layout (optional), on top of video:
@@ -47,25 +50,32 @@ export function fpsOf(edit) {
 }
 
 export const audioMix = (audio) => (typeof audio === 'string' ? { [audio]: 0 } : { ...audio });
+// The sound a segment plays: its own `audio`, else the chosen mic (edit.mic, from the clean step), else the master.
+export const segAudio = (edit, s) => s.audio ?? edit.mic ?? edit.master;
 
-// Frames each segment contributes, and its edit-time start. Throws on bad segments.
+// Frames each segment contributes, and its edit-time start, in the order the segments play. Throws on bad segments.
+// Segments may come in any master-time order; a range used twice is allowed, with a plain note in laid.warnings.
 export function layout(edit, fps) {
   const segs = edit.segments ?? [];
   if (!segs.length) throw new Error('edit.json has no segments');
   const cams = edit.cams ?? {};
+  if (edit.mic !== undefined && edit.mic !== null && !cams[edit.mic]) throw new Error(`The chosen mic "${edit.mic}" isn't one of the cameras in this edit (${Object.keys(cams).join(', ')}). Run the clean step again, or set "mic" to one of them.`);
+  const warnings = [];
   let frame = 0;
-  let prevEnd = -Infinity;
   const laid = segs.map((s, i) => {
     const where = `segment ${i + 1} (${s.start}-${s.end})`;
     if (!(s.end > s.start)) throw new Error(`${where}: end must be after start`);
-    if (s.start < prevEnd - 1e-6) throw new Error(`${where}: overlaps the segment before it (segments must be in order)`);
-    prevEnd = s.end;
+    for (let j = 0; j < i; j++) {
+      const a = Math.max(s.start, segs[j].start);
+      const b = Math.min(s.end, segs[j].end);
+      if (b - a > 1e-6) warnings.push(`Segment ${i + 1} (${n6(s.start)}-${n6(s.end)}) uses footage that segment ${j + 1} already uses (${n6(a)}-${n6(b)}), so that moment plays twice. That's fine if you meant it.`);
+    }
     if (s.speed !== undefined && !(typeof s.speed === 'number' && Number.isFinite(s.speed) && s.speed > 0)) throw new Error(`${where}: speed must be a number above 0 (8 means eight times faster)`);
     const frames = Math.round(((s.end - s.start) / (s.speed ?? 1)) * fps);
     if (frames < 1) throw new Error(`${where}: shorter than one frame`);
     if (typeof s.video === 'string' && !cams[s.video]) throw new Error(`${where}: unknown camera "${s.video}"`);
     if (typeof s.video === 'object' && !s.video?.file) throw new Error(`${where}: b-roll needs a file`);
-    for (const c of Object.keys(audioMix(s.audio ?? edit.master))) if (!cams[c]) throw new Error(`${where}: unknown audio camera "${c}"`);
+    for (const c of Object.keys(audioMix(segAudio(edit, s)))) if (!cams[c]) throw new Error(`${where}: unknown audio camera "${c}"`);
     if (s.layout) {
       const L = s.layout;
       if (!['pip', 'split'].includes(L.type)) throw new Error(`${where}: layout type must be "pip" or "split"`);
@@ -94,6 +104,7 @@ export function layout(edit, fps) {
     return out;
   });
   const total = frame / fps;
+  laid.warnings = warnings;
   if (edit.skips !== undefined) {
     if (!Array.isArray(edit.skips)) throw new Error('skips must be a list of { at, label }');
     edit.skips.forEach((k, i) => {
@@ -132,7 +143,7 @@ export const camTime = (edit, cam, t) => t - offsetAt(edit.cams[cam], t);
 export function coverageProblems(edit, laid, durations) {
   const out = [];
   for (const s of laid) {
-    const need = new Set([...(typeof s.video === 'string' ? [s.video] : []), ...Object.keys(audioMix(s.audio ?? edit.master)), ...layoutCams(s.layout), ...(s.fit === 'side' && s.fitWith ? [s.fitWith] : [])]);
+    const need = new Set([...(typeof s.video === 'string' ? [s.video] : []), ...Object.keys(audioMix(segAudio(edit, s))), ...layoutCams(s.layout), ...(s.fit === 'side' && s.fitWith ? [s.fitWith] : [])]);
     for (const c of need) {
       const a = camTime(edit, c, s.start);
       const b = a + srcLen(s, fpsOf(edit).fps);
@@ -390,11 +401,12 @@ export function chunkArgs({ script, inputs, out, frames, crf = DEFAULT_ENCODE.cr
 }
 
 // Voice track: every segment's chosen audio, cut and joined. Segments that carry on from the one before
-// (same sound, no time skipped, e.g. a camera switch mid-sentence) are one continuous piece with no join;
+// in both edit and source time (same sound, no time skipped, e.g. a camera switch mid-sentence) are one continuous
+// piece with no join; a jump in the source, backwards included (a cold open), is a cut;
 // real cuts get 15 ms fades. A camera's `audio` file (cleaned sound) replaces its clip's own sound.
 // Returns inputs + graph -> [voice].
 export function voiceGraph(edit, laid, fps) {
-  const key = (s) => (s.speed ? 'silent' : JSON.stringify(Object.entries(audioMix(s.audio ?? edit.master)).sort()));
+  const key = (s) => (s.speed ? 'silent' : JSON.stringify(Object.entries(audioMix(segAudio(edit, s))).sort()));
   const runs = [];
   for (const s of laid) {
     const prev = runs.at(-1);
@@ -406,7 +418,7 @@ export function voiceGraph(edit, laid, fps) {
       continue;
     }
     if (prev && prev.key === key(s) && Math.abs(prev.end - s.start) < 0.002) { prev.end = s.start + dur; prev.dur += dur; continue; }
-    runs.push({ key: key(s), mix: audioMix(s.audio ?? edit.master), start: s.start, end: s.start + dur, dur });
+    runs.push({ key: key(s), mix: audioMix(segAudio(edit, s)), start: s.start, end: s.start + dur, dur });
   }
   const used = [...new Set(runs.flatMap((r) => Object.keys(r.mix)))];
   const inputs = used.map((c) => ['-i', edit.cams[c].audio ?? edit.cams[c].file]);
@@ -479,16 +491,21 @@ export function mixGraph(edit, { voice, norm, total, resolveFile = (f) => f, res
   return { inputs, graph: g };
 }
 
-// Master-clock words -> edit-time words, keeping only words heard in a segment whose audio is the master camera.
+// Master-clock words -> edit-time words, segment by segment in the order they play (a cold open's words come first;
+// a range used twice gives its words twice). Keeps only words heard in a segment whose sound is the voice: the master
+// camera or the chosen mic (the same speech on the same clock). Sped-up segments are silent, so they get none.
 export function editWords(words, laid, edit) {
   const out = [];
-  for (const w of words) {
-    const mid = (w.start + w.end) / 2;
-    const s = laid.find((x) => mid >= x.start && mid < x.start + (x.editEnd - x.editStart));
-    if (!s) continue;
-    if (s.speed || !(edit.master in audioMix(s.audio ?? edit.master))) continue;
+  const voice = new Set([edit.master, ...(edit.mic ? [edit.mic] : [])]);
+  for (const s of laid) {
+    if (s.speed || !Object.keys(audioMix(segAudio(edit, s))).some((c) => voice.has(c))) continue;
+    const len = s.editEnd - s.editStart;
     const shift = s.editStart - s.start;
-    out.push({ w: w.w, start: Math.max(s.editStart, w.start + shift), end: Math.min(s.editEnd, w.end + shift) });
+    for (const w of words) {
+      const mid = (w.start + w.end) / 2;
+      if (mid < s.start || mid >= s.start + len) continue;
+      out.push({ w: w.w, start: Math.max(s.editStart, w.start + shift), end: Math.min(s.editEnd, w.end + shift) });
+    }
   }
   return out;
 }

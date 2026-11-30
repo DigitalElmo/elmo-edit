@@ -29,6 +29,12 @@ export const cardHash = ({ type, dur, props }, { look, fps, version }) =>
 const r3 = (n) => Math.round(n * 1000) / 1000;
 const frames = (dur, fps) => Math.round(dur * fps);
 
+// The rate a card is drawn at. HyperFrames renders whole frames per second: asked for 29.97 it writes a 30 fps clip
+// and rounds the length up (a 3 s card came out 91 frames). So fractional rates (30000/1001, 24000/1001,
+// 60000/1001) draw at the whole rate next to them; the encoder lays the card by its timestamps, so it plays at the
+// right time and speed either way.
+export const cardRate = (fps) => (Number.isInteger(fps) ? fps : Math.round(fps));
+
 // cardPlan + skips -> the cards to make, sorted by start. `total` is the edit length (null = unknown).
 export function planCards(edit, { fps, total = null, look, version = kitVersion() }) {
   const raw = [];
@@ -48,7 +54,8 @@ export function planCards(edit, { fps, total = null, look, version = kitVersion(
     }
     if (frames(dur, fps) < 1) throw new Error(`${name} is shorter than one frame at ${r3(fps)} frames per second.`);
     const spec = { type: c.type, dur: r3(dur), props: c.props ?? {} };
-    out.push({ ...spec, start: r3(start), frames: frames(spec.dur, fps), hash: cardHash(spec, { look, fps, version }) });
+    // frames = length on the edit's own clock; drawFrames = what the drawn clip holds at cardRate
+    out.push({ ...spec, start: r3(start), frames: frames(spec.dur, fps), drawFrames: frames(spec.dur, cardRate(fps)), hash: cardHash(spec, { look, fps, version }) });
   }
   out.sort((a, b) => a.start - b.start);
   const pad = Math.max(2, String(out.length).length);
@@ -75,5 +82,5 @@ export function matchExisting(plan, files) {
 }
 
 export function cardTimeline(card, { fps }) {
-  return { orientation: 'landscape', width: 1920, height: 1080, fps, duration: card.dur, items: [{ component: card.type, start: 0, end: card.dur, props: card.props }] };
+  return { orientation: 'landscape', width: 1920, height: 1080, fps: cardRate(fps), duration: card.dur, items: [{ component: card.type, start: 0, end: card.dur, props: card.props }] };
 }

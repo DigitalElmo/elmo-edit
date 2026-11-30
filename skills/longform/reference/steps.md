@@ -137,10 +137,10 @@ Before edit.json exists this pass only makes the copies; the second pass in step
      overlap the first take, so it can't be lined up by sound against it. Work the start out from the clocks in
      inventory.json (`timecode`, `startTime`) or the first take's length plus the gap, and check it by eye.
    `init` writes a fresh edit.json each time: never re-run it after the story edit has started.
-3. **Frame rate and size**: `init` writes `"fps": 25` and 3840 x 2160. Set `fps` to the master's rate from
-   inventory.json (29.97 is `"30000/1001"`, 23.976 is `"24000/1001"`, 59.94 is `"60000/1001"`, whole rates stay
-   numbers) and `width`/`height` to the delivery size (3840 x 2160 for 4K footage, 1920 x 1080 for HD; never upscale).
-   Do this before step 9.
+3. **Frame rate and size**: `init` takes them from the master camera: the standard rate nearest its own (29.97 is
+   written `"30000/1001"`, 23.976 `"24000/1001"`, 59.94 `"60000/1001"`, whole rates stay numbers) and its own size (an
+   upright master gets a 1920 x 1080 frame). Change them only for a different delivery size; never upscale. Do this
+   before step 9.
 4. **Normalise again** so edit.json picks up the steady copies (`cfr`), the camera family and their colour files (`lut`):
    ```
    cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform normalise --brand <brand>
@@ -150,7 +150,9 @@ Before edit.json exists this pass only makes the copies; the second pass in step
    cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform drift
    ```
    Checks every 60 s along each camera. "No drift" is the usual answer. "Drifts N ms ... I'll correct it" saves a
-   `speed`; "wanders ... piece by piece" saves `anchors`. Add `--cam mic` to check one source only.
+   `speed`; "wanders ... piece by piece" saves `anchors`; "One recording lost about N s of sound around M:SS" (a
+   recorder dropped a moment of sound) saves two `anchors` at that moment. Checks where the sound didn't match are
+   left out and named. Add `--cam mic` to check one source only, `--every 10` for a closer look.
 
 ## Step 5. Clean the sound and pick the mic
 
@@ -163,7 +165,7 @@ Measures every source. Only sound that clips (distorts because it was too loud) 
 `mics.json` and `edit.mic`, and says which mic it picked and why (or, if their `mic` setting names one, that one).
 Pass that line on.
 
-**One mic per moment.** Put `edit.mic` in every segment's `audio` (step 9). Never mix two mics in one segment unless
+**One mic per moment.** Segments without their own `audio` use `edit.mic` (step 9). Never mix two mics in one segment unless
 they are lined up to the sample: lining up by sound is only about 10 ms accurate and phone clocks wander a little more,
 so two mics together double the voice into an echo. If the person asks why: "Two microphones a few thousandths of a
 second apart make your voice sound doubled, like an echo, so I use one at a time."
@@ -244,7 +246,7 @@ Replaces the segments with the master's kept stretches (master camera picture an
 
 Write the story into edit.json by hand ([edit-json.md](edit-json.md) has every field):
 
-- **Sound**: `"audio": "<edit.mic>"` on every segment.
+- **Sound**: leave `audio` out and every segment uses `edit.mic`; set `audio` only where a moment needs another mic.
 - **Cameras**: split a segment where the picture should change camera (same master time either side, so the sound
   runs on with no gap). Face cam for talking to camera and reactions; the overhead or a second angle when the hands
   or the product matter; hold each shot at least 3 to 4 seconds; switch on a sentence or an action. A switch in the
@@ -256,9 +258,9 @@ Write the story into edit.json by hand ([edit-json.md](edit-json.md) has every f
   (`"skips": [{ "at": <edit time of the join>, "label": "20 minutes later" }]`, an honest label);
   `cut`: just leave the wait out; `timelapse`: keep the wait as its own segment with `"speed": 8` or more, so it
   lasts 5 to 10 seconds (no voice there; music plays on).
-- **Cold open**: the kit plays segments in shoot order, so a line from later in the video can't be moved to the very
-  start yet. If they want a cold open, say so plainly and suggest opening on their strongest early line, or a strong
-  first card.
+- **Cold open**: list the later moment's segment first, then the story from the start; segments play in the order
+  they are listed. Using the same stretch twice (the cold open and again in its place) is allowed: the encoder warns
+  so it's never by accident.
 - **Upright phone footage** in the wide frame: the encoder applies their `uprightFit` setting to every upright picture
   without its own `fit`. For `side`, add `"fit": "side", "fitWith": "<other camera>"` to those segments. For `track`
   (Mac only), run the face tracker on that stretch of the phone clip (clip time) and paste its output as `trackPoints`:

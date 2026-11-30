@@ -25,12 +25,12 @@ tools rewrite it. File paths are absolute, or relative to the edit folder.
 | Field | Meaning |
 |---|---|
 | `title` | the video's title; names the outputs (`<TITLE> - DRAFT.mp4`, `<TITLE> - FINAL.mp4`, `<TITLE>.srt`, `<TITLE> - chapters.txt`) |
-| `width`, `height` | final size (`init` writes 3840 x 2160). Set to the master's size for HD footage (1920 x 1080); never upscale. The draft is always 1920 x 1080 |
-| `fps` | frames per second: a number (`25`) or an exact fraction string (`"30000/1001"` for 29.97, `"24000/1001"` for 23.976, `"60000/1001"` for 59.94). `init` writes 25: set it to the master camera's rate before `segments` |
+| `width`, `height` | final size. `init` writes the master camera's own size (an upright master gets a 1920 x 1080 frame); never upscale. The draft is always 1920 x 1080 |
+| `fps` | frames per second: a number (`25`) or an exact fraction string (`"30000/1001"` for 29.97, `"24000/1001"` for 23.976, `"60000/1001"` for 59.94). `init` writes the standard rate nearest the master camera's |
 | `master` | the camera whose clock every segment uses |
 | `cams` | every camera and recorder (below) |
-| `mic` | the camera whose sound `clean` picked (or the one their `mic` setting names). Not applied automatically: put it in every segment's `audio` |
-| `segments` | the video, in order (below) |
+| `mic` | the camera whose sound `clean` picked (or the one their `mic` setting names). Every segment without its own `audio` uses it (else the master camera) |
+| `segments` | the video, in the order it plays (below) |
 | `skips` | time-skip cards: `[{ "at": <edit time>, "label": "3 hours later" }]`; the `cards` step draws each as an `lf-skip` card (2.5 s, label default "Later") |
 | `blurs` | privacy blurs: `[{ "cam", "from", "to", "box": [x, y, w, h] }]`, `from`/`to` in that camera's clip time, `box` as 0-1 of its upright picture (soft-edged, heavy blur) |
 | `cardPlan` | the cards you plan: `[{ "type": "lf-...", "start": <edit time>, "dur": <seconds>, "props": {...} }]`; types and props in [../../reel/reference/components.md](../../reel/reference/components.md) |
@@ -52,7 +52,7 @@ a name, the recorder's camera must be called exactly that.
 | `offset` | `init`, `drift` | master time of this camera's first frame (master = 0). Edit by hand to fix a line-up |
 | `confidence` | `init` | how sure the sound line-up was: above 20 good, 8 to 20 check by eye, below 8 stopped |
 | `speed` | `drift` | a recorder whose clock runs steadily fast or slow: its sound is resampled by this factor (with `offset` re-measured) |
-| `anchors` | `drift` | a recorder that wanders unevenly: `[{ "at": <master time>, "offset" }]`, the offset is taken from the nearest anchors at each moment |
+| `anchors` | `drift` | a recorder that wanders unevenly: `[{ "at": <master time>, "offset" }]`, the offset is taken from the nearest anchors at each moment. A recording that lost a moment of sound gets two anchors 0.2 s apart at the jump |
 | `audio` | `clean` | a repaired copy of this camera's sound (`clean/<name>.wav`, same timing as the clip). Used for its sound everywhere |
 | `cfr` | `normalise` | a steady-frame-rate copy of a phone clip (`cfr/<name>-cfr.mov`) used for its picture |
 | `family` | `normalise` | camera maker family from the inventory (`sony`, `iphone`, `android`, `dji`, `gopro` ...), used to point to the right LUT download page |
@@ -62,14 +62,15 @@ a name, the recorder's camera must be called exactly that.
 
 ## segments
 
-Each segment is `{ "start", "end", "video", "audio" }` in master time, in order, never overlapping (a gap between two
-segments is a cut). The kit cannot play a segment from earlier in the shoot after a later one.
+Each segment is `{ "start", "end", "video", "audio" }` in master time, listed in the order they play (a gap or a jump
+between two segments is a cut). Any order works: a cold open (a later moment first), a reordered story. A range used
+twice plays twice; the encoder warns in case that wasn't meant.
 
 | Field | Meaning |
 |---|---|
 | `start`, `end` | master time, snapped to the frame grid |
 | `video` | a camera name, or b-roll `{ "file", "from", "grade" }` (`from` = seconds into that file; it must be long enough) |
-| `audio` | a camera name (normally `edit.mic`: one mic per moment). `{ "face": 0, "top": -4 }` mixes cameras in dB: only for sound lined up to the sample, or it echoes |
+| `audio` | a camera name. Leave it out to use `edit.mic` (else the master camera): one mic per moment. `{ "face": 0, "top": -4 }` mixes cameras in dB: only for sound lined up to the sample, or it echoes |
 | `layout` | `{ "type": "pip", "cam", "corner": "tl"/"tr"/"bl"/"br", "size": 0.28, "focus": 0.5 }` (a camera in a rounded box; size = share of the width, 0.1 to 0.6) or `{ "type": "split", "left", "right", "ratio": 0.5, "focus": { "left": 0.5, "right": 0.5 } }` (two side by side, ratio 0.25 to 0.75); `focus` = where to crop across the source, 0 left edge, 1 right edge |
 | `zoom` | full-frame segments only: `{ "from": 1, "to": 1.06, "cx": 0.5, "cy": 0.5 }` slow eased push-in, 1 to 1.5 (keep it at 1.1 or less), centre as 0-1. `movement` writes these |
 | `speed` | time-lapse: `8` plays eight times faster (lasts 1/8 as long) with no voice; music keeps playing. Below 1 (slow motion) also plays without sound |

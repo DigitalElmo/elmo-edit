@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { layout, chunks, chunkGraph, voiceGraph, editWords, coverageProblems } from '../kit/tools/lib/longform.mjs';
 import { punchIns } from '../kit/tools/lib/movement.mjs';
-import { movement } from '../kit/tools/longform.mjs';
+import { movement, segmentsFromCutlist } from '../kit/tools/longform.mjs';
 
 const land = { matrix: 'bt709', range: 'tv', width: 3840, height: 2160 };
 const port = { matrix: 'bt709', range: 'tv', width: 2160, height: 3840 };
@@ -249,4 +249,77 @@ test('movement command attaches zooms to a saved edit and leaves zoomed segments
   assert.match(lines.at(-1), /movement setting is none/);
   await assert.rejects(movement({ edit: join(dir, 'edit.json'), level: 'wild', prefs: {}, log() {} }), /subtle, lively or none/);
   await assert.rejects(movement({ edit: join(dir, 'nope.json'), prefs: { movement: 'subtle' }, log() {} }), /./);
+});
+
+// --- Task 22: segments in any order (cold opens, story reordering) ---
+import { joinsFromLaid } from '../kit/tools/lib/qa.mjs';
+import { mapRange } from '../kit/tools/lib/shorts.mjs';
+
+const coldOpen = (extra = {}) => edit([
+  { start: 50, end: 54, video: 'face' },   // edit 0-4: the cold open, taken from later in the recording
+  { start: 0, end: 10, video: 'face' },    // edit 4-14: the story from the start
+  { start: 10, end: 12, video: 'top' },    // edit 14-16: carries straight on (camera switch)
+  { start: 54, end: 60, video: 'face' },   // edit 16-22: back to where the cold open left off
+], extra);
+
+test('cold open: layout accepts segments in any master-time order and lays them end to end', () => {
+  const laid = layout(coldOpen(), 25);
+  assert.deepEqual(laid.map((s) => [s.editStart, s.editEnd]), [[0, 4], [4, 14], [14, 16], [16, 22]]);
+  assert.deepEqual(laid.warnings, []);
+});
+
+test('overlapping or repeated ranges are allowed, with a plain warning', () => {
+  const e = edit([{ start: 50, end: 54, video: 'face' }, { start: 0, end: 10, video: 'face' }, { start: 52, end: 56, video: 'top' }, { start: 0, end: 3, video: 'face' }]);
+  const laid = layout(e, 25);
+  assert.equal(laid.length, 4);
+  assert.equal(laid.warnings.length, 2);
+  assert.match(laid.warnings[0], /^Segment 3 \(52-56\) uses footage that segment 1 already uses \(52-54\), so that moment plays twice\. That's fine if you meant it\.$/);
+  assert.match(laid.warnings[1], /^Segment 4 \(0-3\) uses footage that segment 2 already uses \(0-3\)/);
+});
+
+test('cold open: editWords maps words per segment, and a repeated range repeats its words', () => {
+  const words = [{ w: 'hi', start: 1, end: 1.5 }, { w: 'later', start: 52, end: 52.5 }, { w: 'end', start: 58, end: 58.5 }];
+  const laid = layout(coldOpen(), 25);
+  assert.deepEqual(editWords(words, laid, coldOpen()).map((w) => [w.w, w.start]), [['later', 2], ['hi', 5], ['end', 20]]);
+  const rep = edit([{ start: 0, end: 4, video: 'face' }, { start: 0, end: 4, video: 'face' }]);
+  assert.deepEqual(editWords(words, layout(rep, 25), rep).map((w) => [w.w, w.start]), [['hi', 1], ['hi', 5]]);
+});
+
+test('cold open: voiceGraph only joins runs that carry on in both edit and source time', () => {
+  const e = coldOpen();
+  const g = voiceGraph(e, layout(e, 25), 25).graph.join(';');
+  // 50-54 | 0-12 (the camera switch at 10 carries on, one run) | 54-60: three runs, the jump back is a real cut
+  assert.match(g, /concat=n=3:v=0:a=1/);
+  assert.match(g, /atrim=start=50:end=54/);
+  assert.match(g, /atrim=start=0:end=12/);
+  assert.match(g, /atrim=start=54:end=60/);
+  // 54 follows 50-54 in the source but not in the edit: never merged across the story
+  assert.doesNotMatch(g, /atrim=start=50:end=60/);
+});
+
+test('cold open: qa treats every jump in the source as a join, backwards ones too', () => {
+  const e = coldOpen();
+  assert.deepEqual(joinsFromLaid(layout(e, 25), e), [4, 16]);
+});
+
+test('cold open: a short-form clip maps edit time back to the right moment of the recording', () => {
+  const e = coldOpen();
+  const r = mapRange(e, layout(e, 25), 2, 6, 25);
+  assert.deepEqual(r.pieces.map((p) => [p.cam, p.masterStart, p.dur]), [['face', 52, 2], ['face', 0, 2]]);
+});
+
+test('edit.mic: a segment without its own audio uses the chosen mic (else the master)', () => {
+  const e = edit([{ start: 0, end: 4, video: 'face' }, { start: 4, end: 8, video: 'top', audio: 'face' }], { mic: 'top' });
+  const v = voiceGraph(e, layout(e, 25), 25);
+  assert.deepEqual(v.inputs, [['-i', 'top.mov'], ['-i', 'face.mp4']]);
+  // the words are the same speech whichever mic carries it
+  assert.deepEqual(editWords([{ w: 'a', start: 1, end: 1.5 }], layout(e, 25), e).map((w) => w.w), ['a']);
+  assert.deepEqual(joinsFromLaid(layout(e, 25), e), [4]);
+  const none = edit([{ start: 0, end: 4, video: 'top' }]);
+  assert.deepEqual(voiceGraph(none, layout(none, 25), 25).inputs, [['-i', 'face.mp4']]);
+  assert.throws(() => layout(edit([{ start: 0, end: 4, video: 'face' }], { mic: 'nope' }), 25), /chosen mic "nope" isn't one of the cameras/);
+  // segments made from the cut list leave the sound to the chosen mic
+  const cut = segmentsFromCutlist(edit([], { mic: 'top' }), { segments: [[1, 3], [5, 6]] });
+  assert.ok(cut.segments.every((s) => s.audio === undefined));
+  assert.deepEqual(voiceGraph(cut, layout(cut, 25), 25).inputs, [['-i', 'top.mov']]);
 });

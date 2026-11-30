@@ -1,5 +1,8 @@
 // Finished-mix checks for long-form edits: music bed levels, leftover half-words at cuts, end-screen opacity.
 
+import { basename } from 'node:path';
+import { CARD_FILE } from './lfcards.mjs';
+
 const r1 = (n) => Math.round(n * 1000) / 1000;
 
 // Music bed volume (dB) that puts the track's own RMS level at `target` dBFS, rounded to half a dB.
@@ -22,11 +25,11 @@ export const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).p
 
 const norm = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
-// Edit times where one laid segment ends and the next starts with a break in the sound: the source jumps, the
-// audio comes from different microphones, or either side is sped up.
+// Edit times where one laid segment ends and the next starts with a break in the sound: the source jumps (either
+// way: a cold open jumps back), the audio comes from different microphones, or either side is sped up.
 export function joinsFromLaid(laid, edit) {
   const mixKey = (s) => {
-    const a = s.audio ?? edit.master;
+    const a = s.audio ?? edit.mic ?? edit.master;
     const m = typeof a === 'string' ? { [a]: 0 } : a;
     return JSON.stringify(Object.entries(m).sort());
   };
@@ -84,12 +87,28 @@ export function issueMessage(i) {
   return `At ${t} there's a leftover '...${i.text}' right after a cut — trim it?`;
 }
 
-// The end screen: the latest-starting card, if it runs to the end of the edit.
-export function endScreenCard(cards, total) {
-  const list = (cards ?? []).filter((c) => Number.isFinite(c.start));
+// The type of a card from its file name (cards/NN-<type>-<hash>.mov, made by the cards step), else from a cardPlan
+// entry of that type starting at the same time (a hand-made file); null when neither says.
+export function cardType(card, cardPlan = []) {
+  const m = CARD_FILE.exec(basename(String(card.file ?? '')));
+  if (m) return m[2];
+  const p = (cardPlan ?? []).find((x) => x && Math.abs(Number(x.start) - Number(card.start)) < 0.01);
+  return p?.type ?? null;
+}
+
+// The end screen: the card whose type is lf-endscreen, else a card that runs to the end of the edit (one that isn't
+// a known other card type first, then the one that has been up longest). Never just "the latest-starting card": a
+// time-skip card can start after the end screen and still be on screen at the end. cards need `duration`.
+export function endScreenCard(cards, total, { cardPlan = [] } = {}) {
+  const list = (cards ?? []).filter((c) => Number.isFinite(c?.start));
   if (!list.length) return null;
-  const last = list.reduce((a, b) => (b.start > a.start ? b : a));
-  return last.start + Number(last.duration ?? 0) >= total - 0.1 ? last : null;
+  const typed = list.filter((c) => cardType(c, cardPlan) === 'lf-endscreen');
+  if (typed.length) return typed.reduce((a, b) => (b.start > a.start ? b : a));
+  const toEnd = list.filter((c) => c.start + Number(c.duration ?? 0) >= total - 0.1);
+  if (!toEnd.length) return null;
+  const plain = toEnd.filter((c) => !cardType(c, cardPlan));
+  const pool = plain.length ? plain : toEnd.filter((c) => cardType(c, cardPlan) !== 'lf-skip');
+  return (pool.length ? pool : toEnd).reduce((a, b) => (b.start < a.start ? b : a));
 }
 
 // Binary PGM (P5, 8-bit) -> { w, h, data }.

@@ -52,3 +52,26 @@ test('brand, side and track fits all encode to the exact frame count', async () 
   const r = await encode({ edit: join(dir, 'edit.json'), draft: true, brandColour: '#223344', log() {} });
   assert.equal(frames(r.out), 150);
 });
+
+test('a cold open (a later moment first, then the story from the start) encodes in that order, frame exact', async () => {
+  const dir = tmpdir();
+  make(join(dir, 'wide.mp4'), '640x360', 12);
+  const edit = {
+    fps: 25, master: 'wide', title: 'cold', width: 640, height: 360,
+    cams: { wide: { file: 'wide.mp4', offset: 0 } },
+    segments: [{ start: 8, end: 10, video: 'wide' }, { start: 0, end: 3, video: 'wide' }, { start: 2, end: 3, video: 'wide' }],
+  };
+  writeFileSync(join(dir, 'edit.json'), JSON.stringify(edit));
+  const r = await encode({ edit: join(dir, 'edit.json'), draft: true, log() {} });
+  assert.equal(frames(r.out), 150);
+  const grab = (file, t, out) => { spawnSync('ffmpeg', ['-y', '-v', 'error', '-ss', String(t), '-i', file, '-frames:v', '1', '-vf', 'scale=64:36', '-f', 'rawvideo', '-pix_fmt', 'gray', out]); return readFileSync(out); };
+  const diff = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
+  const first = grab(r.out, 0, join(dir, 'f0.raw'));
+  const at8 = grab(join(dir, 'wide.mp4'), 8, join(dir, 's8.raw'));
+  const at0 = grab(join(dir, 'wide.mp4'), 0, join(dir, 's0.raw'));
+  assert.ok(diff(first, at8) < diff(first, at0), `first frame is the 8 s moment (${diff(first, at8)} vs ${diff(first, at0)})`);
+  const story = grab(r.out, 2.2, join(dir, 'f22.raw'));
+  // the draft is scaled and re-encoded, so compare against the nearby candidates rather than demand a perfect match
+  const near = [0.2, 2.2, 8.2].map((t) => diff(story, grab(join(dir, 'wide.mp4'), t, join(dir, `s${t}.raw`))));
+  assert.ok(near[0] < near[1] && near[0] < near[2], `2.2 s into the edit is 0.2 s of the recording (${near})`);
+});

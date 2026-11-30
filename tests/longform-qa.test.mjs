@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bedDb, joinLeftovers, joinsFromLaid, issueMessage, parseRms, parsePgm, alphaCheck, endScreenCard } from '../kit/tools/lib/qa.mjs';
@@ -169,6 +169,39 @@ test('qa: reports an end screen with a hole and one that is solid', async () => 
   const r2 = await qa({ edit: editPath, log: (l) => good.push(l), transcribeFn: tr, silenceFn: async () => [], alphaFn: mk(true), cardInfoFn: async () => ({ duration: 5 }) });
   assert.match(good.join('\n'), /end screen is solid/i);
   assert.equal(r2.endScreen.opaque, true);
+});
+
+test('qa: the end screen is the lf-endscreen card even when a later-starting skip card overlaps it', async () => {
+  // the real run: end screen 9.2-13 (to the end), a 2.5 s skip card starting later at 9.7
+  const cards = [{ start: 0.3, file: 'cards/01-lf-chapter-b5be19b5.mov' }, { start: 9.2, file: 'cards/02-lf-endscreen-429b763e.mov' }, { start: 9.7, file: 'cards/03-lf-skip-d8b5d831.mov' }];
+  const { dir, editPath } = fixture({ cards });
+  for (const c of cards) { mkdirSync(join(dir, 'cards'), { recursive: true }); writeFileSync(join(dir, c.file), 'x'); }
+  const len = { chapter: 3, endscreen: 0.8, skip: 2.5 };
+  const lines = [];
+  const seen = [];
+  const r = await qa({ edit: editPath, log: (l) => lines.push(l), transcribeFn: async () => [w('a', 1, 1.5), w('b', 1.5, 2), w('c', 2, 2.5), w('d', 2.5, 3), w('e', 3, 3.5), w('f', 3.5, 4)], silenceFn: async () => [],
+    cardInfoFn: async (f) => ({ duration: len[/lf-([a-z]+)/.exec(f)[1]] }), alphaFn: async (f) => { seen.push(f); return { opaque: true, minAlpha: 255 }; } });
+  assert.equal(r.endScreen.found, true, lines.join('\n'));
+  assert.equal(r.endScreen.file, 'cards/02-lf-endscreen-429b763e.mov');
+  assert.deepEqual(seen, [join(dir, 'cards/02-lf-endscreen-429b763e.mov')]);
+  assert.match(lines.join('\n'), /end screen is solid/);
+});
+
+test('endScreenCard: lf-endscreen by file name or cardPlan, else a card that runs to the end, never just the latest', () => {
+  const total = 100;
+  const end = { start: 90, duration: 10, file: 'cards/04-lf-endscreen-aaaaaaaa.mov' };
+  const skip = { start: 97, duration: 2.5, file: 'cards/05-lf-skip-bbbbbbbb.mov' };
+  assert.equal(endScreenCard([end, skip], total), end);
+  // named by cardPlan (a hand-made file)
+  const own = { start: 92, duration: 8, file: 'my-end.mov' };
+  assert.equal(endScreenCard([own, skip], total, { cardPlan: [{ type: 'lf-endscreen', start: 92, dur: 8 }] }), own);
+  // no type anywhere: the card that runs to the end, even if another starts later
+  const tail = { start: 85, duration: 15, file: 'outro.mov' };
+  assert.equal(endScreenCard([tail, skip], total), tail);
+  // a skip card running to the end is not an end screen when a plain card also does
+  const skipEnd = { start: 98, duration: 2, file: 'cards/06-lf-skip-cccccccc.mov' };
+  assert.equal(endScreenCard([tail, skipEnd], total), tail);
+  assert.equal(endScreenCard([skip], total), null);
 });
 
 test('qa error paths: missing draft, draft with no sound, missing model, transcription failure', async () => {
