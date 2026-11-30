@@ -88,3 +88,15 @@ test('C1: a privacy blur in the long video is in the short too, and the grade, L
   assert.ok(r.mean > 100 && r.mean < 160, `LUT then match: red about half (${r.mean.toFixed(1)})`);
   assert.ok(g.mean < 40, `LUT applied: no green (${g.mean.toFixed(1)})`);
 });
+
+test('an HLG phone clip: the short is tone mapped and tagged bt709 (not left with the source\'s bt2020 tags)', { timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo clip hlg '));
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=4', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=4',
+    '-pix_fmt', 'yuv420p10le', '-c:v', 'libx265', '-x265-params', 'log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc',
+    '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc', '-c:a', 'aac', '-shortest', join(dir, 'phone.mov')]);
+  const editPath = join(dir, 'edit.json');
+  writeFileSync(editPath, JSON.stringify({ master: 'phone', fps: 25, title: 'HLG', cams: { phone: { file: 'phone.mov', offset: 0 } }, segments: [{ start: 0, end: 4, video: 'phone' }] }));
+  assert.equal(await main(['clip', '--edit', editPath, '--from', '1', '--to', '3', '--name', 'hlg', '--mode', 'center']), 0);
+  const s = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_primaries,color_transfer,color_space,color_range', '-of', 'json', join(dir, 'shorts', 'hlg', 'source.mkv')], { encoding: 'utf8' })).streams[0];
+  assert.deepEqual([s.color_primaries, s.color_transfer, s.color_space, s.color_range], ['bt709', 'bt709', 'bt709', 'tv']);
+});

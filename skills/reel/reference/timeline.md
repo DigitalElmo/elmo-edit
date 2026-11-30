@@ -79,13 +79,10 @@ render again.
     { "component": "chart", "start": 11.2, "end": 15.0, "props": { "split": true, "title": "Apps with mic access", "bars": [
       { "label": "Before", "value": 12 }, { "label": "After", "value": 2 } ] } },
     { "component": "beat", "start": 15.2, "end": 20.6, "props": { "n": 2, "total": 3, "name": "Turn it off", "line": "Settings, Privacy, Microphone" } },
-    { "component": "endcard", "start": 21.0, "end": 24.5, "props": { "keyword": "MIC", "y": 220 } }
+    { "component": "endcard", "start": 21.0, "end": 24.5, "props": { "keyword": "MIC" } }
   ]
 }
 ```
-
-The endcard's `"y": 220` lifts it clear of the face: at the brand's centre zone it would cover the top of the face zone,
-and proof fails any card over 30 % of it. Whenever a card sits near the face, set its `y` and let proof confirm.
 
 `sfx_plan.json` (reel folder root, cut-time seconds, files from `sfx/` or `sfx/extras/`):
 

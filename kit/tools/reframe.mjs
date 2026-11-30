@@ -88,7 +88,9 @@ export async function reframe(clip, { start, end, mode = 'face', out, size = '10
     await run([
       '-y', '-hide_banner', '-loglevel', 'error', '-nostdin', ...piece.inputs.flat(),
       '-filter_complex', [...piece.graph, `[v]${crop}[o]`].join(';'), '-map', '[o]', '-frames:v', String(piece.frames), '-an',
-      '-c:v', 'ffv1', '-level', '3', '-pix_fmt', 'yuv420p', file,
+      // the piece is already bt709 SDR (tone mapped like the long video): say so, or an HLG source's bt2020 tags carry over
+      '-c:v', 'ffv1', '-level', '3', '-pix_fmt', 'yuv420p',
+      '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-color_range', 'tv', file,
     ]);
     return { out: file, keys: keys.length, moving: keys.length > 1 };
   }
