@@ -248,8 +248,8 @@ export async function main(argv) {
       if (!existsSync(invFile)) throw new Error("I can't find inventory.json. Run the inventory step first so I know which files to join.");
       const inv = readJson(invFile);
       const outDir = resolve(v['out-dir'] ?? join(dirname(invFile), 'joined'));
-      const r = await joinInventory(inv, outDir);
-      if (r.joined) writeFileSync(invFile, JSON.stringify(inv, null, 1));
+      const r = await joinInventory(inv, outDir, { save: (i) => writeFileSync(invFile, JSON.stringify(i, null, 1)) });
+      if (r.failed.length) { console.error(`${r.failed.length} recording(s) could not be joined (the rest were).`); return 1; }
       console.log(r.joined ? `joined ${r.joined} recording(s); updated ${invFile}` : 'Nothing to join: no recording was split into several files.');
     } else if (sub === 'show') {
       const edit = readJson(editPath);

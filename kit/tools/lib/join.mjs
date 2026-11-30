@@ -1,6 +1,6 @@
 // Joins the chapter files a camera writes for one long recording (GoPro GX01/GX02..., DJI split
 // files) into one file by stream copy: no re-encode, nothing in the originals is touched.
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, existsSync, renameSync } from 'node:fs';
 import { writeFile, rm } from 'node:fs/promises';
 import { basename, extname, join, dirname } from 'node:path';
 import { run, probeAny } from './ffmpeg.mjs';
@@ -54,21 +54,40 @@ async function gapAt(file, t) {
 }
 
 // group.files = chapters in order. Returns { file, gapMs (worst join), gaps, warnings }.
-export async function joinGroup(group, outDir) {
+// Never reuses a name another group took in this run or that already exists on disk.
+export function freeName(outDir, first, taken = new Set()) {
+  const ext = extname(first);
+  for (let n = 1; ; n++) {
+    const out = join(outDir, `${stem(first)}-joined${n > 1 ? `-${n}` : ''}${ext}`);
+    if (!taken.has(out) && !existsSync(out)) return out;
+  }
+}
+
+export async function joinGroup(group, outDir, { taken = new Set() } = {}) {
   const files = group.files;
   mkdirSync(outDir, { recursive: true });
-  const out = join(outDir, `${stem(files[0])}-joined${extname(files[0])}`);
-  const list = join(outDir, `.${stem(files[0])}-chapters.txt`);
+  // ffmpeg's concat quietly stops at a damaged chapter, so check every chapter opens first.
+  const durations = [];
+  for (const f of files) durations.push((await probeAny(f)).duration);
+  const out = freeName(outDir, files[0], taken);
+  taken.add(out);
+  const part = join(outDir, `${basename(out, extname(out))}.part${extname(out)}`);
+  const list = join(outDir, `.${basename(out, extname(out))}-chapters.txt`);
   await writeFile(list, concatList(files));
   try {
     await run(['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'concat', '-safe', '0', '-i', list,
-      '-c', 'copy', '-map', '0:v:0', '-map', '0:a?', out]);
-  } finally { await rm(list, { force: true }); }
+      '-c', 'copy', '-map', '0:v:0', '-map', '0:a?', part]);
+    const got = (await probeAny(part)).duration;
+    const want = durations.reduce((a, d) => a + d, 0);
+    if (Math.abs(got - want) > 0.5) throw new Error(`joined file is ${got.toFixed(1)}s, expected ${want.toFixed(1)}s`);
+    renameSync(part, out);
+  } catch (e) {
+    taken.delete(out);
+    throw e;
+  } finally { await rm(list, { force: true }); await rm(part, { force: true }); }
   const gaps = [];
   const warnings = [];
   if (group.hasAudio !== false) {
-    const durations = [];
-    for (const f of files) durations.push((await probeAny(f)).duration);
     const times = joinTimes(durations);
     for (let i = 0; i < times.length; i++) {
       const ms = await gapAt(out, times[i]);
@@ -81,12 +100,22 @@ export async function joinGroup(group, outDir) {
 }
 
 // Joins every chapter group in an inventory object. Mutates and returns it.
-export async function joinInventory(inv, outDir, { log = console.log } = {}) {
+export async function joinInventory(inv, outDir, { log = console.log, save } = {}) {
   let joined = 0;
   const warnings = [];
+  const failed = [];
+  const taken = new Set();
   for (const e of inv.files) {
     if (e.role !== 'camera' || !Array.isArray(e.files) || e.files.length < 2 || Array.isArray(e.chapters)) continue;
-    const r = await joinGroup(e, outDir ?? join(dirname(e.files[0]), 'joined'));
+    let r;
+    try {
+      r = await joinGroup(e, outDir ?? join(dirname(e.files[0]), 'joined'), { taken });
+    } catch (err) {
+      const msg = `I couldn't join ${stem(e.files[0])} and its other ${e.files.length - 1} file(s). One of them may be missing, damaged, or still copying from the card. The originals are untouched and I've left this recording as it was.`;
+      failed.push({ name: e.name, message: msg, detail: String(err.message).split('\n')[0].slice(0, 200) });
+      log(`ERROR: ${msg}`);
+      continue;
+    }
     e.chapters = e.files;
     e.files = [r.file];
     e.file = r.file;
@@ -95,6 +124,7 @@ export async function joinInventory(inv, outDir, { log = console.log } = {}) {
     warnings.push(...r.warnings);
     log(`joined ${e.chapters.length} files into ${r.file}`);
     for (const w of r.warnings) log(`WARNING: ${w}`);
+    if (save) save(inv);
   }
-  return { inv, joined, warnings };
+  return { inv, joined, warnings, failed };
 }
