@@ -15,6 +15,8 @@
 //        joins every chaptered recording (GoPro, DJI) into one file, without re-encoding or touching the originals
 //   node longform.mjs drift [--edit edit.json] [--cam <name>] [--every 60]
 //        checks whether a recorder's clock drifts against the master and saves a speed fix
+//   node longform.mjs clean [--edit edit.json] [--brand B]
+//        measures clipping and noise per camera, cleans only the sound that clips (clean/<cam>.wav), picks the cleanest mic
 //   node longform.mjs show [--edit edit.json]
 //   node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]
 //        long-form settings saved in <brand folder>/longform.json
@@ -33,6 +35,7 @@ import { readPrefs, writePrefs, setPref, learn, parseValue, get as getPref, FILE
 import { inventory, formatTable } from './lib/inventory.mjs';
 import { joinInventory } from './lib/join.mjs';
 import { normalise } from './lib/normalise.mjs';
+import { measureSource, micScore, isSafetyTrack, writeClean, chooseMic, CLIP_SHARE } from './lib/clipping.mjs';
 import { DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
 
 export const USAGE = [
@@ -43,6 +46,7 @@ export const USAGE = [
   '       node longform.mjs inventory <files or folders...> [--out inventory.json]',
   '       node longform.mjs join [--inventory inventory.json] [--out-dir joined]',
   '       node longform.mjs normalise [--inventory inventory.json] [--edit edit.json] [--brand B]',
+  '       node longform.mjs clean [--edit edit.json] [--brand B]',
   '       node longform.mjs drift [--edit edit.json] [--cam <name>] [--every 60]',
   '       node longform.mjs show [--edit edit.json]',
   '       node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]',
@@ -264,6 +268,42 @@ export async function encode({ edit: editPath = 'edit.json', draft = false, out,
   return { out: outFile, total, width: fin.width, height: fin.height, chunks: list.length, seconds: secs };
 }
 
+// Measures every camera's sound, repairs only the ones that clip, and picks the mic later steps use.
+// measure/write are injectable for tests.
+export async function clean({ edit: editPath = 'edit.json', prefs = {}, log = console.log, measure = measureSource, write = writeClean } = {}) {
+  editPath = resolve(editPath);
+  const edit = readJson(editPath);
+  const base = dirname(editPath);
+  const mics = {};
+  const sources = {};
+  for (const [name, c] of Object.entries(edit.cams)) {
+    const own = `clean/${name}.wav`;
+    // measure the original, never our own cleaned copy
+    const src = relTo(base, c.audio && c.audio !== own ? c.audio : c.file);
+    if (!existsSync(src)) throw new Error(`Camera "${name}" file not found: ${src}`);
+    if ((await probeAny(src)).hasAudio === false) { log(`The ${name} has no sound, so I'm leaving it out.`); continue; }
+    const m = await measure(src);
+    sources[name] = { src, m };
+    mics[name] = { fraction: r3(m.fraction), floorDb: r3(m.floorDb), rmsDb: r3(m.rmsDb), score: r3(micScore(m)) };
+    if (m.fraction > CLIP_SHARE) {
+      const safety = isSafetyTrack(m);
+      mkdirSync(join(base, 'clean'), { recursive: true });
+      log(`The ${name}'s sound clips in ${Math.round(m.fraction * 1000) / 10}% of seconds. ${safety ? 'Its second channel is a quieter backup, so I\'ll repair the clipped bits from that.' : "I'll repair it."}`);
+      await write(src, join(base, own), { safety: safety ? { gain: m.gain } : null });
+      c.audio = own;
+    } else {
+      log(`The ${name}'s sound is clean (clipping in ${Math.round(m.fraction * 1000) / 10}% of seconds), so I'm leaving it as it is.`);
+      if (c.audio === own) delete c.audio;
+    }
+  }
+  const pick = chooseMic(mics, prefs.mic ?? 'auto');
+  edit.mic = pick.cam;
+  log(pick.why);
+  writeFileSync(join(base, 'mics.json'), JSON.stringify(mics, null, 1));
+  writeFileSync(editPath, JSON.stringify(edit, null, 1));
+  return { mics, mic: pick.cam, why: pick.why };
+}
+
 export async function main(argv) {
   const [sub, ...rest] = argv;
   let parsed;
@@ -337,6 +377,8 @@ export async function main(argv) {
       writeFileSync(invFile, JSON.stringify(inv, null, 1));
       if (edit) writeFileSync(editPath, JSON.stringify(edit, null, 1));
       console.log(`updated ${invFile}${edit ? ` and ${editPath}` : ''}`);
+    } else if (sub === 'clean') {
+      await clean({ edit: editPath, prefs: readPrefs(loadBrand(v.brand).dir) });
     } else if (sub === 'show') {
       const edit = readJson(editPath);
       const laid = layout(edit, fpsOf(edit).fps);
