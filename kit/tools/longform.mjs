@@ -22,7 +22,7 @@ import { safeTitle, chooseHdrTier, hdrChain } from './lib/filtergraph.mjs';
 import { hdrCaps, resolveSfx } from './encode.mjs';
 import { sync } from './sync.mjs';
 import { loadBrand } from './lib/brand.mjs';
-import { readPrefs, writePrefs, setPref, learn, parseValue } from './lib/prefs.mjs';
+import { readPrefs, writePrefs, setPref, learn, parseValue, get as getPref, FILE as PREFS_FILE } from './lib/prefs.mjs';
 import { DEFAULT_ENCODE, fpsOf, layout, chunks, chunkGraph, chunkArgs, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
 
 export const USAGE = [
@@ -238,7 +238,7 @@ export async function main(argv) {
       if (action === 'get') {
         if (!key) console.log(JSON.stringify(prefs, null, 1));
         else {
-          const val = key.split('.').reduce((o, k) => (o == null ? undefined : o[k]), prefs);
+          const val = getPref(prefs, key);
           if (val === undefined) throw new Error(`There's no long-form setting called "${key}".`);
           console.log(typeof val === 'string' ? val : JSON.stringify(val));
         }
@@ -247,7 +247,7 @@ export async function main(argv) {
         const val = parseValue(key, raw);
         const next = action === 'set' ? setPref(prefs, key, val) : learn(prefs, key, val, { note: v.note });
         writePrefs(dir, next);
-        console.log(`${action === 'set' ? 'saved' : 'learned'} ${key} = ${JSON.stringify(val)} -> ${join(dir, 'longform.json')}`);
+        console.log(`${action === 'set' ? 'saved' : 'learned'} ${key} = ${JSON.stringify(val)} -> ${join(dir, PREFS_FILE)}`);
       } else throw new Error('Usage: prefs get [key] | set <key> <value> | learn <key> <value> [--note N]');
     } else {
       console.error(USAGE); return 1;

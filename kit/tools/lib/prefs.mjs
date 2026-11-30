@@ -64,9 +64,12 @@ export function writePrefs(brandDir, prefs) {
   writeFileSync(join(brandDir, FILE), `${JSON.stringify(prefs, null, 1)}\n`);
 }
 
-function get(obj, path) {
-  return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
+export function get(obj, path) {
+  return path.split('.').reduce((o, k) => (o != null && Object.hasOwn(Object(o), k) ? o[k] : undefined), obj);
 }
+
+const BAD_SEGMENTS = ['__proto__', 'constructor', 'prototype'];
+const kind = (v) => (Array.isArray(v) ? 'a list' : isObj(v) ? 'an object' : null);
 
 export function setPref(prefs, key, value) {
   if (key === 'version' || key === 'history') throw new Error(`"${key}" is kept by the kit and can't be set by hand.`);
@@ -80,10 +83,19 @@ export function setPref(prefs, key, value) {
     throw new Error(`shortForm.count must be a whole number of 1 or more, got ${JSON.stringify(value)}.`);
   }
   if (key === 'asked' && typeof value !== 'boolean') throw new Error('asked must be true or false.');
+  const parts = String(key).split('.');
+  if (parts.some((k) => !k || BAD_SEGMENTS.includes(k))) throw new Error(`"${key}" isn't a valid setting name.`);
+  if (!Object.hasOwn(LONGFORM_DEFAULTS, parts[0])) {
+    throw new Error(`There's no long-form setting called "${parts[0]}". Known settings: ${Object.keys(LONGFORM_DEFAULTS).filter((k) => k !== 'version' && k !== 'history').join(', ')}.`);
+  }
+  const want = kind(get(LONGFORM_DEFAULTS, key));
+  if (want && kind(value) !== want) throw new Error(`${key} needs ${want}, got ${JSON.stringify(value)}.`);
   const out = clone(prefs);
-  const parts = key.split('.');
   let o = out;
-  for (const k of parts.slice(0, -1)) { if (!isObj(o[k])) o[k] = {}; o = o[k]; }
+  for (const k of parts.slice(0, -1)) {
+    if (!Object.hasOwn(o, k) || !isObj(o[k])) throw new Error(`"${key}" doesn't exist: "${k}" is not a group of settings.`);
+    o = o[k];
+  }
   o[parts.at(-1)] = value;
   return out;
 }
@@ -100,5 +112,8 @@ export function parseValue(key, raw) {
   if (key === 'shortForm.count') return /^\d+$/.test(raw) ? Number(raw) : raw;
   if (key === 'asked') return raw === 'true' ? true : raw === 'false' ? false : raw;
   if (key === 'separator' && raw === 'null') return null;
+  if (/^\s*[[{]/.test(raw)) {
+    try { return JSON.parse(raw); } catch { throw new Error(`Couldn't read ${raw} as a list or object; check the brackets and quotes.`); }
+  }
   return raw;
 }

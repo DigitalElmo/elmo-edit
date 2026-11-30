@@ -87,3 +87,30 @@ test('prefs CLI round-trip writes longform.json beside brand.json', async () => 
   const err = console.error; console.error = () => {};
   try { assert.equal(await main(['prefs', 'set', '--brand', d, 'review', 'bogus']), 1); } finally { console.error = err; }
 });
+
+test('setPref refuses prototype-pollution paths, non-group descent and unknown settings', () => {
+  const p = readPrefs(tmp());
+  for (const k of ['__proto__.x', 'constructor.prototype.x', 'gear.__proto__.x', 'gear.prototype']) assert.throws(() => setPref(p, k, 1), /valid setting name/);
+  assert.equal({}.x, undefined);
+  assert.throws(() => setPref(p, 'deadTime.foo', 1), /not a group/);
+  assert.throws(() => setPref(p, 'deadtime', 'cut'), (e) => /no long-form setting called "deadtime"/.test(e.message) && /deadTime/.test(e.message));
+  assert.throws(() => setPref(p, 'gear.nope.x', 1), /not a group/);
+  assert.equal(setPref(p, 'gear.luts.sony', '/a.cube').gear.luts.sony, '/a.cube');
+});
+
+test('structured keys are type-checked and the CLI parses JSON values', async () => {
+  const p = readPrefs(tmp());
+  assert.deepEqual(setPref(p, 'gear.cameras', ['sony']).gear.cameras, ['sony']);
+  assert.throws(() => setPref(p, 'gear.cameras', 'foo'), /gear\.cameras needs a list/);
+  assert.throws(() => setPref(p, 'gear', ['x']), /needs an object/);
+  assert.throws(() => setPref(p, 'gear.luts', 'x'), /needs an object/);
+  const d = tmp();
+  writeFileSync(join(d, 'brand.json'), JSON.stringify({ name: 'Test' }));
+  const log = console.log; const err = console.error; console.log = () => {}; console.error = () => {};
+  try {
+    assert.equal(await main(['prefs', 'set', '--brand', d, 'gear.cameras', '["sony"]']), 0);
+    assert.deepEqual(JSON.parse(readFileSync(join(d, 'longform.json'), 'utf8')).gear.cameras, ['sony']);
+    assert.equal(await main(['prefs', 'set', '--brand', d, 'gear.cameras', 'foo']), 1);
+    assert.equal(await main(['prefs', 'set', '--brand', d, 'gear.cameras', '[oops']), 1);
+  } finally { console.log = log; console.error = err; }
+});
