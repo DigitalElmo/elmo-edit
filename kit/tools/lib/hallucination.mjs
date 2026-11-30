@@ -75,20 +75,51 @@ export function filterHallucinations(words, silences, opts = {}) {
   return { words: b.words, dropped: [...a.dropped, ...b.dropped].sort((x, y) => x.start - y.start) };
 }
 
-// whisper.cpp `-ojf` JSON -> [{w,start,end}]. A token starting with a space begins a word; others (punctuation, word pieces) join the previous one.
-export function wordsFromWhisperJson(json) {
-  const out = [];
+// Languages written without spaces: whisper's tokens are the units, so each token becomes a word.
+export const UNSPACED = new Set(['zh', 'ja', 'th', 'ko', 'lo', 'my', 'km']);
+
+// --language wins, then the brand's locale ('en-AU' -> 'en'), else 'auto'.
+export function resolveLanguage({ language, brand } = {}) {
+  const pick = language ?? brand?.locale;
+  if (!pick) return 'auto';
+  const code = String(pick).split(/[-_]/)[0].toLowerCase();
+  return code || 'auto';
+}
+
+// [BLANK_AUDIO], [MUSIC], (music), [Applause]: not speech.
+export const isMarker = (w) => /^(\[[^\]]*\]|\([^)]*\)|\*[^*]*\*)$/.test(String(w).trim());
+
+// whisper.cpp `-ojf` JSON -> [{w,start,end}]. A token starting with a space begins a word; others (punctuation, word pieces)
+// join the previous one. For unspaced languages (or when no token carries a leading space) every token is its own word.
+export function wordsFromWhisperJson(json, { language = 'auto' } = {}) {
+  const toks = [];
   for (const seg of json.transcription ?? []) {
     for (const t of seg.tokens ?? []) {
       const text = String(t.text);
       if (/^\[_.*\]$/.test(text) || !t.offsets) continue;
-      const start = t.offsets.from / 1000;
-      const end = t.offsets.to / 1000;
-      if (/^\s/.test(text) || !out.length) { if (text.trim()) out.push({ w: text.trim(), start: r3(start), end: r3(Math.max(end, start)) }); }
-      else { out.at(-1).w += text; out.at(-1).end = r3(Math.max(out.at(-1).end, end)); }
+      toks.push({ text, start: t.offsets.from / 1000, end: t.offsets.to / 1000 });
     }
   }
-  return out;
+  const spaced = toks.some((t) => /^\s/.test(t.text));
+  const perToken = UNSPACED.has(language) || (toks.length > 3 && !spaced);
+  const out = [];
+  for (const t of toks) {
+    const { text, start } = t;
+    const end = Math.max(t.end, start);
+    if (perToken) { if (text.trim()) out.push({ w: text.trim(), start: r3(start), end: r3(end) }); continue; }
+    if (/^\s/.test(text) || !out.length) { if (text.trim()) out.push({ w: text.trim(), start: r3(start), end: r3(end) }); }
+    else { out.at(-1).w += text; out.at(-1).end = r3(Math.max(out.at(-1).end, end)); }
+  }
+  return out.filter((w) => !isMarker(w.w));
+}
+
+// Plain-English check on how much survived. { fatal } when nothing was heard, { warning } when over half was dropped.
+export function transcriptCheck(rawCount, keptCount, language = 'auto') {
+  const causes = `Likely causes: the language setting is wrong (it was "${language}"; try --language <code>), the sound is silent, or this is the wrong file.`;
+  if (rawCount === 0) return { fatal: `I didn't hear any speech. ${causes}` };
+  if (keptCount === 0) return { fatal: `Every word looked invented, so I kept none. ${causes}` };
+  if (keptCount < rawCount / 2) return { warning: `I removed more than half of the words (${rawCount - keptCount} of ${rawCount}). ${causes}` };
+  return {};
 }
 
 const stamp = (s) => `[${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}]`;
