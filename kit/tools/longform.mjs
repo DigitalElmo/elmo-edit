@@ -53,12 +53,17 @@ import { readPrefs, writePrefs, setPref, learn, parseValue, get as getPref, FILE
 import { inventory, formatTable } from './lib/inventory.mjs';
 import { joinInventory } from './lib/join.mjs';
 import { normalise } from './lib/normalise.mjs';
+import { mapRange } from './lib/shorts.mjs';
+import { reframe } from './reframe.mjs';
+import { concatList } from './lib/join.mjs';
+import { slugify } from './lib/paths.mjs';
+import { makeManifest, writeManifest } from './lib/manifest.mjs';
 import { decodePath, sheetNameRe, checkEvery, proxyArgs, sheetArgs, sheetEvery, widenNote, sheetTimes, writeLabels } from './lib/sheets.mjs';
 import { measureSource, micScore, isSafetyTrack, writeClean, chooseMic, CLIP_SHARE } from './lib/clipping.mjs';
 import { punchIns, LEVELS } from './lib/movement.mjs';
 import { matchCameras, preGradeChain, readRawFrame } from './lib/colourmatch.mjs';
 import { bedDb, parseRms, joinsFromLaid, joinLeftovers, issueMessage, endScreenCard, parsePgm, alphaCheck, mmss } from './lib/qa.mjs';
-import { DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, srcLen, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
+import { camTime, DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, srcLen, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
 
 export const USAGE = [
   'Usage: node longform.mjs init --master <name>=<clip> [--cam <name>=<clip> ...] [--offset <name>=<seconds> ...] [--force] [--title T] [--out edit.json]',
@@ -76,6 +81,7 @@ export const USAGE = [
   '       node longform.mjs qa [--file <draft.mp4>] [--edit edit.json] [--brand B] [--language <code|auto>]',
   '       node longform.mjs drift [--edit edit.json] [--cam <name>] [--every 60]',
   '       node longform.mjs match --ref <cam> --box x,y,w,h [--edit edit.json] [--brand B]',
+  '       node longform.mjs clip --from <edit s> --to <edit s> --name N [--edit edit.json] [--mode face|saliency|center] [--force] [--brand B]',
   '       node longform.mjs show [--edit edit.json]',
   '       node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]',
 ].join('\n');
@@ -692,6 +698,72 @@ export async function cards({ edit: editPath = 'edit.json', brand, only, log = c
   return { rendered, reused, removed: only === undefined ? stale.length : 0, cards: entries };
 }
 
+// Cuts one moment of the finished video into a vertical reel project: shorts/<name>/ beside edit.json.
+// Picture follows the face (or the most interesting area) on whichever camera showed it; sound is the master
+// camera's clean audio over the whole range, like the long-form voice.
+export async function clip({ edit: editPath = 'edit.json', from, to, name, mode, force = false, brand, log = console.log,
+  reframeFn = reframe, platform = process.platform, runFn = run } = {}) {
+  if (!name || !String(name).trim()) throw new Error('--name is required: a short name for this clip, like --name hook-story.');
+  if (mode !== undefined && !['face', 'saliency', 'center'].includes(mode)) throw new Error('--mode is face, saliency or center.');
+  const slug = slugify(name);
+  const edit = readJson(editPath);
+  const base = dirname(editPath);
+  const { fps, fpsStr } = fpsOf(edit);
+  const laid = layout(edit, fps);
+  const r = mapRange(edit, laid, Number(from), Number(to), fps);
+  if (mode !== 'center' && platform !== 'darwin') throw new Error('Following a face needs a Mac (it uses Apple Vision). On this computer use --mode center, which crops the middle of the picture.');
+  const dir = join(base, 'shorts', slug);
+  if (existsSync(dir) && !force) throw new Error(`There is already a clip called "${slug}" at ${dir}. Pick another --name, or add --force to replace it.`);
+  const cam = (c) => edit.cams[c];
+  const files = {};
+  for (const p of r.pieces) {
+    const src = relTo(base, cam(p.cam).cfr ?? cam(p.cam).file);
+    if (!existsSync(src)) throw new Error(`Camera "${p.cam}" file not found: ${src}`);
+    files[p.cam] = src;
+  }
+  const master = cam(edit.master);
+  const audioSrc = relTo(base, master.audio ?? master.file);
+  if (!existsSync(audioSrc)) throw new Error(`The master camera's sound file was not found: ${audioSrc}`);
+  for (const n of r.notes) log(`NOTE: ${n}`);
+  if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+  const work = join(dir, '.work');
+  mkdirSync(work, { recursive: true });
+  try {
+    const parts = [];
+    for (const [i, p] of r.pieces.entries()) {
+      const out = join(work, `piece-${i + 1}.mkv`);
+      const useMode = mode ?? (p.cam === edit.master ? 'face' : 'saliency');
+      try {
+        await reframeFn(files[p.cam], { start: p.srcStart, end: p.srcEnd, mode: useMode, out, size: '1080x1920', fps: fpsStr });
+      } catch (e) {
+        if (useMode === 'center') throw e;
+        throw new Error(`I couldn't follow the ${useMode === 'face' ? 'face' : 'action'} on camera "${p.cam}" (${String(e.message).split('\n')[0].slice(0, 160)}). Try again with --mode center, which crops the middle of the picture.`);
+      }
+      parts.push(out);
+    }
+    const total = r.pieces.reduce((a, p) => a + p.dur, 0);
+    const list = join(work, 'pieces.txt');
+    writeFileSync(list, concatList(parts));
+    // Sound: master camera over every piece, cut and joined, exactly as long as the picture.
+    const inputs = r.pieces.flatMap((p) => ['-ss', String(Math.max(0, Math.round(camTime(edit, edit.master, p.masterStart) * 1e6) / 1e6)), '-t', String(p.dur), '-i', audioSrc]);
+    const fg = `${r.pieces.map((_, i) => `[${i}:a:0]aresample=48000,asetpts=PTS-STARTPTS[a${i}]`).join(';')};${r.pieces.map((_, i) => `[a${i}]`).join('')}concat=n=${r.pieces.length}:v=0:a=1,apad=whole_dur=${total},atrim=end=${total}[a]`;
+    const wav = join(work, 'voice.wav');
+    await runFn(['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', ...inputs, '-filter_complex', fg, '-map', '[a]', '-c:a', 'pcm_s24le', wav]);
+    const finalFile = join(dir, 'source.mkv');
+    await runFn(['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'concat', '-safe', '0', '-i', list, '-i', wav,
+      '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'pcm_s24le', '-t', String(total), finalFile]);
+    writeManifest(dir, makeManifest({ clip: finalFile, title: slug, brand: brand ?? 'default' }));
+    rmSync(work, { recursive: true, force: true });
+    log(`wrote ${finalFile} (${total.toFixed(2)}s, 1080x1920, from ${r.pieces.length} piece(s))`);
+    log(`Folder: ${dir}`);
+    log("Now say 'edit this reel' with that folder.");
+    return { dir, file: finalFile, pieces: r.pieces, notes: r.notes, duration: total };
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true });
+    throw e;
+  }
+}
+
 export async function main(argv) {
   const [sub, ...rest] = argv;
   let parsed;
@@ -702,7 +774,7 @@ export async function main(argv) {
         level: { type: 'string' },
         master: { type: 'string' }, cam: { type: 'string', multiple: true }, title: { type: 'string' }, out: { type: 'string' },
         edit: { type: 'string' }, cutlist: { type: 'string' }, words: { type: 'string' }, draft: { type: 'boolean' }, jobs: { type: 'string' },
-        inventory: { type: 'string' }, offset: { type: 'string', multiple: true }, force: { type: 'boolean' }, every: { type: 'string' }, 'out-dir': { type: 'string' }, brand: { type: 'string' }, language: { type: 'string' }, file: { type: 'string' }, final: { type: 'boolean' }, note: { type: 'string' }, ref: { type: 'string' }, box: { type: 'string' }, only: { type: 'string' },
+        inventory: { type: 'string' }, offset: { type: 'string', multiple: true }, force: { type: 'boolean' }, every: { type: 'string' }, 'out-dir': { type: 'string' }, brand: { type: 'string' }, language: { type: 'string' }, file: { type: 'string' }, final: { type: 'boolean' }, note: { type: 'string' }, ref: { type: 'string' }, box: { type: 'string' }, only: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, name: { type: 'string' }, mode: { type: 'string' },
         help: { type: 'boolean' },
       },
       allowPositionals: sub === 'prefs' || sub === 'inventory',
@@ -790,6 +862,9 @@ export async function main(argv) {
       await cards({ edit: editPath, brand: v.brand, only: v.only === undefined ? undefined : Number(v.only) });
     } else if (sub === 'movement') {
       await movement({ edit: editPath, level: v.level, prefs: readPrefs(loadBrand(v.brand).dir) });
+    } else if (sub === 'clip') {
+      if (v.from === undefined || v.to === undefined) throw new Error('--from and --to are required: the start and end of the moment, in seconds on the finished video.');
+      await clip({ edit: editPath, from: Number(v.from), to: Number(v.to), name: v.name, mode: v.mode, force: v.force, brand: loadBrand(v.brand).id });
     } else if (sub === 'show') {
       const edit = readJson(editPath);
       const laid = layout(edit, fpsOf(edit).fps);

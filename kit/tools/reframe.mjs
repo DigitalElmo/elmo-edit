@@ -62,7 +62,7 @@ export function cropExpr(keys, cropW) {
   return `trunc((${e})/2)*2`;
 }
 
-export async function reframe(clip, { start, end, mode = 'face', out, size = '1080x1920' }) {
+export async function reframe(clip, { start, end, mode = 'face', out, size = '1080x1920', fps }) {
   const info = await probe(clip);
   const [OW, OH] = size.split('x').map(Number);
   const cropH = info.height;
@@ -82,7 +82,7 @@ export async function reframe(clip, { start, end, mode = 'face', out, size = '10
   mkdirSync(dirname(file), { recursive: true });
   await run([
     '-y', '-hide_banner', '-loglevel', 'error', '-nostdin', '-ss', String(start), '-t', String(end - start), '-i', resolve(clip),
-    '-vf', `crop=${cropW}:${cropH}:'${cropExpr(keys, cropW)}':0,scale=${OW}:${OH}:flags=lanczos,setsar=1`,
+    '-vf', `crop=${cropW}:${cropH}:'${cropExpr(keys, cropW)}':0,scale=${OW}:${OH}:flags=lanczos,setsar=1${fps ? `,fps=${fps}` : ''}`,
     '-c:v', 'ffv1', '-level', '3', '-pix_fmt', pix, '-c:a', 'pcm_s24le', file,
   ]);
   return { out: file, keys: keys.length, moving: keys.length > 1 };
