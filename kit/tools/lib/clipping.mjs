@@ -1,6 +1,7 @@
 // Clipping and noise measurement, mic choice, and the clean-up chain for long-form sound.
 // Audio is read through an ffmpeg pipe in 10 s blocks, so a 25-minute file never sits in memory.
 import { spawn } from 'node:child_process';
+import { run } from './ffmpeg.mjs';
 
 // The playbook's chain, verbatim. Declips (not needed when a safety track repairs it), drops 6 dB, cuts rumble, denoises.
 export const CLEAN_CHAIN = 'aformat=sample_fmts=dbl,pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1,adeclip=threshold=8:hsize=1000,volume=-6dB,highpass=f=70,afftdn=nr=8:nf=-55:tn=1';
@@ -63,6 +64,7 @@ export async function streamPcm(file, { rate = MEASURE_RATE, channels = 1, secon
     child.on('error', (e) => rej(new Error(`ffmpeg could not start: ${e.message}`)));
     child.on('close', (code) => (code === 0 ? res() : rej(new Error(`I couldn't read the sound in ${file}.\n${stderr.slice(-500)}`))));
   });
+  exited.catch(() => {}); // always handled, so a failure while we are already unwinding can't crash the process
   const blockBytes = rate * channels * seconds * 4;
   let pending = Buffer.alloc(0);
   const emit = async (buf) => {
@@ -77,7 +79,7 @@ export async function streamPcm(file, { rate = MEASURE_RATE, channels = 1, secon
       while (pending.length >= blockBytes) { await emit(pending.subarray(0, blockBytes)); pending = pending.subarray(blockBytes); }
     }
     if (pending.length) await emit(pending);
-  } catch (e) { child.kill(); throw e; }
+  } catch (e) { child.kill(); await exited.catch(() => {}); throw e; }
   await exited;
 }
 
@@ -133,13 +135,8 @@ export const isSafetyTrack = (m) => m.correlation > 0.99 && m.gain > 1.68 && m.g
 export async function writeClean(file, out, { safety = null } = {}) {
   const common = ['-c:a', 'pcm_f32le', '-ar', String(CLEAN_RATE), '-ac', '2', out];
   if (!safety) {
-    await new Promise((res, rej) => {
-      const c = spawn('ffmpeg', ['-y', '-v', 'error', '-i', file, '-vn', '-af', `aformat=channel_layouts=stereo,${CLEAN_CHAIN}`, ...common], { stdio: ['ignore', 'ignore', 'pipe'] });
-      let err = '';
-      c.stderr.on('data', (d) => (err += d));
-      c.on('error', (e) => rej(new Error(`ffmpeg could not start: ${e.message}`)));
-      c.on('close', (code) => (code === 0 ? res() : rej(new Error(`I couldn't clean the sound in ${file}.\n${err.slice(-500)}`))));
-    });
+    try { await run(['-y', '-v', 'error', '-i', file, '-vn', '-af', `aformat=channel_layouts=stereo,${CLEAN_CHAIN}`, ...common]); }
+    catch (e) { throw new Error(`I couldn't clean the sound in ${file}.\n${String(e.message).slice(-500)}`); }
     return;
   }
   const w = spawn('ffmpeg', ['-y', '-v', 'error', '-f', 'f32le', '-ar', String(CLEAN_RATE), '-ac', '2', '-i', '-', '-af', REPAIRED_CHAIN, ...common], { stdio: ['pipe', 'ignore', 'pipe'] });
@@ -149,17 +146,22 @@ export async function writeClean(file, out, { safety = null } = {}) {
     w.on('error', (e) => rej(new Error(`ffmpeg could not start: ${e.message}`)));
     w.on('close', (code) => (code === 0 ? res() : rej(new Error(`I couldn't clean the sound in ${file}.\n${err.slice(-500)}`))));
   });
-  w.stdin.on('error', () => {});
+  done.catch(() => {}); // always handled; awaited below
+  let closed = false;
+  done.then(() => { closed = true; }, () => { closed = true; });
+  w.stdin.on('error', () => {}); // a dead writer shows up through `done`, with its own message
   try {
     await streamPcm(file, {
       rate: CLEAN_RATE, channels: 2,
       async onBlock(b) {
+        if (closed) await done; // writer already stopped: surfaces its error
         repairClipped(b, safety.gain);
         const buf = Buffer.from(b.buffer, b.byteOffset, b.byteLength);
-        if (!w.stdin.write(buf)) await new Promise((r) => w.stdin.once('drain', r));
+        if (!w.stdin.write(buf)) await Promise.race([new Promise((r) => w.stdin.once('drain', r)), done]);
       },
     });
-  } finally { w.stdin.end(); }
+  } catch (e) { w.stdin.destroy(); await done.catch(() => {}); throw e; }
+  w.stdin.end();
   await done;
 }
 

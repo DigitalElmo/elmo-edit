@@ -294,6 +294,7 @@ export async function clean({ edit: editPath = 'edit.json', prefs = {}, log = co
     } else {
       log(`The ${name}'s sound is clean (clipping in ${Math.round(m.fraction * 1000) / 10}% of seconds), so I'm leaving it as it is.`);
       if (c.audio === own) delete c.audio;
+      rmSync(join(base, own), { force: true }); // a stale cleaned copy must not linger
     }
   }
   const pick = chooseMic(mics, prefs.mic ?? 'auto');

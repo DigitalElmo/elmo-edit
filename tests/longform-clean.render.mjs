@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { writeClean, measureSource, clipRuns, isSafetyTrack } from '../kit/tools/lib/clipping.mjs';
+import { writeClean, measureSource, clipRuns, isSafetyTrack, micScore } from '../kit/tools/lib/clipping.mjs';
 import { clean } from '../kit/tools/longform.mjs';
 
 const T = '2*PI*220*t';
@@ -64,4 +64,68 @@ test('clean() cleans only the camera that clips, picks the cleanest mic, and wri
   assert.equal(again.cams.sony.audio, 'clean/sony.wav');
   assert.equal(again.mic, 'sony');
   assert.ok(r.mics.sony);
+});
+
+// ---- robustness (review fixes) ----
+import { streamPcm } from '../kit/tools/lib/clipping.mjs';
+const sine = (file, expr, secs, extra = ['-c:a', 'pcm_f32le'], cl = 'stereo') => execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `anullsrc=r=48000:cl=${cl}:d=${secs}`, '-af', `aeval=${expr}`, ...extra, file]);
+
+test('a 25 s file arrives in three blocks (10 + 10 + a short last one) and clipping in the last block is counted', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo blocks '));
+  const f = join(dir, 'long.wav');
+  const e = `if(between(t\\,21\\,22)\\,clip(1.5*sin(${T})\\,-1\\,1)\\,0.3*sin(${T}))`;
+  sine(f, `${e}|${e}`, 25);
+  const sizes = [];
+  await streamPcm(f, { rate: 16000, channels: 1, onBlock: (b) => sizes.push(b.length) });
+  assert.deepEqual(sizes, [160000, 160000, 80000]);
+  const m = await measureSource(f);
+  assert.equal(m.seconds, 25);
+  assert.ok(Math.abs(m.fraction - 1 / 25) < 0.021, `fraction ${m.fraction}`);
+  assert.ok(Number.isFinite(m.floorDb) && Number.isFinite(m.rmsDb));
+});
+
+test('an unreadable file gives a plain error instead of hanging', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo bad '));
+  const f = join(dir, 'broken.wav');
+  writeFileSync(f, 'this is not audio');
+  await assert.rejects(measureSource(f), /couldn't read the sound/);
+  await assert.rejects(writeClean(f, join(dir, 'o.wav')), /couldn't clean the sound/);
+  await assert.rejects(writeClean(f, join(dir, 'o2.wav'), { safety: { gain: 2 } }), /couldn't (read|clean)/);
+});
+
+test('a writer that fails rejects with a plain message instead of hanging', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo writer '));
+  const f = join(dir, 'a.wav');
+  sine(f, `clip(1.5*sin(${T})\\,-1\\,1)|0.75*sin(${T})`, 12);
+  await assert.rejects(writeClean(f, join(dir, 'no such folder', 'o.wav'), { safety: { gain: 2 } }), /couldn't clean the sound/);
+});
+
+test('silent and mono sources get finite scores and mono is not a safety track', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo odd '));
+  const silent = join(dir, 'silent.wav'), mono = join(dir, 'mono.wav');
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo:d=2', '-c:a', 'pcm_f32le', silent]);
+  sine(mono, `0.2*sin(${T})`, 2, ['-ac', '1', '-c:a', 'pcm_f32le'], 'mono');
+  const s = await measureSource(silent);
+  assert.ok(Number.isFinite(micScore(s)) && s.fraction === 0);
+  const m = await measureSource(mono);
+  assert.ok(Number.isFinite(micScore(m)));
+  assert.equal(isSafetyTrack(m), false);
+});
+
+test('clean() skips a camera with no sound and removes a stale clean copy for one that no longer clips', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo stale '));
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=64x64:rate=10:duration=1', join(dir, 'mute.mp4')]);
+  sine(join(dir, 'ok.wav'), `0.1*sin(${T})|0.1*sin(${T})`, 1);
+  mkdirSync(join(dir, 'clean'));
+  writeFileSync(join(dir, 'clean', 'ok.wav'), 'old');
+  const editPath = join(dir, 'edit.json');
+  writeFileSync(editPath, JSON.stringify({ master: 'ok', cams: { ok: { file: 'ok.wav', audio: 'clean/ok.wav' }, mute: { file: 'mute.mp4' } }, segments: [] }));
+  const msgs = [];
+  await clean({ edit: editPath, prefs: { mic: 'auto' }, log: (m) => msgs.push(m) });
+  const edit = JSON.parse(readFileSync(editPath, 'utf8'));
+  assert.ok(msgs.some((m) => /mute has no sound/.test(m)));
+  assert.equal(edit.mic, 'ok');
+  assert.equal(edit.cams.ok.audio, undefined);
+  assert.equal(existsSync(join(dir, 'clean', 'ok.wav')), false);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(dir, 'mics.json'), 'utf8'))), ['ok']);
 });
