@@ -6,3 +6,6 @@ renders/
 .DS_Store
 kit/graphics/index.html
 kit/graphics/assets/
+
+# personal long-form settings never ship inside a brand
+brands/*/longform.json

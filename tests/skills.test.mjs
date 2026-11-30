@@ -297,9 +297,25 @@ test('longform: the edit.json example in edit-json.md is a valid edit with valid
 test('longform: the non-negotiables are in the skill', () => {
   const skill = read(join(LF_DIR, 'SKILL.md'));
   const all = LF_TEXT();
-  for (const s of ['prefs get', 'prefs learn', 'asked', 'NOTICE', 'looks preview', 'one mic', 'fact-check', 'privacy', 'Mac', 'full path', '/elmo-edit:reel', 'never changed']) {
+  for (const s of ['prefs get', 'prefs learn', 'asked', 'digital-elmo', "won't change its settings", 'looks preview', 'one mic', 'fact-check', 'privacy', 'Mac', 'full path', '/elmo-edit:reel', 'never changed']) {
     assert.ok(all.toLowerCase().includes(s.toLowerCase()), `the long-form skill mentions ${s}`);
   }
   for (const s of ['plan+draft', 'review']) assert.ok(skill.includes(s), `SKILL.md mentions ${s}`);
   assert.match(frontmatter(skill).description, /not for short/i, 'description steers short reels to /elmo-edit:reel');
+  // longform commands never print the example-brand NOTICE (only new/render/carousel do), so the skill must not rely on it
+  assert.ok(!all.includes('NOTICE:'), 'the long-form skill does not wait for a NOTICE line');
+  // sound-only recorders are real sources now: no black-picture wrapping
+  assert.ok(!/recorders\/|-tune stillimage/.test(all), 'no recorder wrapping workaround');
+});
+
+test('longform: every prefs set/learn command names the brand', () => {
+  const calls = lfCalls().filter((c) => c.cmd === 'longform' && /^\s*prefs (set|learn)\b/.test(c.rest));
+  assert.ok(calls.length >= 3);
+  for (const c of calls) assert.match(c.rest, /--brand\s/, `${c.file.slice(ROOT.length + 1)}: prefs set/learn without --brand\n  ${c.line.trim()}`);
+});
+
+test('longform: review plan makes no draft, QA then runs on the final', () => {
+  const steps = read(join(LF_DIR, 'reference', 'steps.md'));
+  assert.match(steps, /\| `plan` \| yes \| no draft at all/);
+  assert.ok(steps.includes('qa --file "<TITLE> - FINAL.mp4"'));
 });

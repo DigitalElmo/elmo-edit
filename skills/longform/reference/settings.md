@@ -18,11 +18,11 @@ list below), so an edit can always run.
 |---|---|---|---|
 | `asked` | `true` / `false` | `false` until the once-only questions have been asked. `false` at the start of an edit: run setup section 6 now, once | before step 1 |
 | `gear` | the group below | the cameras, mics and colour files they own | steps 1, 3, 4 |
-| `gear.cameras` | a list, e.g. `["Sony ZV-E10", "iPhone"]` | the cameras they shoot with. A camera the inventory has never seen is asked about once, then added here | step 1 |
+| `gear.cameras` | a list, e.g. `["Sony ZV-E10", "iPhone"]` | the cameras they shoot with. Once it lists any, the inventory stops asking about cameras it can't name (it assumes they're among these). Ask once only about a file clearly not covered, then add it here; never re-ask a saved camera | step 1 |
 | `gear.mics` | a list, e.g. `["DJI Mic 2"]` | their microphones and recorders | step 1 |
-| `gear.luts` | an object, e.g. `{"sony": "<full path to the .cube file>"}` | their own colour file (LUT) for flat log footage, keyed by the camera family the inventory shows (`sony`, `iphone`, `android`, `dji`, `gopro`) or by the exact `model` in inventory.json. Full paths, no `~`. LUTs are never bundled: they download them from their camera maker | step 3 (`normalise` adds `lut` to each camera) |
+| `gear.luts` | an object, e.g. `{"sony": "<full path to the .cube file>"}` | their own colour file (LUT) for flat log footage, keyed by the maker (`apple`, `samsung`, `google`, `sony`, `dji`, `gopro`), the camera family the inventory shows (`iphone`, `android` ...) or the exact `model` in inventory.json. Full paths, no `~`. LUTs are never bundled: they download them from their camera maker | step 3 (`normalise` adds `lut` to each camera) |
 | `deadTime` | `skip-card`, `cut`, `timelapse` | long silences and waits (a download, someone leaving the room): replaced by a small "time skip" card (`skip-card`), simply cut out (`cut`), or sped up (`timelapse`, no voice) | step 9 |
-| `review` | `plan+draft`, `plan`, `draft`, `none` | where you stop and show the work: the plan check (free, catches wrong cuts before any render), the 1080p draft (about 10 minutes for an 11-minute video on a fast Mac, catches what only shows in motion), both, or straight to the final (an 11-minute 4K final took about 48 minutes on a fast Mac) | steps 12, 13, 14 |
+| `review` | `plan+draft`, `plan`, `draft`, `none` | where you stop and show the work: the plan check (free, catches wrong cuts before any render), the 1080p draft (about 10 minutes for an 11-minute video on a fast Mac, catches what only shows in motion), both, or straight to the final (an 11-minute 4K final took about 48 minutes on a fast Mac). `plan` and `none` make no draft at all; QA then runs on the final | steps 12, 13, 14 |
 | `mic` | `auto` or a camera name, e.g. `mic` | `auto`: `clean` picks the cleanest sound and says which. A name: always that one; the camera or recorder must be called exactly that in step 4 | step 5 |
 | `movement` | `subtle`, `lively`, `none` | one-camera stretches: slow push-ins (`subtle`), quicker punch-ins (`lively`) or none, so a single camera doesn't feel static | step 9 (`movement`) |
 | `uprightFit` | `blur`, `side`, `track`, `brand` | upright phone footage inside the wide video: a soft blurred copy behind it (`blur`), side by side with another camera (`side`), a crop that follows the face (`track`, Mac only), or their brand colour behind it (`brand`). The encoder uses it for every upright picture without its own `fit`; `side` needs `fitWith` per segment (without it, blur is used) | step 9, encode |
@@ -38,6 +38,11 @@ list below), so an edit can always run.
 
 ## Saving a change they make during an edit
 
+Always pass `--brand <brand>` on `prefs set` and `prefs learn`. Without it, on the example brand, the kit refuses
+("Your active brand is the example Digital Elmo brand ... I won't change its settings"): make their own brand with
+`/elmo-edit:brand` and run it again with `--brand <their brand>`; add `--brand digital-elmo` only if they really are
+the example's owner.
+
 Apply it, then:
 
 ```
@@ -45,7 +50,7 @@ node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform prefs learn music none 
 ```
 
 and tell them in one line: "Saved: no music from now on. If that was just for this video, say so and I'll put it
-back." Putting it back is `prefs set` with the old value. Values that are lists or objects are passed as JSON in single
+back." Putting it back is `prefs set` with the old value (`node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform prefs set music own --brand <brand>`). Values that are lists or objects are passed as JSON in single
 quotes, and replace the whole value, so include what was there:
 
 ```
@@ -78,5 +83,5 @@ time.
 
 ## Changing the settings on purpose
 
-"Change my long-form settings": go back through setup section 6 and save each answer with `prefs set`. Show what is
+"Change my long-form settings": go back through setup section 6 and save each answer with `prefs set ... --brand <brand>`. Show what is
 saved with `prefs get`.

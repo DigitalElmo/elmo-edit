@@ -9,18 +9,23 @@ how long it will take. Whenever you mention a file, give the full path of its fo
 
 ## Before step 1: settings, brand, look
 
-Done in SKILL.md section 0: doctor, `prefs get`, own brand (not the example), `asked`, the edit folder beside the
-footage. Their look is designed later, once their own footage can be used for it.
+Done in SKILL.md section 0: doctor, own brand (not the example `digital-elmo`), `prefs get`, `asked`, the edit folder
+beside the footage. Their look is designed later, once their own footage can be used for it (if setup's Look row was
+skipped for that reason, this is where it happens).
 
 ## Their look (when the brand has no `longform.look`)
 
 Each person designs their own look; nobody gets another person's. Do this after step 7 (it needs a still from their
 footage) and before step 13 (cards). The example brand never counts as their look.
 
-1. A still from their own footage (the previews are upright and already colour-converted, so pick a camera that
-   isn't flat log footage, or one that has its LUT applied):
+1. A still from their own footage. The previews are upright and HDR-converted but do not apply LUTs, so take it from
+   a camera that isn't flat log footage:
    ```
    cd "<edit folder>" && mkdir -p looks && ffmpeg -v error -ss 60 -i proxy/face.mp4 -frames:v 1 looks/still.jpg
+   ```
+   If every camera is log, apply their LUT to the still (the full path to their .cube file, as saved in step 3):
+   ```
+   cd "<edit folder>" && mkdir -p looks && ffmpeg -v error -ss 60 -i proxy/face.mp4 -frames:v 1 -vf "lut3d=file='<full path to the .cube file>'" looks/still.jpg
    ```
 2. Six very different starting looks drawn over it (name card, chapter card and big numbers):
    ```
@@ -41,18 +46,20 @@ footage) and before step 13 (cards). The example brand never counts as their loo
    ```
    cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" looks save looks/my-look.json --brand <brand>
    ```
-   Then show them one real card in it: after the card plan exists (step 9), draw card 1 and lay it over the still:
+   Then show them one real card in it. Use the name card only (their name is not a fact the fact-check in step 11
+   still has to clear): once the card plan has an `lf-name` as card 1 (step 9), draw it and lay it over the still:
    ```
    cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform cards --only 1 --brand <brand>
    cd "<edit folder>" && ffmpeg -v error -i looks/still.jpg -ss 1.5 -i "cards/<the card 1 file>" -filter_complex "[0]scale=1920:1080[b];[b][1]overlay" -frames:v 1 looks/check.png
    ```
+   Draw no card with facts, prices or numbers before step 11.
 
 `looks save` refuses the example brand unless it is named on purpose: never save into it for someone else.
 
 ## Step 1. Inventory
 
 ```
-mkdir -p "<edit folder>" && cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform inventory "<footage folder>"
+mkdir -p "<edit folder>" && cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform inventory "<footage folder>" --brand <brand>
 ```
 
 You can list several folders or files. It writes `inventory.json` and prints a table: each file, which camera shot
@@ -62,26 +69,24 @@ recording). Low-quality preview files cameras write (.LRV, .THM) are skipped.
 
 - Tell them what you found in plain words ("Two cameras: the Sony face cam, 23 minutes, and an iPhone overhead,
   filmed upside down in HDR. One short test take before the real one, which I'll leave out.").
-- A `Question:` line means a camera it has never seen. Ask it as printed. Save the answer to their gear (lists replace
-  the whole value, so include what is there):
+- **Their saved gear.** With cameras saved in their gear, the inventory doesn't ask about cameras it can't name: it
+  assumes they are among the saved ones and prints "Using your saved gear: ...". Compare the files with that list
+  yourself. Ask once only when a file clearly isn't covered (a GoPro file when they only listed a Sony and an
+  iPhone); never ask about a camera already in their gear. With no gear saved, a `Question:` line asks about a camera
+  it has never seen: ask it as printed. Either way, add a new camera to their gear (lists replace the whole value, so
+  include what is there):
   ```
   node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform prefs learn gear.cameras '["Sony ZV-E10","iPhone","Canon R50"]' --note "seen in the inventory" --brand <brand>
   ```
   If it was filmed flat (log) and no colour file is saved for it, see step 3.
 - 360 camera files (.insv, .osv): ask them to export a normal flat video from the camera's own app first.
+- **Takes**: order a camera's takes by file number (C0001, C0002 ...), never by the date the camera wrote: camera clocks
+  are often wrong.
 - Never run the inventory over the edit folder itself (it would pick up the kit's own copies).
-
-### Sound recorders (DJI Mic, RØDE, Zoom, RØDECaster files)
-
-Known limit: the previews and the encoder expect every source to have a picture, and stop on a sound-only file. Wrap
-each recorder's sound in a tiny black picture once (the sound is copied untouched; the original file is untouched):
-
-```
-cd "<edit folder>" && mkdir -p recorders && ffmpeg -v error -f lavfi -i "color=c=black:s=64x36:r=25" -i "<recorder file>" -map 0:v -map 1:a -c:v libx264 -tune stillimage -c:a copy -shortest recorders/mic.mkv
-```
-
-Use `recorders/mic.mkv` as that recorder's file in step 4. Never pick it as the `video` of a segment. `normalise` says
-it isn't in the inventory: that is expected for these. If their `mic` setting is a name, call the recorder exactly that.
+- **Sound recorders** (DJI Mic, RØDE, Zoom, RØDECaster files) are used as they are: in step 4 they become sound-only
+  sources (`--cam mic="<recorder file>"`). They can be any segment's `audio`; the kit refuses them as picture with a
+  plain message, and the previews and contact sheets skip them. If their `mic` setting is a name, call the recorder
+  exactly that.
 
 ## Step 2. Join
 
@@ -108,8 +113,9 @@ cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform n
   bundled): Sony https://pro.sony/ue_US/support-resources, DJI https://www.dji.com/lut, Samsung
   https://developer.samsung.com/mobile/samsung-log-video.html, Apple
   https://developer.apple.com/download/all/?q=Apple%20Log, GoPro https://gopro.github.io/labs/log/. Ask where they
-  saved it and save the full path (no `~`), keyed by the family the inventory shows (`sony`, `iphone`, `android`,
-  `dji`, `gopro`) or the exact `model` from inventory.json, keeping any colour files already saved:
+  saved it and save the full path (no `~`), keyed by the maker (`apple`, `samsung`, `google`, `sony`, `dji`,
+  `gopro`), the family the inventory shows (`iphone`, `android` ...) or the exact `model` from inventory.json, keeping
+  any colour files already saved:
   ```
   node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform prefs learn gear.luts '{"sony":"<full path to the .cube file>"}' --note "Sony face cam is S-Log3" --brand <brand>
   ```
@@ -123,19 +129,28 @@ Before edit.json exists this pass only makes the copies; the second pass in step
    the edit is on its clock. Give every source a short name they recognise.
 2. **Line up**, with each file from `inventory.json` (`file`, the joined one when joined; leave test takes out):
    ```
-   cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform init --master face="<face cam file>" --cam top="<overhead file>" --cam mic=recorders/mic.mkv --title "<TITLE>"
+   cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform init --master face="<face cam file>" --cam top="<overhead file>" --cam mic="<recorder file>" --title "<TITLE>"
    ```
    Each camera prints how sure the line-up is:
    - **above 20**, "I'm sure of it": good.
-   - **8 to 20**, "only fairly sure": check by eye after step 7: a sharp sound (a clap, a tap, a lid snapping) should
-     land at the same yellow `M` time on both cameras' contact sheets. If it is off, fix that camera's `offset` in
+   - **8 to 20**, "only fairly sure": check it. Find a moment both cameras see and hear (a clap, a hand slapping the
+     table, a lid snapping shut) in the previews, and check the hit lands on the same moment in both; or listen to and
+     watch the draft (step 13) for lips and hands matching the sound. If it is off, fix that camera's `offset` in
      edit.json by hand (master time of its first frame) and run `drift` again.
    - **below 8**, it stops: the two may not share the same sound. Ask if they know where it starts (a clap, a "3, 2,
      1"), then run again with `--offset top=<seconds>`, or `--force` and check by eye.
    - A camera with no sound always needs `--offset <name>=<seconds>`.
-   - A second take from the master camera is its own name (`face2`) with `--offset face2=<seconds>`: it doesn't
-     overlap the first take, so it can't be lined up by sound against it. Work the start out from the clocks in
-     inventory.json (`timecode`, `startTime`) or the first take's length plus the gap, and check it by eye.
+   - **Several long takes from the master camera** (it stopped and started again): the transcript, the pause cuts
+     and `segments` only cover the master's own file, so a second take added as `face2` would lose all its speech
+     without a word of warning. Say this plainly. The working routes:
+     a. **Edit each long take as its own video** (its own edit folder, that take as the master). Simplest and safest.
+     b. **One video from both takes, by hand**: in a second folder, run `init --master face2="<take 2 file>"` (plus
+        the cameras that cover it), `transcribe` and `cut plan` for take 2. In the main edit add take 2 as
+        `--cam face2="<take 2 file>" --offset face2=<seconds>` (its start on take 1's clock: the first take's length
+        plus the gap, from the file order and lengths, never the camera date; check by eye). Then append take 2's kept
+        stretches as segments by hand: each take-2 cut-list stretch plus that offset, with `"video": "face2"` and
+        `"audio": "face2"`. Push-ins from `movement` and the plain subtitles skip those segments; the final subtitles
+        from `qa` (step 14) include them, because they come from the finished mix.
    `init` writes a fresh edit.json each time: never re-run it after the story edit has started.
 3. **Frame rate and size**: `init` takes them from the master camera: the standard rate nearest its own (29.97 is
    written `"30000/1001"`, 23.976 `"24000/1001"`, 59.94 `"60000/1001"`, whole rates stay numbers) and its own size (an
@@ -151,8 +166,16 @@ Before edit.json exists this pass only makes the copies; the second pass in step
    ```
    Checks every 60 s along each camera. "No drift" is the usual answer. "Drifts N ms ... I'll correct it" saves a
    `speed`; "wanders ... piece by piece" saves `anchors`; "One recording lost about N s of sound around M:SS" (a
-   recorder dropped a moment of sound) saves two `anchors` at that moment. Checks where the sound didn't match are
-   left out and named. Add `--cam mic` to check one source only, `--every 10` for a closer look.
+   recorder dropped a moment of sound) saves two `anchors` at that moment, and every segment using that recording is
+   cut exactly at the jump. Odd checks where the sound didn't match are left out and named. Add `--cam mic` to check
+   one source only, `--every 10` for a closer look.
+
+   Real dropouts are rare: a "lost sound" jump is a claim to confirm, not a fact (a jump once reported on real
+   footage turned out to be a misread of the file, since fixed in the kit).
+
+   **Trust, but check.** Whenever drift saves a `speed` or `anchors`, check lip sync on the draft (step 13) near the
+   start, the middle and the end, and around any jump it named. If it looks or sounds worse than before, remove that
+   camera's `speed` or `anchors` from edit.json, re-draft, and tell them what you found.
 
 ## Step 5. Clean the sound and pick the mic
 
@@ -196,12 +219,15 @@ cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform p
 cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform sheets
 ```
 
-- `proxies`: a 720p quick-to-scrub copy of each camera in `proxy/` (upright, HDR converted). Phone footage uses the
-  Mac's hardware and is quick; 10-bit 4:2:2 camera footage (many Sony bodies) can't use it and takes a while (about
-  8 minutes for 23 minutes of footage on a fast Mac).
+- `proxies`: a 720p quick-to-scrub copy of each camera in `proxy/` (upright, HDR converted, but no LUT: log footage
+  still looks flat and grey here). Phone footage uses the Mac's hardware and is quick; 10-bit 4:2:2 camera footage
+  (many Sony bodies) can't use it and takes a while (about 8 minutes for 23 minutes of footage on a fast Mac). Sound
+  recorders are skipped ("nothing to preview").
 - `sheets`: grids of 20 thumbnails (5 x 4), one every 2 seconds, in `sheets/<camera>-NNN.jpg`. Each thumbnail shows
   that camera's own clip time in white and, on cameras other than the master, the master time in yellow (`M`).
-  `--every 2` is the default (keep it for the privacy scan); `--cam top` makes one camera's sheets only.
+  `--every 2` is the default (keep it for the privacy scan); `--cam top` makes one camera's sheets only. On a very
+  long clip it widens the spacing and says so ("taking a picture every N seconds instead of every 2"): tell the person,
+  and for the privacy scan run `sheets --cam <that camera> --every 2` on that camera if it shows private things.
 - **Read every sheet** of every camera yourself (they are images). This is how you see the footage: who is where,
   which camera shows the hands, what happens when, what is private. Check orientation: on an overhead camera, hands
   should come in from the bottom of the picture.
@@ -216,8 +242,17 @@ cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform m
 on something neutral (a white or grey wall, a sheet of paper; not pure white) in the same place in both cameras'
 pictures: pick it from the contact sheets. It saves each camera's `match` in edit.json; running it again replaces it.
 A warning that a spot is too bright or too far off: try another spot. No shared neutral spot: skip it and say so.
-When the setting is `off`, the tool says so and changes nothing. A wrapped sound recorder has no picture to match;
-ignore what it says about it.
+When the setting is `off`, the tool says so and changes nothing.
+
+Known gap: with a sound-only recorder in the edit, `match` stops ("No video stream in ..."). Run it on a copy without
+the recorder, then copy each camera's `match` value into edit.json by hand:
+
+```
+cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform match --edit edit-match.json --ref face --box 0.4,0.1,0.2,0.2 --brand <brand>
+```
+
+(`edit-match.json` = a copy of edit.json in the edit folder with the recorder's entry under `cams` and the top-level
+`mic` removed.)
 
 ## Step 9. Story edit (you)
 
@@ -247,6 +282,7 @@ Replaces the segments with the master's kept stretches (master camera picture an
 Write the story into edit.json by hand ([edit-json.md](edit-json.md) has every field):
 
 - **Sound**: leave `audio` out and every segment uses `edit.mic`; set `audio` only where a moment needs another mic.
+  A sound recorder can be any segment's `audio`, never its `video` (the kit refuses that with a plain message).
 - **Cameras**: split a segment where the picture should change camera (same master time either side, so the sound
   runs on with no gap). Face cam for talking to camera and reactions; the overhead or a second angle when the hands
   or the product matter; hold each shot at least 3 to 4 seconds; switch on a sentence or an action. A switch in the
@@ -278,7 +314,8 @@ Write the story into edit.json by hand ([edit-json.md](edit-json.md) has every f
   `lf-name` near the start (who they are), `lf-chapter` at chapter starts, `lf-spec`, `lf-bignum`, `lf-compare`,
   `lf-price` (always with its source), `lf-callout` (x, y on the 1920 x 1080 frame of the edit, pointing at the thing),
   `lf-correction` when they say something wrong on camera (keep them saying it, put the right fact on screen), and
-  `lf-endscreen` for the last 10 to 20 seconds (solid, with spaces for YouTube's end-screen elements). Short (3 to 6
+  `lf-endscreen` for the last 10 to 20 seconds (solid, with spaces for YouTube's end-screen elements; keep it the
+  last card to start, nothing begins after it; `qa` finds it by its type). Short (3 to 6
   s), never over the face, never two in the same corner at once. Facts on cards come from the transcript or a source,
   never from guesswork; the fact-check in step 11 checks every one.
 - **Music** (per `music`): with `own`, ask which of their tracks to use if you don't know, and lay beds in `music`
@@ -320,6 +357,16 @@ claims the person makes on camera: those become `lf-correction` cards.
 
 ## Step 12. Plan check (when `review` is `plan+draft` or `plan`)
 
+Which stops each `review` value makes:
+
+| `review` | Plan check (step 12) | Draft + draft stop (steps 13-14) | QA runs on |
+|---|---|---|---|
+| `plan+draft` | yes | yes | the draft |
+| `plan` | yes | no draft at all (they chose to skip it) | the final |
+| `draft` | no | yes | the draft |
+| `none` | no | no draft | the final |
+
+
 One message with:
 
 1. The cut list: every cut with its time, length and the words either side (`cut show cut/cutlist.json`), plus every
@@ -334,7 +381,7 @@ One message with:
 8. Anything you need from them (a fact to confirm, which music, a missing file).
 
 Say what this stop saves: changing anything here costs nothing; after the 4K render it costs the whole render again.
-Wait for OK. A change that goes against a saved setting: apply it and `prefs learn` (SKILL.md). With `review` `draft`
+Wait for OK. A change that goes against a saved setting: apply it and `prefs learn <key> <value> --note "..." --brand <brand>` (SKILL.md). With `review` `draft`
 or `none`, skip this message and carry on.
 
 ## Step 13. Cards, music levels, draft
@@ -354,7 +401,8 @@ cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform e
   an 11-minute video on a fast Mac: run it in the background and say so. Read every `WARNING` it prints.
 - Look at frames from the draft (`ffmpeg -v error -ss <seconds> -i "<TITLE> - DRAFT.mp4" -frames:v 1 <scratch>/f.jpg`)
   at card moments, every blur, camera switches and layouts, and the first overhead shot (hands from the bottom).
-- With `review` `none` there is no draft: go to step 15, then run step 14's `qa` on the final.
+- With `review` `plan` or `none` there is no draft: skip `encode --draft`, go to step 15, then run step 14's `qa` on
+  the final. Say once that a mistake found then costs a full final render again.
 
 ## Step 14. QA on the draft, then the draft stop
 
@@ -371,8 +419,12 @@ words in edit time, used for the subtitles).
   4K final it costs the whole final again.
 - **End screen**: it must be solid. "See-through in the middle": fix the end card (the kit's `lf-endscreen` is solid;
   a hand-made clip must be too) and re-draft.
+- **Lip sync** after a drift fix (step 4): watch and listen near the start, the middle and the end, and around any jump.
 - **Draft stop** (when `review` is `plan+draft` or `draft`): give the full folder path and `<TITLE> - DRAFT.mp4`, say
-  what you checked (QA clean, blurs cover, cards placed) and wait for OK. With `plan`, go straight on.
+  what you checked (QA clean, blurs cover, cards placed, lip sync) and wait for OK.
+- With `review` `plan` or `none` (no draft), run it on the final after step 15 instead:
+  `cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform qa --file "<TITLE> - FINAL.mp4" --brand <brand>`.
+  If it finds leftovers, fix them and render the final again.
 
 ## Step 15. Final, subtitles, chapters
 
@@ -407,7 +459,12 @@ Writes `shorts/<name>/source.mkv` (1080 x 1920, lossless, following the face on 
 interesting area on the others, with the master's clean sound) and a small `reel.json`. Time-lapses and b-roll in
 that range are left out (it says so). Not on a Mac: add `--mode center` (crops the middle). `--force` replaces a clip
 of the same name. Then hand each one to `/elmo-edit:reel` with the file `<edit folder>/shorts/<name>/source.mkv`
-(its first step makes the reel folder beside it). "Give me 10 next time": `prefs learn shortForm.count 10`.
+(its first step makes the reel folder beside it). The short's sound follows each segment's mic. "Give me 10 next
+time":
+
+```
+node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform prefs learn shortForm.count 10 --note "asked for 10 clip ideas" --brand <brand>
+```
 
 ## Step 17. ASMR reel (per `asmr`)
 

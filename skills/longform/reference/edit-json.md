@@ -48,7 +48,7 @@ a name, the recorder's camera must be called exactly that.
 
 | Field | Written by | Meaning |
 |---|---|---|
-| `file` | `init` | the original clip (never changed). A sound recorder is the wrapped `recorders/<name>.mkv` (steps.md, "Sound recorders") |
+| `file` | `init` | the original clip (never changed). A sound recorder's own sound file is fine: it can be any segment's `audio`, but never its `video`, `layout` camera or `fitWith` (the kit refuses that with a plain message) |
 | `offset` | `init`, `drift` | master time of this camera's first frame (master = 0). Edit by hand to fix a line-up |
 | `confidence` | `init` | how sure the sound line-up was: above 20 good, 8 to 20 check by eye, below 8 stopped |
 | `speed` | `drift` | a recorder whose clock runs steadily fast or slow: its sound is resampled by this factor (with `offset` re-measured) |
@@ -56,7 +56,7 @@ a name, the recorder's camera must be called exactly that.
 | `audio` | `clean` | a repaired copy of this camera's sound (`clean/<name>.wav`, same timing as the clip). Used for its sound everywhere |
 | `cfr` | `normalise` | a steady-frame-rate copy of a phone clip (`cfr/<name>-cfr.mov`) used for its picture |
 | `family` | `normalise` | camera maker family from the inventory (`sony`, `iphone`, `android`, `dji`, `gopro` ...), used to point to the right LUT download page |
-| `lut` | `normalise` or you | full path to the person's own colour file (.cube) for flat log footage, applied before any match or grade |
+| `lut` | `normalise` or you | full path to the person's own colour file (.cube) for flat log footage, applied before any match or grade. `normalise` takes it from `gear.luts` by exact model, family, or maker name (`apple`, `samsung`, `google`, `sony`, `dji`, `gopro`) |
 | `match` | `match` | colour-match gains to the reference camera (an ffmpeg `colorchannelmixer`), applied before `grade`; re-running `match` replaces it |
 | `grade` | you | extra ffmpeg colour filters for this camera, e.g. `"eq=saturation=1.05"` |
 
@@ -106,7 +106,7 @@ plugin's tests, so it stays correct):
  "cams": {
   "face": { "file": "../Desk tour/C0001.MP4", "offset": 0, "audio": "clean/face.wav", "family": "sony", "lut": "../LUTs/slog3-to-709.cube" },
   "top": { "file": "../Desk tour/IMG_0412.MOV", "offset": 12.48, "confidence": 41.2, "cfr": "cfr/IMG_0412-cfr.mov", "family": "iphone", "match": "colorchannelmixer=rr=1.03:gg=1:bb=0.95", "grade": "eq=saturation=1.05" },
-  "mic": { "file": "recorders/mic.mkv", "offset": -3.2, "confidence": 63.5, "speed": 1.000021 },
+  "mic": { "file": "../Desk tour/DJI_MIC_0001.WAV", "offset": -3.2, "confidence": 63.5, "speed": 1.000021 },
   "phone": { "file": "../Desk tour/PXL_20261101_0930.mp4", "offset": 40.5, "confidence": 22.8, "anchors": [{ "at": 420, "offset": 40.51 }, { "at": 600, "offset": 40.53 }] }
  },
  "segments": [
