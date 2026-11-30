@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseProbe } from '../kit/tools/lib/ffmpeg.mjs';
-import { classify, groupChapters, markTests, expandPaths, questionsFor, EXPORT_FIRST_MESSAGE, entryFromProbe } from '../kit/tools/lib/inventory.mjs';
+import { execFileSync } from 'node:child_process';
+import { classify, groupChapters, markTests, expandPaths, scanPaths, inventory, formatTable, questionsFor, EXPORT_FIRST_MESSAGE, entryFromProbe } from '../kit/tools/lib/inventory.mjs';
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'probe');
 const raw = (name) => JSON.parse(readFileSync(join(DIR, `${name}.json`), 'utf8'));
@@ -155,4 +156,70 @@ test('expandPaths lists media in folders, skipping AppleDouble and hidden files'
   for (const f of ['C0001.MP4', '._C0001.MP4', '.hidden.mov', 'notes.txt', 'IMG_1.HEIC', 'sub/GX010001.MP4']) writeFileSync(join(d, f), 'x');
   const got = expandPaths([d]).map((p) => p.slice(d.length + 1)).sort();
   assert.deepEqual(got, ['C0001.MP4', 'IMG_1.HEIC', 'sub/GX010001.MP4']);
+});
+
+test('a non-Apple make beats an IMG_ filename; a bare QuickTime file is not a screen recording', () => {
+  const canon = { ...info('IMG_9588.MOV'), make: 'Canon' };
+  assert.notEqual(classify('IMG_1234.MOV', canon).family, 'iphone');
+  const bare = { ...info('IMG_9601.MOV'), make: undefined, brand: 'qt  ', hasAudio: true };
+  delete bare.make;
+  const c = classify('MVI_0001.MOV', bare);
+  assert.equal(c.family, 'unknown');
+  const e = entryFromProbe('/c/MVI_0001.MOV', bare, { size: 1 });
+  assert.equal(questionsFor([e]).length, 1);
+  assert.equal(classify('Bildschirmaufnahme 2026-11-30.mov', bare).family, 'screen');
+  assert.equal(classify('2026-11-30 10-05-12.mkv', bare).family, 'screen');
+});
+
+test('expandPaths skips GoPro/DJI proxies and thumbnails and counts them', () => {
+  const d = mkdtempSync(join(tmpdir(), 'inv-'));
+  for (const f of ['GX010001.MP4', 'GL010001.LRV', 'GX010001.THM', 'DJI_0001.MP4', 'DJI_0001.LRF']) writeFileSync(join(d, f), 'x');
+  const r = scanPaths([d]);
+  assert.deepEqual(r.files.map((p) => p.slice(d.length + 1)).sort(), ['DJI_0001.MP4', 'GX010001.MP4']);
+  assert.equal(r.proxies, 3);
+});
+
+test('inventory() and the table on real tiny media', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'inv-'));
+  const ff = (...a) => execFileSync('ffmpeg', ['-loglevel', 'error', '-y', ...a]);
+  ff('-f', 'lavfi', '-i', 'testsrc=d=1:s=160x120', join(d, 'C0001.MP4'));
+  ff('-f', 'lavfi', '-i', 'sine=d=1', join(d, 'mic.wav'));
+  ff('-f', 'lavfi', '-i', 'testsrc=d=1:s=64x64', '-frames:v', '1', join(d, 'pic.png'));
+  writeFileSync(join(d, 'VID_1.insv'), 'not really');
+  writeFileSync(join(d, 'broken.mov'), 'garbage');
+  writeFileSync(join(d, 'GL010001.LRV'), 'x');
+  const inv = await inventory([d]);
+  const by = (n) => inv.files.find((e) => e.name === n);
+  assert.equal(by('C0001.MP4').family, 'sony');
+  assert.equal(by('C0001.MP4').flags.includes('no-audio'), true);
+  assert.equal(by('mic.wav').role, 'recorder');
+  assert.equal(by('pic.png').role, 'still');
+  assert.equal(by('VID_1.insv').role, 'unsupported');
+  assert.equal(by('VID_1.insv').note, EXPORT_FIRST_MESSAGE);
+  assert.equal(by('broken.mov').flags[0], 'unreadable');
+  assert.match(by('broken.mov').note, /damaged|copying/);
+  assert.doesNotMatch(by('broken.mov').note, /ffprobe|Invalid data/);
+  assert.ok(by('broken.mov').detail);
+  assert.equal(inv.skippedProxies, 1);
+  const table = formatTable(inv.files, { proxies: inv.skippedProxies });
+  assert.match(table, /C0001\.MP4\s+Sony\s+0:01/);
+  assert.match(table, /pic\.png\s+photo/);
+  assert.match(table, /1 low-quality preview file from the camera skipped/);
+});
+
+test('inventory CLI writes inventory.json and prints the table', () => {
+  const d = mkdtempSync(join(tmpdir(), 'inv-'));
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=d=1', join(d, 'mic.wav')]);
+  const bin = join(dirname(fileURLToPath(import.meta.url)), '..', 'kit', 'tools', 'longform.mjs');
+  const out = execFileSync('node', [bin, 'inventory', d, '--out', join(d, 'inv.json')], { encoding: 'utf8' });
+  assert.match(out, /mic\.wav\s+sound recorder/);
+  assert.equal(JSON.parse(readFileSync(join(d, 'inv.json'), 'utf8')).files.length, 1);
+});
+
+test('missing ffprobe is a setup message, not a damaged file', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'inv-'));
+  writeFileSync(join(d, 'a.mov'), 'x');
+  const old = process.env.PATH;
+  process.env.PATH = '/nonexistent';
+  try { await assert.rejects(inventory([d]), /ffprobe isn't installed.*setup/); } finally { process.env.PATH = old; }
 });

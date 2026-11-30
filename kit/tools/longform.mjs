@@ -236,7 +236,7 @@ export async function main(argv) {
       if (!inv.files.length) throw new Error("I didn't find any video, audio or photo files there.");
       const outFile = resolve(v.out ?? 'inventory.json');
       writeFileSync(outFile, JSON.stringify(inv, null, 1));
-      console.log(formatTable(inv.files));
+      console.log(formatTable(inv.files, { proxies: inv.skippedProxies }));
       for (const q of inv.questions) console.log(`\nQuestion: ${q}`);
       console.log(`\nwrote ${outFile}`);
     } else if (sub === 'show') {

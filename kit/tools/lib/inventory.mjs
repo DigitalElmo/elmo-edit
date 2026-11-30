@@ -9,7 +9,9 @@ export const EXPORT_FIRST_MESSAGE =
   "This is a 360 camera file, and I can't edit those directly yet. Open it in the camera's own app (for example Insta360 Studio or the DJI app), "
   + 'export it as a normal flat video (an MP4), then give me that exported file instead.';
 
-const VIDEO_EXT = new Set(['.mp4', '.mov', '.m4v', '.mts', '.m2ts', '.mxf', '.avi', '.mkv', '.lrv']);
+const VIDEO_EXT = new Set(['.mp4', '.mov', '.m4v', '.mts', '.m2ts', '.mxf', '.avi', '.mkv']);
+// Low-resolution copies and thumbnails cameras write next to every clip (GoPro, DJI).
+const PROXY_EXT = new Set(['.lrv', '.thm', '.lrf']);
 const AUDIO_EXT = new Set(['.wav', '.mp3', '.m4a', '.aac', '.flac', '.aif', '.aiff']);
 const STILL_EXT = new Set(['.jpg', '.jpeg', '.heic', '.heif', '.png', '.dng', '.tif', '.tiff', '.webp']);
 const THREE60_EXT = { '.insv': 'insta360', '.insp': 'insta360', '.osv': 'osmo360', '.360': 'gopro' };
@@ -18,18 +20,25 @@ const isMediaExt = (e) => VIDEO_EXT.has(e) || AUDIO_EXT.has(e) || STILL_EXT.has(
 
 // Files and folders -> media files (folders are searched all the way down). Hidden files and the
 // ._ AppleDouble copies macOS leaves on external drives are skipped.
-export function expandPaths(paths) {
+export function scanPaths(paths) {
   const out = [];
+  let proxies = 0;
   const walk = (p) => {
     const name = basename(p);
     if (name.startsWith('.')) return;
     if (statSync(p).isDirectory()) {
       for (const f of readdirSync(p).sort()) walk(join(p, f));
-    } else if (isMediaExt(extname(name).toLowerCase())) out.push(p);
+    } else if (PROXY_EXT.has(extname(name).toLowerCase())) proxies++;
+    else if (isMediaExt(extname(name).toLowerCase())) out.push(p);
   };
   for (const p of paths) walk(resolve(p));
-  return out;
+  return { files: out, proxies };
 }
+
+export const expandPaths = (paths) => scanPaths(paths).files;
+
+// Screen recorders name their files in a recognisable way; a bare QuickTime file is not enough.
+const SCREEN_NAME = /^(Screen ?Recording|Screen ?Shot|Bildschirmaufnahme|Enregistrement de l.?écran|Simulator Screen|Kooha|Recording)|^\d{4}-\d{2}-\d{2}[ _]\d{2}-\d{2}-\d{2}\.(mkv|mov|mp4)$/i;
 
 export function classify(name, info) {
   const ext = extname(name).toLowerCase();
@@ -44,13 +53,13 @@ export function classify(name, info) {
   }
   const make = String(info.make ?? '');
   let family = 'unknown';
-  if (/apple/i.test(make) || /^IMG_\d+\.(mov|mp4)$/i.test(name)) family = 'iphone';
+  const otherMake = make && !/apple/i.test(make);
+  if (/apple/i.test(make) || (!otherMake && /^IMG_\d+\.(mov|mp4)$/i.test(name))) family = 'iphone';
   else if (/^DJI_/i.test(name)) family = 'dji';
   else if (/^G[HXL]\d{6}\./i.test(name)) family = 'gopro';
   else if (/sony/i.test(make) || /^C\d{4}\.mp4$/i.test(name) || info.brand === 'XAVC') family = 'sony';
   else if (/^(PXL|MVIMG)_|^VID_\d{8}_\d{6}\.mp4$/i.test(name) || /google|samsung|oneplus|xiaomi|motorola/i.test(make)) family = 'android';
-  else if (/^(Screen Recording|Screen Shot|Simulator Screen|Kooha|Recording)/i.test(name)) family = 'screen';
-  else if (info.brand === 'qt  ' && !make) family = 'screen';
+  else if (SCREEN_NAME.test(name)) family = 'screen';
 
   if (info.codec === 'h264' && info.chroma === '422' && info.bitDepth >= 10) flags.push('hw-decode-fails');
   if (info.rotation) flags.push('rotated');
@@ -92,10 +101,11 @@ export function entryFromProbe(file, info, { size = 0 } = {}) {
   return e;
 }
 
-function unreadable(file, size, why) {
+function unreadable(file, size, detail) {
   return {
     file, name: basename(file), files: [file], size, family: 'unknown', role: 'unsupported', flags: ['unreadable'], duration: 0,
-    note: `I couldn't read this file (${why.split('\n')[0].slice(0, 120)}). It may be damaged or still copying.`,
+    note: "I couldn't open this file. It may be damaged, or it may still be copying from the card.",
+    detail: String(detail).split('\n')[0].slice(0, 200),
   };
 }
 
@@ -188,7 +198,7 @@ export function questionsFor(entries) {
 }
 
 export async function inventory(paths) {
-  const files = expandPaths(paths);
+  const { files, proxies } = scanPaths(paths);
   const entries = [];
   for (const f of files) {
     const size = statSync(f).size;
@@ -197,10 +207,14 @@ export async function inventory(paths) {
       if (ext in THREE60_EXT) entries.push(entryFromProbe(f, { hasVideo: true }, { size }));
       else if (STILL_EXT.has(ext)) entries.push(entryFromProbe(f, { hasVideo: true, hasAudio: false }, { size }));
       else entries.push(entryFromProbe(f, await probeAny(f), { size }));
-    } catch (e) { entries.push(unreadable(f, size, e.message)); }
+    } catch (e) {
+      // ffprobe itself missing is a setup problem, not a bad file.
+      if (/ffprobe could not start/.test(e.message)) throw new Error("ffprobe isn't installed, so I can't look inside your files. Run /elmo-edit:setup and try again.");
+      entries.push(unreadable(f, size, e.message));
+    }
   }
   const list = markTests(groupChapters(entries));
-  return { files: list, questions: questionsFor(list) };
+  return { files: list, questions: questionsFor(list), skippedProxies: proxies };
 }
 
 const CAMERA_NAMES = {
@@ -215,7 +229,7 @@ const clock = (s) => {
   return `${h ? `${h}:` : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(t % 60).padStart(2, '0')}`;
 };
 
-export function formatTable(files) {
+export function formatTable(files, { proxies = 0 } = {}) {
   const rows = files.map((e) => {
     const cam = e.role === 'still' ? 'photo' : (e.model ?? CAMERA_NAMES[e.family] ?? e.family);
     const words = e.flags.filter((f) => FLAG_WORDS[f]).map((f) => FLAG_WORDS[f]);
@@ -227,5 +241,6 @@ export function formatTable(files) {
   const head = ['File', 'Camera', 'Length', "What's special"];
   const w = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
   const line = (r) => r.map((c, i) => c.padEnd(w[i])).join('  ').trimEnd();
-  return [line(head), ...rows.map(line)].join('\n');
+  const foot = proxies ? [`\n(${proxies} low-quality preview file${proxies === 1 ? '' : 's'} from the camera skipped: they're only thumbnails.)`] : [];
+  return [line(head), ...rows.map(line), ...foot].join('\n');
 }
