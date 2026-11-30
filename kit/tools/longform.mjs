@@ -24,8 +24,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { cpus } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { transcribeAccurate } from './transcribe.mjs';
+import { parseSilences } from './lib/join.mjs';
+import { filterHallucinations, transcriptText } from './lib/hallucination.mjs';
 import { isMain } from '../graphics/engine/args.mjs';
-import { run, probe, probeAny, loudness, writeFilterScript } from './lib/ffmpeg.mjs';
+import { run, probe, probeAny, loudness, writeFilterScript, audioDuration } from './lib/ffmpeg.mjs';
 import { safeTitle, chooseHdrTier, hdrChain } from './lib/filtergraph.mjs';
 import { hdrCaps, resolveSfx } from './encode.mjs';
 import { sync } from './sync.mjs';
@@ -47,6 +50,7 @@ export const USAGE = [
   '       node longform.mjs join [--inventory inventory.json] [--out-dir joined]',
   '       node longform.mjs normalise [--inventory inventory.json] [--edit edit.json] [--brand B]',
   '       node longform.mjs clean [--edit edit.json] [--brand B]',
+  '       node longform.mjs transcribe [--edit edit.json] [--brand B]',
   '       node longform.mjs drift [--edit edit.json] [--cam <name>] [--every 60]',
   '       node longform.mjs show [--edit edit.json]',
   '       node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]',
@@ -305,6 +309,30 @@ export async function clean({ edit: editPath = 'edit.json', prefs = {}, log = co
   return { mics, mic: pick.cam, why: pick.why };
 }
 
+// Transcribes the master camera's (cleaned) sound with the accurate model, drops invented text, writes
+// words.json, transcript.txt and dropped.json beside edit.json. transcribeFn/silenceFn are injectable for tests.
+export async function transcribeMaster({ edit: editPath = 'edit.json', brand, log = console.log, transcribeFn = transcribeAccurate, silenceFn } = {}) {
+  editPath = resolve(editPath);
+  const edit = readJson(editPath);
+  const base = dirname(editPath);
+  const cam = edit.cams?.[edit.master];
+  if (!cam) throw new Error(`The master camera "${edit.master}" isn't in edit.json.`);
+  const src = relTo(base, cam.audio ?? cam.file);
+  if (!existsSync(src)) throw new Error(`Master camera sound not found: ${src}`);
+  log('Listening to the master camera (long videos take a while)...');
+  const raw = await transcribeFn(src, { brand });
+  const silences = await (silenceFn ?? (async (f) => {
+    const { stderr } = await run(['-hide_banner', '-nostdin', '-i', f, '-vn', '-af', 'silencedetect=n=-45dB:d=1.5', '-f', 'null', '-']);
+    return parseSilences(stderr, await audioDuration(f));
+  }))(src);
+  const { words, dropped } = filterHallucinations(raw, silences);
+  writeFileSync(join(base, 'words.json'), JSON.stringify(words, null, 1));
+  writeFileSync(join(base, 'transcript.txt'), transcriptText(words));
+  writeFileSync(join(base, 'dropped.json'), JSON.stringify(dropped, null, 1));
+  log(`${words.length} words kept, ${dropped.length} invented line(s) removed (see dropped.json).`);
+  return { words, dropped, silences };
+}
+
 export async function main(argv) {
   const [sub, ...rest] = argv;
   let parsed;
@@ -378,6 +406,8 @@ export async function main(argv) {
       writeFileSync(invFile, JSON.stringify(inv, null, 1));
       if (edit) writeFileSync(editPath, JSON.stringify(edit, null, 1));
       console.log(`updated ${invFile}${edit ? ` and ${editPath}` : ''}`);
+    } else if (sub === 'transcribe') {
+      await transcribeMaster({ edit: editPath, brand: loadBrand(v.brand) });
     } else if (sub === 'clean') {
       await clean({ edit: editPath, prefs: readPrefs(loadBrand(v.brand).dir) });
     } else if (sub === 'show') {
@@ -407,7 +437,7 @@ export async function main(argv) {
       console.error(USAGE); return 1;
     }
     return 0;
-  } catch (e) { console.error(e.message); return 1; }
+  } catch (e) { console.error(e.message); return e.code === 'MODEL_MISSING' ? 2 : 1; }
 }
 
 if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

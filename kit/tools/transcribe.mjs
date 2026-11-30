@@ -3,13 +3,16 @@
 //   node transcribe.mjs <clip> [--out cut/words.json] [--brand <id|path>] [--engine auto|whisper|parakeet]
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { spawn } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from '../graphics/engine/args.mjs';
 import { hf } from './lib/hf.mjs';
 import { loadBrand } from './lib/brand.mjs';
+import { run } from './lib/ffmpeg.mjs';
+import { modelPath, MODEL_QUESTION, wordsFromWhisperJson } from './lib/hallucination.mjs';
 
-export const USAGE = 'Usage: node transcribe.mjs <clip> [--out cut/words.json] [--brand <id|path>] [--engine auto|whisper|parakeet]';
+export const USAGE = 'Usage: node transcribe.mjs <clip> [--out cut/words.json] [--brand <id|path>] [--engine auto|whisper|parakeet] [--model accurate|default]';
 
 const norm = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}']+/gu, '');
 
@@ -34,7 +37,40 @@ export function applyWordFixes(words, fixes) {
 }
 const round = (n) => Math.round(n * 1000) / 1000;
 
-export async function transcribe(clip, { engine = 'auto', brand } = {}) {
+// Thrown when the accurate model is not on disk; the CLI turns it into the question + exit code 2.
+export class ModelMissing extends Error {
+  constructor() { super(MODEL_QUESTION); this.code = 'MODEL_MISSING'; }
+}
+
+const whisperBin = (env = process.env) => env.ELMO_WHISPER_CLI || 'whisper-cli';
+
+function exec(bin, args) {
+  return new Promise((res, rej) => {
+    const c = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    let err = '';
+    c.stderr.on('data', (d) => (err += d));
+    c.on('error', (e) => rej(new Error(e.code === 'ENOENT' ? `I can't find whisper-cli (${bin}). Run setup to install the speech-to-text tools.` : e.message)));
+    c.on('close', (code) => (code === 0 ? res() : rej(new Error(`whisper-cli exited ${code}\n${err.slice(-1500)}`))));
+  });
+}
+
+// Accurate path: whisper.cpp with large-v3-turbo called directly (HyperFrames has no model flag). Words on the clip's own clock.
+export async function transcribeAccurate(clip, { brand, model = modelPath(), exists = existsSync, language = 'en' } = {}) {
+  if (!model || !exists(model)) throw new ModelMissing();
+  const work = mkdtempSync(join(tmpdir(), 'elmo-whisper-'));
+  try {
+    const wav = join(work, 'in.wav');
+    await run(['-hide_banner', '-nostdin', '-y', '-i', resolve(clip), '-vn', '-ar', '16000', '-ac', '1', wav]);
+    await exec(whisperBin(), ['-m', model, '-f', wav, '-ojf', '-of', join(work, 'out'), '-l', language, '-np']);
+    const words = wordsFromWhisperJson(JSON.parse(readFileSync(join(work, 'out.json'), 'utf8')));
+    return applyWordFixes(words, brand?.wordFixes);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+export async function transcribe(clip, { engine = 'auto', brand, model = 'default' } = {}) {
+  if (model === 'accurate') return transcribeAccurate(clip, { brand });
   const work = mkdtempSync(join(tmpdir(), 'elmo-transcribe-'));
   try {
     const args = ['transcribe', resolve(clip), '--json', '--dir', work];
@@ -59,7 +95,7 @@ export async function main(argv) {
   try {
     parsed = parseArgs({
       args: argv,
-      options: { out: { type: 'string' }, brand: { type: 'string' }, engine: { type: 'string' }, help: { type: 'boolean' } },
+      options: { out: { type: 'string' }, brand: { type: 'string' }, engine: { type: 'string' }, model: { type: 'string' }, help: { type: 'boolean' } },
       allowPositionals: true,
     });
   } catch (e) { console.error(`${e.message}\n${USAGE}`); return 1; }
@@ -67,9 +103,11 @@ export async function main(argv) {
   if (values.help || positionals.length !== 1) { console.error(USAGE); return values.help ? 0 : 1; }
   const engine = values.engine ?? 'auto';
   if (!['auto', 'whisper', 'parakeet'].includes(engine)) { console.error(`Unknown engine "${engine}"\n${USAGE}`); return 1; }
+  const model = values.model ?? 'default';
+  if (!['accurate', 'default'].includes(model)) { console.error(`Unknown model "${model}"\n${USAGE}`); return 1; }
   try {
     const brand = loadBrand(values.brand);
-    const words = await transcribe(positionals[0], { engine, brand });
+    const words = await transcribe(positionals[0], { engine, brand, model });
     const out = resolve(values.out ?? join('cut', 'words.json'));
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, JSON.stringify(words, null, 1));
@@ -78,7 +116,7 @@ export async function main(argv) {
     if (existsSync(stale)) unlinkSync(stale);
     console.log(`${words.length} words -> ${out}`);
     return 0;
-  } catch (e) { console.error(e.message); return 1; }
+  } catch (e) { console.error(e.message); return e.code === 'MODEL_MISSING' ? 2 : 1; }
 }
 
 if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
