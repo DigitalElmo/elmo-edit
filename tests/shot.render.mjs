@@ -1,7 +1,7 @@
 // Drives the real HyperFrames Chrome against a local file:// fixture (no network).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, existsSync, readdirSync, chmodSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -83,4 +83,68 @@ test('instagram is refused without launching anything', async () => {
 test('missing comment author gives the plain message (reddit host, local fixture not needed)', async () => {
   const code = await main(['https://www.reddit.com/r/x/comments/1/y/', '--out', join(dir, 'c.png'), '--what', 'comment']);
   assert.equal(code, 1);
+});
+
+test('page mode keeps real content wrapped in modal-free / cookie-consent-enabled classes', async () => {
+  writeFileSync(join(dir, 'wrap.html'), `<!doctype html><body style="margin:0">
+<div id="app" class="cookie-consent-enabled"><div class="modal-free overlay-container">
+<div class="hero-banner" style="height:300px;background:#00aa00">Hero text that is real content</div>
+<p style="height:300px;background:#00aa00">More real content here</p></div></div>
+<div class="cookie-banner" style="position:fixed;bottom:0;left:0;right:0;height:200px;background:#f00;z-index:50">accept</div></body>`);
+  const out = join(dir, 'wrap.png');
+  await takeShot({ url: pathToFileURL(join(dir, 'wrap.html')).href, out, settleMs: 100 });
+  const img = await readRgba(out);
+  assert.ok(near(px(img, 100, 200 * 3), [0, 170, 0]), 'hero banner kept');
+  assert.ok(near(px(img, 100, 500 * 3), [0, 170, 0]), 'paragraph kept');
+  // the floating cookie banner (bottom of the 1300px viewport) is gone
+  assert.ok(!near(px(img, 100, 1200 * 3), [255, 0, 0]), 'fixed cookie banner removed');
+});
+
+test('a page that never fires load still gets shot after DOMContentLoaded plus the cap', async () => {
+  const http = await import('node:http');
+  const srv = http.createServer((req, res) => {
+    if (req.url === "/hang.png") return; // never answers: the load event never fires
+    res.setHeader('content-type', 'text/html');
+    res.end('<!doctype html><body style="margin:0"><div style="height:400px;background:#0a0">ok</div><img src="/hang.png"></body>');
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const t0 = Date.now();
+  const out = join(dir, 'hang.png');
+  await takeShot({ url: `http://127.0.0.1:${srv.address().port}/`, out, settleMs: 100, loadCapMs: 1500 });
+  srv.closeAllConnections?.(); srv.close();
+  assert.ok(existsSync(out));
+  assert.ok(Date.now() - t0 < 15_000);
+}, { timeout: 30_000 });
+
+function fakeChrome(name, body) {
+  const f = join(dir, name);
+  writeFileSync(f, `#!/bin/sh\necho $$ > "${join(dir, name + '.pid')}"\n${body}\n`);
+  chmodSync(f, 0o755);
+  return { f, pidFile: join(dir, name + '.pid') };
+}
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const shotDirs = () => readdirSync(tmpdir()).filter((n) => n.startsWith('elmo-shot-')).length;
+
+test('launch that never reports a DevTools address: process killed, profile deleted', async () => {
+  const { f, pidFile } = fakeChrome('stuck', 'exec sleep 300');
+  const before = shotDirs();
+  await assert.rejects(takeShot({ url: 'https://example.com/', out: join(dir, 'l.png'), chrome: f, launchTimeoutMs: 1000 }), /did not start/);
+  assert.equal(alive(Number(readFileSync(pidFile, 'utf8'))), false);
+  assert.equal(shotDirs(), before);
+});
+
+test('overall deadline fires while Chrome is still launching: no orphan, no recreated profile', async () => {
+  const { f, pidFile } = fakeChrome('slow', 'exec sleep 300');
+  const before = shotDirs();
+  await assert.rejects(takeShot({ url: 'https://example.com/', out: join(dir, 'l2.png'), chrome: f, timeoutMs: 1000, launchTimeoutMs: 20_000 }), /gave up/);
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(alive(Number(readFileSync(pidFile, 'utf8'))), false);
+  assert.equal(shotDirs(), before);
+});
+
+test('Chrome that exits straight away: plain message, nothing left behind', async () => {
+  const { f } = fakeChrome('dies', 'exit 1');
+  const before = shotDirs();
+  await assert.rejects(takeShot({ url: 'https://example.com/', out: join(dir, 'l3.png'), chrome: f }), /closed straight away/);
+  assert.equal(shotDirs(), before);
 });

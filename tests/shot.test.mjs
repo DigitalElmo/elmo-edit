@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, selectorFor, cleanupScript, BLOCKED_MESSAGE, parseDevtoolsUrl, shotMessage } from '../kit/tools/lib/shot.mjs';
+import { classify, selectorFor, cleanupScript, BLOCKED_MESSAGE, parseDevtoolsUrl, shotMessage, xStatusId, xEmbedUrl } from '../kit/tools/lib/shot.mjs';
 
 test('classify: instagram and tiktok are blocked with the exact message', () => {
   for (const u of ['https://www.instagram.com/p/abc/', 'https://instagram.com/reel/x', 'https://vm.tiktok.com/abc', 'https://www.tiktok.com/@a/video/1']) {
@@ -61,4 +61,28 @@ test('parseDevtoolsUrl', () => {
 test('shotMessage maps raw failures to plain English', () => {
   assert.match(shotMessage('net::ERR_NAME_NOT_RESOLVED', 'https://nope.invalid/'), /couldn't open/);
   assert.match(shotMessage('net::ERR_CONNECTION_REFUSED', 'http://localhost:1/'), /couldn't open/);
+});
+
+test('classify: a trailing dot on the host does not dodge the block', () => {
+  assert.equal(classify('https://instagram.com./p/x').site, 'blocked');
+  assert.equal(classify('https://www.tiktok.com../x').site, 'blocked');
+  assert.equal(classify('https://x.com./a/status/1').site, 'x');
+});
+
+test('xStatusId reads every X link shape', () => {
+  assert.equal(xStatusId('https://x.com/Rockstargames/status/1859635221391462628'), '1859635221391462628');
+  assert.equal(xStatusId('https://twitter.com/a/status/1859635221391462628?s=20'), '1859635221391462628');
+  assert.equal(xStatusId('https://mobile.twitter.com/a/status/1859635221391462628/photo/1'), '1859635221391462628');
+  assert.equal(xStatusId('https://x.com/i/web/status/1859635221391462628'), '1859635221391462628');
+  assert.equal(xStatusId('https://x.com/i/status/1859635221391462628'), '1859635221391462628');
+  assert.equal(xStatusId('https://x.com/Rockstargames'), null);
+  assert.equal(xStatusId('nope'), null);
+  assert.equal(xEmbedUrl('123'), 'https://platform.twitter.com/embed/Tweet.html?id=123');
+});
+
+test('cleanupScript only removes floating things, with word-boundary class matching', () => {
+  const s = cleanupScript();
+  assert.match(s, /fixed/);
+  assert.match(s, /main,article/);
+  assert.doesNotMatch(s, /\|dialog\|modal\|cookie\|consent\|scrim/);
 });
