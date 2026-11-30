@@ -18,7 +18,7 @@ import { parseArgs } from 'node:util';
 import { isMain } from '../graphics/engine/args.mjs';
 import { resolveBrand } from '../graphics/build.mjs';
 import { KIT_ROOT } from './lib/paths.mjs';
-import { run, probe, writeFilterScript } from './lib/ffmpeg.mjs';
+import { run, probe, probeAny, writeFilterScript } from './lib/ffmpeg.mjs';
 import { buildFinalGraph, encodeArgs, splitSpans, chooseHdrTier, offGrid, safeTitle, fpsValue } from './lib/filtergraph.mjs';
 
 export const USAGE = [
@@ -127,6 +127,20 @@ export async function encode(o) {
     sfx = readJson(planPath, 'SFX plan').map((p) => ({ t: Number(p.t), db: p.db ?? -12, file: resolveSfx(p.file, dirname(planPath)) }));
   }
 
+  // Proof clips that keep their sound (props.sound === true). Item times are cut (timeline) time.
+  const clipSounds = [];
+  const clipWarnings = [];
+  for (const it of raw.items ?? []) {
+    if (it.component !== 'proofclip' || it.props?.sound !== true || !it.broll) continue;
+    const file = resolve(tlDir, it.broll);
+    const name = basename(file);
+    if (!existsSync(file)) { clipWarnings.push(`Proof clip "${name}" was not found, so its sound is left out.`); continue; }
+    let info;
+    try { info = await probeAny(file); } catch { clipWarnings.push(`Could not read proof clip "${name}", so its sound is left out.`); continue; }
+    if (!info.hasAudio) { clipWarnings.push(`Proof clip "${name}" has no sound, so there is nothing to keep (the voice stays at full level there).`); continue; }
+    clipSounds.push({ file, start: Number(it.start), end: Number(it.end), from: Number(it.brollStart ?? 0) });
+  }
+
   const cutLen = cutlist.segments.reduce((t, [a, b]) => t + b - a, 0);
   const freeze = tlo.ending?.freeze ?? 0;
   const duration = Number(raw.duration ?? cutLen + freeze);
@@ -147,7 +161,7 @@ export async function encode(o) {
     const r = buildFinalGraph({
       source, audio, alpha, alphaSize: alphaInfo && { width: alphaInfo.width, height: alphaInfo.height },
       width: src.width, height: src.height, fps: src.fps, range: src.range, matrix: src.matrix, rotation: src.rotation,
-      segments: cutlist.segments, duration, ...tlo, hdr: src.hdr, hdrTier, sfx,
+      segments: cutlist.segments, duration, ...tlo, hdr: src.hdr, hdrTier, sfx, clipSounds,
     });
     const script = writeFilterScript(outDir, `${basename(outFile, extname(outFile))}_filter.txt`, r.graph);
     // Test hook: simulate a VideoToolbox failure to exercise the retry.
@@ -156,7 +170,7 @@ export async function encode(o) {
     return { ...r, script };
   };
 
-  const warnings = [...pre];
+  const warnings = [...pre, ...clipWarnings];
   if (alphaInfo && Math.abs(alphaInfo.duration - (cutLen + freeze)) > Math.max(1.5 / F, 0.1)) {
     warnings.push(`The graphics are ${alphaInfo.duration.toFixed(2)}s but the footage is ${(cutLen + freeze).toFixed(2)}s: check the timeline duration (cut length + freeze) and re-render.`);
   }

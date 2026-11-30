@@ -362,3 +362,62 @@ test('render sample: first seconds as alpha + a grey composite', { timeout: 600_
   assert.ok(existsSync(join(R.gfx, 'renders', 'sample-grey.mp4')));
   assert.equal(readdirSync(R.gfx).some((f) => f.endsWith('-sample.json')), false, 'temp sample timeline removed');
 });
+
+// RMS (dB) of one frequency band of a window [from, from+len) of a file's audio.
+async function bandRms(file, from, len, hz) {
+  const { stderr } = await run(['-hide_banner', '-nostats', '-i', file, '-vn', '-af',
+    `atrim=start=${from}:end=${from + len},asetpts=PTS-STARTPTS,bandpass=f=${hz}:width_type=h:w=60,astats=metadata=1:reset=0`, '-f', 'null', '-']);
+  const all = [...stderr.matchAll(/Overall[\s\S]*?RMS level dB: (-?[\d.inf]+)/g)];
+  return Number(all.at(-1)[1]);
+}
+
+test('kept clip sound: the 1000 Hz clip tone sits only inside the item window, the voice ducks only there, no clipping', { timeout: 300_000 }, async () => {
+  const tone = join(R.dir, 'proof tone.mp4');
+  const r0 = spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=3',
+    '-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=48000:duration=3', '-af', 'volume=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', tone], { encoding: 'utf8' });
+  assert.equal(r0.status, 0, r0.stderr);
+  const silent = makeClip(R.dir, { seconds: 2, width: 640, height: 360, name: 'proof silent.mp4', tone: false });
+  const mk = (items, name) => {
+    const p = join(R.gfx, name);
+    writeFileSync(p, JSON.stringify({ width: 1080, height: 1920, fps: 30, duration: CUT, items }));
+    return p;
+  };
+  const item = (broll, sound) => ({ component: 'proofclip', start: 1.0, end: 2.0, broll, brollStart: 0.5, credit: '@someone on X · 24 Nov 2026', props: { sound } });
+  const enc = async (tl, out) => dispatch(['encode', '--source', R.clip, '--cutlist', R.cutlist, '--audio', R.audio, '--timeline', tl, '--no-graphics', '--draft', '--out', out]);
+
+  const withSound = join(R.dir, 'CLIP SOUND - FINAL.mp4');
+  assert.equal(await enc(mk([item('../proof tone.mp4', true)], 'cs.json'), withSound), 0);
+  const base = join(R.dir, 'CLIP MUTED - FINAL.mp4');
+  assert.equal(await enc(mk([item('../proof tone.mp4', false)], 'cm.json'), base), 0);
+
+  // Clip tone: present inside [1.0, 2.0), absent before and well after; muted version has none.
+  const inside = await bandRms(withSound, 1.1, 0.8, 1000);
+  const before = await bandRms(withSound, 0.1, 0.7, 1000);
+  const after = await bandRms(withSound, 2.5, 0.7, 1000);
+  const mutedInside = await bandRms(base, 1.1, 0.8, 1000);
+  console.log(`# clip tone 1000 Hz RMS dB: inside ${inside}, before ${before}, after ${after}, muted-reel inside ${mutedInside}`);
+  assert.ok(inside > -25, `clip tone inside window ${inside}`);
+  assert.ok(inside - before > 15 && inside - after > 15, `clip tone only inside: ${before} / ${inside} / ${after}`);
+  assert.ok(inside - mutedInside > 15, `muted reel has no clip tone (${mutedInside})`);
+
+  // Voice (440 Hz) ducked inside the window, back to the same level outside (before 0.9 s and after 2.5 s).
+  const vIn = await bandRms(withSound, 1.1, 0.8, 440);
+  const vInBase = await bandRms(base, 1.1, 0.8, 440);
+  const vBefore = [await bandRms(withSound, 0.1, 0.7, 440), await bandRms(base, 0.1, 0.7, 440)];
+  const vAfter = [await bandRms(withSound, 2.6, 0.6, 440), await bandRms(base, 2.6, 0.6, 440)];
+  console.log(`# voice 440 Hz RMS dB: inside ${vIn} (undocked ${vInBase}), before ${vBefore}, after ${vAfter}`);
+  assert.ok(vInBase - vIn > 6, `voice is ducked under the clip: ${vIn} vs ${vInBase}`);
+  assert.ok(Math.abs(vBefore[0] - vBefore[1]) < 0.5, `voice untouched before the window ${vBefore}`);
+  assert.ok(Math.abs(vAfter[0] - vAfter[1]) < 0.5, `voice untouched after the window ${vAfter}`);
+  assert.ok(Math.abs(streams(withSound).duration - CUT) < 0.1, 'reel length unchanged');
+  const m = await loudness(withSound);
+  assert.ok(m.TP <= -0.5, `true peak ${m.TP}`);
+
+  // A clip with no audio stream is skipped, not a failure; no ducking in its graph.
+  const quiet = join(R.dir, 'CLIP NOAUDIO - FINAL.mp4');
+  assert.equal(await enc(mk([item('../proof silent.mp4', true)], 'cn.json'), quiet), 0);
+  const gs = readFileSync(join(R.dir, 'graphics', '.work', 'CLIP NOAUDIO - FINAL_filter.txt'), 'utf8');
+  assert.ok(!gs.includes('sidechaincompress'));
+  const gw = readFileSync(join(R.dir, 'graphics', '.work', 'CLIP SOUND - FINAL_filter.txt'), 'utf8');
+  console.log(`# graph audio:\n${gw.split(';\n').filter((l) => /a\]|:a/.test(l)).join('\n')}`);
+});

@@ -355,3 +355,26 @@ test('VideoToolbox tone map turns rotated iPhone clips upright (hardware frames 
   assert.doesNotMatch(hdrChain('hlg', { tier: 'videotoolbox', rotation: 0 }).chain, /flip|transpose/);
   assert.doesNotMatch(hdrChain('hlg', { tier: 'zscale', rotation: -180 }).chain, /flip/, 'software paths are auto-rotated by ffmpeg');
 });
+
+// Kept proof-clip sound (Task 3): clip audio delayed to the item's cut time, voice ducked by it only.
+const clipSound = { file: 'proof dir/clip.mp4', start: 1.25, end: 2.75, from: 0.5 };
+test('clip sound: trim from file start, delay to item time, voice sidechain-ducked, limiter still last', () => {
+  const r = g({ clipSounds: [clipSound], sfx: [{ t: 1, file: 'pop.wav', db: -12 }] });
+  assert.deepEqual(r.inputs.at(3), ['-i', 'proof dir/clip.mp4']);
+  const j = r.graph.join(';\n');
+  assert.match(j, /\[3:a\]aresample=48000,atrim=start=0\.5:end=2,asetpts=PTS-STARTPTS,volume=-6dB,adelay=1250:all=1\[k0\]/);
+  assert.match(j, /\[k0\]apad=whole_dur=3\.3\[kbus\]/);
+  assert.match(j, /\[kbus\]asplit=2\[kkey\]\[kmix\]/);
+  assert.match(j, /\[1:a\]\[kkey\]sidechaincompress=threshold=0\.03:ratio=6:attack=30:release=200:makeup=1\[vduck\]/);
+  assert.equal(r.graph.at(-1), '[vduck][kmix][s0]amix=inputs=3:normalize=0:duration=first,alimiter=limit=0.89:level=false:latency=1[a]');
+  assert.ok(!j.includes('-ss'));
+});
+
+test('clip sound: two clips share one key bus; no clipSounds leaves the graph exactly as before', () => {
+  const two = g({ clipSounds: [clipSound, { ...clipSound, file: 'b.mp4', start: 0.1, end: 0.6, from: 0 }] });
+  assert.match(two.graph.join(';\n'), /\[k0\]\[k1\]amix=inputs=2:normalize=0:duration=longest,apad=whole_dur=3\.3\[kbus\]/);
+  const plain = g();
+  assert.deepEqual(g({ clipSounds: [] }), plain);
+  assert.ok(!plain.graph.join('').includes('sidechaincompress'));
+  assert.equal(plain.graph.at(-1), '[1:a]alimiter=limit=0.89:level=false:latency=1[a]');
+});

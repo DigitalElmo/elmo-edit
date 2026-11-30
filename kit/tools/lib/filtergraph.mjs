@@ -21,6 +21,12 @@ export const ZSCALE_TONEMAP = (hdr, range = 'tv') => `zscale=tin=${hdr === 'pq' 
 export const VT_TONEMAP = 'scale_vt=color_primaries=bt709:color_transfer=bt709:color_matrix=bt709,hwdownload,format=p010le,format=yuv420p';
 export const VT_INPUT = ['-hwaccel', 'videotoolbox', '-hwaccel_output_format', 'videotoolbox_vld'];
 
+// Kept proof-clip sound: fixed gain on the clip (a quiet clip stays quiet, a loud one is brought down; the
+// limiter catches any peak), and how hard it pushes the voice down (ratio 6, quick attack, short release so
+// the voice is back at full level a fraction of a second after the clip stops).
+export const CLIP_SOUND_DB = -6;
+export const CLIP_DUCK = 'threshold=0.03:ratio=6:attack=30:release=200:makeup=1';
+
 const BT601 = { smpte170m: 'bt601-6-525', bt470bg: 'bt601-6-625' };
 
 // Short decimal: 3.3000000001 -> "3.3".
@@ -118,7 +124,7 @@ export function buildFinalGraph(opts) {
   const {
     source, audio, alpha = null, alphaSize = null, width: W, height: H, fps, range = 'tv', matrix = 'unknown', rotation = 0,
     segments, duration, split = null, ending = null, hflip = false, blur = [],
-    hdr = 'none', hdrTier = 'none', sfx = [],
+    hdr = 'none', hdrTier = 'none', sfx = [], clipSounds = [],
   } = opts;
   if (!Array.isArray(segments) || !segments.length) throw new Error('buildFinalGraph: segments must be a non-empty list of [start, end]');
   if (split && !LAYOUTS.has(split.layout)) throw new Error(`buildFinalGraph: unknown split layout "${split.layout}" (narrow, full or band)`);
@@ -257,7 +263,33 @@ export function buildFinalGraph(opts) {
 
   // 6. Audio: cut audio + SFX (legacy mix), padded with silence over a freeze ending. latency=1
   //    compensates alimiter's 5 ms lookahead, which otherwise delays all sound behind the picture.
-  const labels = ['[1:a]'];
+  //    Kept clip sound (proof clips with sound:true): each clip's audio is cut from `from` s into the clip for
+  //    the item's length (atrim from the start of the file, never input seeking: -ss before -i misreads some
+  //    files' audio timing), set to a fixed CLIP_SOUND_DB, delayed to the item's timeline time, and mixed with
+  //    the voice. The voice is sidechain-ducked by the clip bus only while it plays (CLIP_DUCK); the SFX and
+  //    the limiter tail below are untouched, so the reel length and the limiter-last rule do not change.
+  let voice = '[1:a]';
+  const sounds = (clipSounds ?? []).filter((c) => c && c.file && Number(c.end) > Number(c.start));
+  const clipLabels = [];
+  sounds.forEach((c, k) => {
+    const idx = inputs.length;
+    inputs.push(['-i', c.file]);
+    const from = Number(c.from ?? 0);
+    const len = Number(c.end) - Number(c.start);
+    const ms = Math.round(Number(c.start) * 1000);
+    g.push(`[${idx}:a]aresample=48000,atrim=start=${num(from)}:end=${num(from + len)},asetpts=PTS-STARTPTS,volume=${CLIP_SOUND_DB}dB,adelay=${ms}:all=1[k${k}]`);
+    clipLabels.push(`[k${k}]`);
+  });
+  if (clipLabels.length) {
+    g.push(clipLabels.length > 1
+      ? `${clipLabels.join('')}amix=inputs=${clipLabels.length}:normalize=0:duration=longest,apad=whole_dur=${num(total)}[kbus]`
+      : `${clipLabels[0]}apad=whole_dur=${num(total)}[kbus]`);
+    g.push('[kbus]asplit=2[kkey][kmix]');
+    g.push(`[1:a][kkey]sidechaincompress=${CLIP_DUCK}[vduck]`);
+    voice = '[vduck]';
+  }
+  const labels = [voice];
+  if (clipLabels.length) labels.push('[kmix]');
   (sfx ?? []).forEach((p, k) => {
     const idx = inputs.length;
     inputs.push(['-i', p.file]);
@@ -268,7 +300,7 @@ export function buildFinalGraph(opts) {
   const tail = `alimiter=limit=0.89:level=false:latency=1${freeze ? `,apad=whole_dur=${num(total)}` : ''}[a]`;
   g.push(labels.length > 1
     ? `${labels.join('')}amix=inputs=${labels.length}:normalize=0:duration=first,${tail}`
-    : `[1:a]${tail}`);
+    : `${voice}${tail}`);
 
   return { graph: g, inputs, total, cut, warnings };
 }
