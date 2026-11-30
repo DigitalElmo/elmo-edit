@@ -261,7 +261,7 @@ export async function main(argv) {
       const inv = readJson(invFile);
       const edit = existsSync(editPath) ? readJson(editPath) : null;
       const prefs = readPrefs(loadBrand(v.brand).dir);
-      await normalise(inv, { dir: join(dirname(invFile), 'cfr'), edit, prefs });
+      await normalise(inv, { dir: join(dirname(invFile), 'cfr'), edit, prefs, invDir: dirname(invFile), editDir: dirname(editPath) });
       writeFileSync(invFile, JSON.stringify(inv, null, 1));
       if (edit) writeFileSync(editPath, JSON.stringify(edit, null, 1));
       console.log(`updated ${invFile}${edit ? ` and ${editPath}` : ''}`);

@@ -62,3 +62,77 @@ test('360 source refused in plain words', () => {
 test('proxy names land in cfr/ and never collide with the original', () => {
   assert.equal(cfrName('/d/cfr', '/m/IMG_1.MOV'), '/d/cfr/IMG_1-cfr.mov');
 });
+
+import { proxyArgs, normalise, makeProxy } from '../kit/tools/lib/normalise.mjs';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+
+test('proxyArgs is the exact ProRes 422 HQ steady-rate recipe with the source colour tags', () => {
+  assert.deepEqual(proxyArgs('/in.mov', '/out.mov', '30000/1001', { primaries: 'bt2020', trc: 'arib-std-b67', space: 'bt2020nc', range: 'tv' }), [
+    '-y', '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', '/in.mov', '-map', '0:v:0', '-map', '0:a?',
+    '-vf', 'fps=30000/1001', '-c:v', 'prores_ks', '-profile:v', '3', '-pix_fmt', 'yuv422p10le',
+    '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc', '-color_range', 'tv',
+    '-c:a', 'pcm_s24le', '/out.mov']);
+  assert.ok(!proxyArgs('/i', '/o', '25').includes('-color_trc'));
+});
+
+const dirs = () => mkdtempSync(join(tmpdir(), 'elmo norm '));
+const entry = (file, extra = {}) => ({ file, name: file.split('/').pop(), files: [file], role: 'camera', family: 'iphone', flags: [], fps: 29.97, ...extra });
+
+test('normalise: proxies only vfr clips, matches cams by real path (relative, absolute, symlink) and sets cfr', async () => {
+  const d = dirs();
+  mkdirSync(join(d, 'clips'));
+  const vfr = join(d, 'clips', 'IMG_1.MOV'); const cfr = join(d, 'clips', 'IMG_2.MOV'); const link = join(d, 'link.MOV');
+  writeFileSync(vfr, ''); writeFileSync(cfr, ''); symlinkSync(vfr, link);
+  const inv = { files: [entry('clips/IMG_1.MOV', { flags: ['vfr'] }), entry(cfr)] };
+  const calls = [];
+  const edit = { cams: { a: { file: 'link.MOV' }, b: { file: cfr }, c: { file: 'clips/IMG_1.MOV' } } };
+  const logs = [];
+  await normalise(inv, { dir: join(d, 'cfr'), edit, invDir: d, editDir: d, log: (m) => logs.push(m),
+    tagsOf: async () => ({}), runFfmpeg: async (args) => { calls.push(args); writeFileSync(args.at(-1), ''); } });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].at(-1), join(d, 'cfr', 'IMG_1-cfr.mov.part.mov'));
+  assert.equal(edit.cams.a.cfr, join(d, 'cfr', 'IMG_1-cfr.mov'));
+  assert.equal(edit.cams.c.cfr, join(d, 'cfr', 'IMG_1-cfr.mov'));
+  assert.equal(edit.cams.b.cfr, undefined);
+  assert.match(logs[0], /changing frame rate/);
+});
+
+test('normalise: a cam missing from the inventory gets a plain warning', async () => {
+  const d = dirs();
+  const warns = [];
+  await normalise({ files: [entry(join(d, 'x.mov'))] }, { dir: d, edit: { cams: { z: { file: 'nowhere.mov' } } }, invDir: d, editDir: d, warn: (m) => warns.push(m) });
+  assert.match(warns[0], /"z".*isn't in the inventory/);
+});
+
+test('normalise: LUT from prefs, model before family, own lut wins, log hint without a mapping', async () => {
+  const d = dirs();
+  const f = (n) => join(d, n);
+  const inv = { files: [
+    entry(f('s.mp4'), { family: 'sony', model: 'ZV-E10M2' }), entry(f('s2.mp4'), { family: 'sony' }),
+    entry(f('i.mov'), { family: 'iphone', flags: ['log-possible'] }), entry(f('o.mp4'), { family: 'sony' }),
+  ] };
+  const edit = { cams: { m: { file: f('s.mp4') }, fam: { file: f('s2.mp4') }, hint: { file: f('i.mov') }, own: { file: f('o.mp4'), lut: '/mine.cube' } } };
+  const logs = [];
+  await normalise(inv, { dir: d, edit, invDir: d, editDir: d, log: (m) => logs.push(m),
+    prefs: { gear: { luts: { 'ZV-E10M2': '/model.cube', sony: '/family.cube' } } } });
+  assert.equal(edit.cams.m.lut, '/model.cube');
+  assert.equal(edit.cams.fam.lut, '/family.cube');
+  assert.equal(edit.cams.own.lut, '/mine.cube');
+  assert.equal(edit.cams.hint.lut, undefined);
+  assert.ok(logs.some((l) => /^hint might be shot in a flat 'log'/.test(l)));
+});
+
+test('normalise refuses a 360 file before making anything', async () => {
+  const calls = [];
+  await assert.rejects(normalise({ files: [entry('/a.mp4', { flags: ['vfr'] }), entry('/b.insv', { family: 'insta360', role: 'unsupported', flags: ['360-export-first'] })] },
+    { dir: '/nope', runFfmpeg: async (a) => calls.push(a) }), /b\.insv.*360/s);
+  assert.equal(calls.length, 0);
+});
+
+test('makeProxy cleans up its part file when ffmpeg fails', async () => {
+  const d = dirs();
+  await assert.rejects(makeProxy(entry(join(d, 'a.mov')), join(d, 'cfr'), () => {}, { tagsOf: async () => ({}), runFfmpeg: async (a) => { writeFileSync(a.at(-1), 'x'); throw new Error('boom'); } }), /boom/);
+  assert.ok(!existsSync(join(d, 'cfr', 'a-cfr.mov.part.mov')));
+});
