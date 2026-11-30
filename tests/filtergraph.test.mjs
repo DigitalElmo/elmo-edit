@@ -362,7 +362,7 @@ test('clip sound: trim from file start, delay to item time, voice sidechain-duck
   const r = g({ clipSounds: [clipSound], sfx: [{ t: 1, file: 'pop.wav', db: -12 }] });
   assert.deepEqual(r.inputs.at(3), ['-i', 'proof dir/clip.mp4']);
   const j = r.graph.join(';\n');
-  assert.match(j, /\[3:a\]aresample=48000,atrim=start=0\.5:end=2,asetpts=PTS-STARTPTS,volume=-6dB,adelay=1250:all=1\[k0\]/);
+  assert.match(j, /\[3:a\]aresample=48000,asetpts=PTS-STARTPTS,atrim=start=0\.5:end=2,asetpts=PTS-STARTPTS,volume=-6dB,adelay=1250:all=1\[k0\]/);
   assert.match(j, /\[k0\]apad=whole_dur=3\.3\[kbus\]/);
   assert.match(j, /\[kbus\]asplit=2\[kkey\]\[kmix\]/);
   assert.match(j, /\[1:a\]\[kkey\]sidechaincompress=threshold=0\.03:ratio=6:attack=30:release=200:makeup=1\[vduck\]/);

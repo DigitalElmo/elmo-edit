@@ -19,7 +19,7 @@ import { isMain } from '../graphics/engine/args.mjs';
 import { resolveBrand } from '../graphics/build.mjs';
 import { KIT_ROOT } from './lib/paths.mjs';
 import { run, probe, probeAny, writeFilterScript } from './lib/ffmpeg.mjs';
-import { buildFinalGraph, encodeArgs, splitSpans, chooseHdrTier, offGrid, safeTitle, fpsValue } from './lib/filtergraph.mjs';
+import { buildFinalGraph, encodeArgs, splitSpans, chooseHdrTier, offGrid, safeTitle, fpsValue, num } from './lib/filtergraph.mjs';
 
 export const USAGE = [
   'Usage: node encode.mjs --source <raw> [--cutlist cut/cutlist.json] [--audio cut/cut_audio.wav] [--alpha graphics/renders/graphics-alpha.mov]',
@@ -134,9 +134,10 @@ export async function encode(o) {
     if (it.component !== 'proofclip' || it.props?.sound !== true || !it.broll) continue;
     const file = resolve(tlDir, it.broll);
     const name = basename(file);
-    if (!existsSync(file)) { clipWarnings.push(`Proof clip "${name}" was not found, so its sound is left out.`); continue; }
+    const when = `the proof clip at ${num(Number(it.start))}s`;
+    if (!existsSync(file)) throw new Error(`Cannot keep the sound of ${when}: "${name}" was not found at ${file}. Put the clip back, or set sound to false for it.`);
     let info;
-    try { info = await probeAny(file); } catch { clipWarnings.push(`Could not read proof clip "${name}", so its sound is left out.`); continue; }
+    try { info = await probeAny(file); } catch { throw new Error(`Cannot keep the sound of ${when}: "${name}" could not be read as a video. Replace the file, or set sound to false for it.`); }
     if (!info.hasAudio) { clipWarnings.push(`Proof clip "${name}" has no sound, so there is nothing to keep (the voice stays at full level there).`); continue; }
     clipSounds.push({ file, start: Number(it.start), end: Number(it.end), from: Number(it.brollStart ?? 0) });
   }

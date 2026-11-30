@@ -418,6 +418,13 @@ test('kept clip sound: the 1000 Hz clip tone sits only inside the item window, t
   assert.equal(await enc(mk([item('../proof silent.mp4', true)], 'cn.json'), quiet), 0);
   const gs = readFileSync(join(R.dir, 'graphics', '.work', 'CLIP NOAUDIO - FINAL_filter.txt'), 'utf8');
   assert.ok(!gs.includes('sidechaincompress'));
-  const gw = readFileSync(join(R.dir, 'graphics', '.work', 'CLIP SOUND - FINAL_filter.txt'), 'utf8');
-  console.log(`# graph audio:\n${gw.split(';\n').filter((l) => /a\]|:a/.test(l)).join('\n')}`);
+
+  // A missing sound clip is a loud failure, not a silent mute.
+  const errs = [];
+  const origErr = console.error;
+  console.error = (m) => errs.push(String(m));
+  let code;
+  try { code = await enc(mk([item('../gone.mp4', true)], 'cg.json'), join(R.dir, 'CLIP GONE - FINAL.mp4')); } finally { console.error = origErr; }
+  assert.equal(code, 1);
+  assert.match(errs.join('\n'), /Cannot keep the sound of the proof clip at 1s: "gone\.mp4" was not found/);
 });

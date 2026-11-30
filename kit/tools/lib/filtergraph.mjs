@@ -277,7 +277,7 @@ export function buildFinalGraph(opts) {
     const from = Number(c.from ?? 0);
     const len = Number(c.end) - Number(c.start);
     const ms = Math.round(Number(c.start) * 1000);
-    g.push(`[${idx}:a]aresample=48000,atrim=start=${num(from)}:end=${num(from + len)},asetpts=PTS-STARTPTS,volume=${CLIP_SOUND_DB}dB,adelay=${ms}:all=1[k${k}]`);
+    g.push(`[${idx}:a]aresample=48000,asetpts=PTS-STARTPTS,atrim=start=${num(from)}:end=${num(from + len)},asetpts=PTS-STARTPTS,volume=${CLIP_SOUND_DB}dB,adelay=${ms}:all=1[k${k}]`);
     clipLabels.push(`[k${k}]`);
   });
   if (clipLabels.length) {
