@@ -100,10 +100,13 @@ Read the preset (`<reel>/presets/full.json` or `light.json`), then write `graphi
 - **Proof (receipts, screenshots, clips).** When a line of the script makes a claim that has proof, offer these. Keep it short
   and give a recommendation:
   1. **Screenshots from a link.** "Give me the link and I'll screenshot it":
-     `node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" shot "<url>" --out "<reel>/assets/<name>.png"` (add `--what post|comment`,
+     `mkdir -p "<reel>/graphics/shots"` then
+     `node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" shot "<url>" --out "<reel>/graphics/shots/<name>.png"` (add `--what post|comment`,
      `--author "<name>"` or `--dark` when it helps). Reddit posts and comments, X posts and ordinary web pages work. It never
-     logs in. Instagram and TikTok block that, so for those ask them to screenshot on their phone and drop the file in.
-  2. **Two proofs for one point.** Use one `receipt` with `"images": [{ "image": "a.png" }, { "image": "b.png" }]` (2 to 4,
+     logs in. Instagram and TikTok block that, so for those ask them to screenshot on their phone and drop the file in
+     (save it in the same `graphics/shots` folder). Image paths in `graphics/timeline.json` are read relative to that file, so
+     `graphics/shots/vgc.png` is written as `"image": "shots/vgc.png"`. Do not use `graphics/assets`: the build owns it.
+  2. **Two proofs for one point.** Use one `receipt` with `"images": [{ "image": "shots/a.png" }, { "image": "shots/b.png" }]` (2 to 4,
      stacked in one card with one title and one source line), not two cards.
   3. **Proof clips.** A `proofclip` card (always split screen): `"broll"` is the clip, `"brollStart"` the second to start from,
      `"credit"` is required and says who posted it and when ("@name, 12 Nov"; it shows on screen exactly as written). Add
@@ -111,10 +114,13 @@ Read the preset (`<reel>/presets/full.json` or `light.json`), then write `graphi
      (`"sound": true`; their voice drops under it).
   Never put a download link or the name of a piracy site on screen, in a card or in a caption.
   **Ask in this edit, not at setup.** When the edit has proof, ask these two questions here, with their saved answer first
-  (they are `reel.proofLabel` and `reel.clipSound` in their brand.json; with nothing saved the answers are "Receipts" and
-  "muted"):
+  (read `reel.proofLabel` and `reel.clipSound` from their own brand file, `$ELMO_HOME/brands/<id>/brand.json` where `<id>` is
+  `activeBrand` in `$ELMO_HOME/config.json` (`ELMO_HOME` defaults to `~/.elmo-edit`; use the folder `setup` reported if unsure),
+  not the reel's frozen copy in `<reel>/brand/`; with nothing saved the answers are "Receipts" and "muted"):
   - "What word should the proof panel say? Last time you used <saved> (recommended). Or pick another, like Proof or Evidence."
-    Use the answer as the `label` prop on every `receipt` and `proofclip` card.
+    On a `proofclip` card use the answer as the `label` prop. A `receipt` has no label chip, so put the word in its
+    `sourceLabel` prop (the text shown before the source line, e.g. "Receipts · VGC · 30 Jun 2026" comes from
+    `"sourceLabel": "Receipts ·"` and `"source": "VGC · 30 Jun 2026"`), and give every receipt a `source`.
   - Only if the edit has a proof clip: "Keep the sound of the clips, or mute them? Last time: <muted|keep> (recommended)."
     Muted is the default. Keep means `"sound": true` on the clips they name.
   Then save what they chose, so it is the default next time:

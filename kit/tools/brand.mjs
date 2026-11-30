@@ -12,7 +12,7 @@
 //   node elmo.mjs brand face <clip> [--zone 600,1230] [--caption-y 1250] [--brand <id|path>] [--at 2] [--out face-check.jpg]
 //        one frame of the clip scaled to 1080 wide with the face zone shaded and the caption line drawn,
 //        so the creator can confirm where their face sits (zone and caption row in 1080-grid px; default: the brand's)
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from '../graphics/engine/args.mjs';
@@ -86,10 +86,12 @@ export function setBrandValue(key, value, { brand, home = elmoHome() } = {}) {
   try { raw = JSON.parse(old); } catch (e) { throw new Error(`Cannot read ${file}: ${e.message}`); }
   const [group, name] = key.split('.');
   raw[group] = { ...(raw[group] ?? {}), [name]: value };
-  writeFileSync(file, `${JSON.stringify(raw, null, 2)}\n`);
+  // Atomic: write a temp file beside it, then rename over the brand, so a crash never leaves half a file.
+  const swap = (text) => { const tmp = `${file}.tmp-${process.pid}`; writeFileSync(tmp, text); renameSync(tmp, file); };
+  swap(`${JSON.stringify(raw, null, 2)}\n`);
   const errs = validateBrandPath(file);
   if (errs.length) {
-    writeFileSync(file, old); // put the brand back exactly as it was
+    swap(old); // put the brand back exactly as it was
     throw new Error(`Not saved: ${errs.join('; ')}`);
   }
   return file;

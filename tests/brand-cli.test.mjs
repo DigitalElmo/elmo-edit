@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -113,6 +113,7 @@ test('set: saves the reel answers in the active brand and keeps the rest', () =>
   const saved = JSON.parse(readFileSync(join(d, 'brand.json'), 'utf8'));
   assert.deepEqual(saved.reel, { proofLabel: 'Proof', clipSound: 'keep' });
   assert.equal(saved.colors.primary, '#112233');
+  assert.deepEqual(readdirSync(d), ['brand.json'], 'no temp file left behind');
 });
 
 test('set: refuses a bad value, an unknown key and the shipped example brand', () => {
