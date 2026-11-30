@@ -48,7 +48,10 @@ export function card(ctx, cls, inner, { short = false, style = '' } = {}) {
 // instead of being cut off or spilling out of the title-safe box. Layout sizes (scrollWidth,
 // clientWidth) ignore GSAP transforms, so the entry tweens never fool it. It runs when the page loads
 // and again once the fonts are in (the fonts change the text's size).
-export const LF_FIT_JS = `function __lfFit(){document.querySelectorAll('[data-lf-fit]').forEach(function(el){var s=1;el.style.setProperty('--lf-fit','1');var over=function(){return el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1;};while(over()&&s>0.3){s=Math.round((s-0.03)*100)/100;el.style.setProperty('--lf-fit',String(s));}});}
+// Text that changes over time (a count-up) carries data-lf-final and data-lf-start: the box is sized
+// with the final text in place, that text's width is then locked (min-width), and the start text goes
+// back in, so the first frame shows the start value and the box never grows while it counts.
+export const LF_FIT_JS = `function __lfFit(){document.querySelectorAll('[data-lf-fit]').forEach(function(el){var live=el.querySelectorAll('[data-lf-final]');live.forEach(function(n){n.style.minWidth='';n.textContent=n.getAttribute('data-lf-final');});var s=1;el.style.setProperty('--lf-fit','1');var over=function(){return el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1;};while(over()&&s>0.3){s=Math.round((s-0.03)*100)/100;el.style.setProperty('--lf-fit',String(s));}live.forEach(function(n){n.style.minWidth=(n.offsetWidth+1)+'px';n.textContent=n.getAttribute('data-lf-start');});});}
 __lfFit();
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(__lfFit);`;
 
@@ -130,10 +133,14 @@ export function motion(ctx, target, start, end, { from = 'up', parts = true, exi
   return js;
 }
 
-// A number that counts up from 0 to `value` in the brand locale, written into `selector`.
-export function countUp(ctx, selector, value, { decimals, start, duration = 0.9 }) {
+// A number that counts up from 0 to `value` in the brand locale, written into `selector`. The tween
+// starts with the card (`start`), so it writes the start value from the first visible frame; it holds
+// at 0 for `hold` seconds while the card comes in, then rises over `duration` (power2.out).
+export function countUp(ctx, selector, value, { decimals, start, hold = 0.25, duration = 0.9 }) {
   const { q, jsLiteral, brand } = ctx;
-  return `(function(){const o={v:0};const el=document.querySelector(${jsLiteral(selector)});tl.to(o,{v:${value},duration:${duration},ease:"power2.out",onUpdate:function(){el.textContent=o.v.toLocaleString(${jsLiteral(brand.locale)},{minimumFractionDigits:${decimals},maximumFractionDigits:${decimals}});}},${q(start)});})();`;
+  const total = Number((hold + duration).toFixed(4));
+  const f = Number((hold / total).toFixed(4));
+  return `(function(){const o={v:0};const el=document.querySelector(${jsLiteral(selector)});tl.to(o,{v:${value},duration:${total},ease:function(p){return p<=${f}?0:1-Math.pow(1-(p-${f})/${Number((1 - f).toFixed(4))},2);},onUpdate:function(){el.textContent=o.v.toLocaleString(${jsLiteral(brand.locale)},{minimumFractionDigits:${decimals},maximumFractionDigits:${decimals}});}},${q(start)});})();`;
 }
 
 export const decimalsOf = (v) => (String(v).split('.')[1] || '').length;

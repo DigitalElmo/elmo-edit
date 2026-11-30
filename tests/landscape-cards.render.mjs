@@ -117,3 +117,18 @@ test('long text shrinks to fit: every card stays inside titleSafe on a no-panel 
     assert.ok(b.x0 >= TS.x0 && b.y0 >= TS.y0 && b.x1 <= TS.x1 && b.y1 <= TS.y1, `${it.component} ${JSON.stringify(b)} inside titleSafe ${JSON.stringify(TS)}`);
   }
 });
+
+test('lf-bignum: the box does not grow while the number counts up', { timeout: 300_000 }, async () => {
+  const dir = join(tmpdir(), 'lf bignum count');
+  mkdirSync(dir, { recursive: true });
+  const tl = join(dir, 'timeline.json');
+  writeFileSync(tl, JSON.stringify({ orientation: 'landscape', duration: 3, items: [{ component: 'lf-bignum', start: 0, end: 3, props: { items: [{ value: 88888, unit: 'mAh', label: 'Battery' }] } }] }));
+  const r = await build({ timeline: tl, brand: lookBrandFile(LOOKS.a), bg: 'transparent', out: join(dir, 'index.html') });
+  assert.deepEqual(r.errors, []);
+  // 0.5 s: the card is in and the count is part way; 2.4 s: the count is done, the exit not started.
+  const [early, done] = await snapshots(dir, [0.5, 2.4]);
+  const a = bbox(await readRgba(early));
+  const b = bbox(await readRgba(done));
+  assert.ok(a && b);
+  for (const k of ['x0', 'y0', 'x1', 'y1']) assert.ok(Math.abs(a[k] - b[k]) <= 1, `${k}: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`);
+});

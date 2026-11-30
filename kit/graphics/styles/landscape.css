@@ -66,7 +66,7 @@
 /* lf-bignum */
 .lf-nums { display: flex; gap: 120px; justify-content: center; }
 .lf-num-line { display: flex; align-items: baseline; justify-content: center; gap: 12px; }
-.lf-num-v { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: calc(180px * var(--lf-fit, 1)); line-height: 0.9; letter-spacing: -0.03em; }
+.lf-num-v { display: inline-block; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: calc(180px * var(--lf-fit, 1)); line-height: 0.9; letter-spacing: -0.03em; }
 .lf-num-u { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: calc(64px * var(--lf-fit, 1)); color: var(--lf-accent); }
 .lf-num-l { font-family: var(--lf-font-mono); font-weight: var(--lf-weight-mono); font-size: calc(24px * var(--lf-fit, 1)); letter-spacing: 0.14em;
   text-transform: uppercase; margin-top: 18px; color: color-mix(in srgb, var(--lf-ink) 75%, transparent); }

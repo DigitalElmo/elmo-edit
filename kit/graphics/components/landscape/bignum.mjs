@@ -30,10 +30,10 @@ export default {
     const nums = p.items.map((it, i) => {
       const value = Number(it.value);
       const dec = decimalsOf(it.value);
-      // The page starts with the final value (so the fit step sizes for the widest number); the
-      // count-up rewrites it from 0 at the card's start.
-      js.push(countUp(ctx, `${sel} .lf-num-${i} .lf-num-v`, value, { decimals: dec, start: start + 0.25 + i * 0.12 }));
-      return `<div class="lf-num lf-num-${i} lf-in"><div class="lf-num-line"><span class="lf-num-v">${esc(formatNum(value, dec, brand.locale))}</span>${it.unit ? `<span class="lf-num-u">${esc(it.unit)}</span>` : ''}</div>${it.label ? `<div class="lf-num-l">${esc(it.label)}</div>` : ''}</div>`;
+      // The page shows the start value; data-lf-final lets the fit step size (and lock) the box for the
+      // widest, final number. The count tween starts with the card and holds at 0 while it comes in.
+      js.push(countUp(ctx, `${sel} .lf-num-${i} .lf-num-v`, value, { decimals: dec, start, hold: 0.25 + i * 0.12 }));
+      return `<div class="lf-num lf-num-${i} lf-in"><div class="lf-num-line"><span class="lf-num-v" data-lf-final="${esc(formatNum(value, dec, brand.locale))}" data-lf-start="${esc(formatNum(0, dec, brand.locale))}">${esc(formatNum(0, dec, brand.locale))}</span>${it.unit ? `<span class="lf-num-u">${esc(it.unit)}</span>` : ''}</div>${it.label ? `<div class="lf-num-l">${esc(it.label)}</div>` : ''}</div>`;
     });
     const html = area(ctx, 'centre', card(ctx, 'lf-bignum', `<div class="lf-nums">${nums.join('')}</div>`));
     return { html, js: js.join('\n') };

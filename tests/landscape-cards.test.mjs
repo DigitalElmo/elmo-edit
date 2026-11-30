@@ -114,7 +114,7 @@ test('no lf card contains a hard-coded hex colour or font name (grep the source)
   }
   const css = readFileSync(LF_CSS, 'utf8');
   assert.doesNotMatch(css, HEX, 'landscape.css has a hex colour');
-  assert.doesNotMatch(css, /rgba?\(|hsla?\(|\b(white|black)\b/, 'landscape.css names a colour');
+  assert.doesNotMatch(css, /rgba?\(|hsla?\(|(?<![-\w])(white|black)(?![-\w])/, 'landscape.css names a colour');
   for (const m of css.matchAll(/font-family:\s*([^;}]+)/g)) assert.match(m[1], /^var\(--lf-font-(display|body|mono)\)/, m[0]);
   for (const m of css.matchAll(/(?<![-\w])(color|background|border-color|fill|stroke):\s*([^;}]+)/g)) {
     assert.match(m[2], /var\(--lf-|none|transparent|currentColor|color-mix\(in srgb, var\(--lf-/, `${m[0]} uses only look colours`);
@@ -221,6 +221,39 @@ test('lf-bignum counts up to each value in the brand locale', () => {
   assert.match(js, /"en-AU"/);
   assert.match(html, /mAh/);
   assert.match(html, /Battery/);
+});
+
+test('lf-bignum: the first visible frame shows the start value, the count rises, and ends on the final value', () => {
+  const { html, js } = render('lf-bignum', { items: [{ value: 11.3, unit: 'mm' }, { value: 4400 }] }, { start: 2, end: 5 });
+  // The page holds the start text; the final text is kept for the fit step to size the box.
+  assert.match(html, /<span class="lf-num-v" data-lf-final="11\.3" data-lf-start="0\.0">0\.0<\/span>/);
+  assert.match(html, /data-lf-final="4,400" data-lf-start="0">0</);
+  // Run the emitted timeline against a stand-in tl and read the number at given times.
+  const els = new Map();
+  const document = { querySelector: (q) => { if (!els.has(q)) els.set(q, { textContent: 'unset' }); return els.get(q); } };
+  const tweens = [];
+  const tl = { to: (target, vars, pos) => tweens.push({ target, vars, pos }), fromTo() {}, set() {}, exit() {} };
+  new Function('tl', 'document', js)(tl, document);
+  const counts = tweens.filter((tw) => typeof tw.vars.onUpdate === 'function');
+  assert.equal(counts.length, 2);
+  const shown = (tw, t) => {
+    const p = Math.min(1, Math.max(0, (t - tw.pos) / tw.vars.duration));
+    tw.target.v = tw.vars.v * (typeof tw.vars.ease === 'function' ? tw.vars.ease(p) : p);
+    tw.vars.onUpdate();
+    return els.get([...els.keys()].find((k) => k.includes(`lf-num-${counts.indexOf(tw)} `))).textContent;
+  };
+  for (const tw of counts) assert.equal(tw.pos, 2, 'the count tween starts with the card, so it writes the start value from the first frame');
+  assert.equal(shown(counts[0], 2), '0.0');
+  assert.equal(shown(counts[0], 2.05), '0.0');
+  assert.equal(shown(counts[0], 2.2), '0.0', 'holds at the start value while the card comes in');
+  const mid = Number(shown(counts[0], 2.6));
+  assert.ok(mid > 0 && mid < 11.3, `rising (${mid})`);
+  assert.equal(shown(counts[0], 4), '11.3');
+  assert.equal(shown(counts[1], 2.05), '0');
+  assert.equal(shown(counts[1], 4.5), '4,400');
+  // Numbers never get narrower glyphs than the final one: tabular digits, width locked by the fit step.
+  const css = readFileSync(LF_CSS, 'utf8');
+  assert.match(css, /\.lf-num-v\s*\{[^}]*display:\s*inline-block[^}]*font-variant-numeric:\s*tabular-nums/);
 });
 
 test('copy is escaped in every lf card', () => {
