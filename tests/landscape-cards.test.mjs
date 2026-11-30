@@ -168,10 +168,13 @@ test('positions: name corner places lf-name, lf-price and lf-correction; chapter
   for (const corner of ['bl', 'br', 'tl', 'tr']) {
     const look = { ...LOOKS.a, positions: { ...LOOKS.a.positions, name: corner } };
     assert.equal(at('lf-name', look), corner);
-    // Price and correction sit on the same side, in the other vertical corner, so they never cover the name.
+    // Correction: same side, other vertical corner. Price: the corner diagonal from the name. So the
+    // three never share a corner.
     const flip = { b: 't', t: 'b' }[corner[0]] + corner[1];
-    assert.equal(at('lf-price', look), flip);
+    const diag = { b: 't', t: 'b' }[corner[0]] + { l: 'r', r: 'l' }[corner[1]];
     assert.equal(at('lf-correction', look), flip);
+    assert.equal(at('lf-price', look), diag);
+    assert.equal(new Set([corner, flip, diag]).size, 3);
     // The spec panel takes the other side.
     assert.equal(at('lf-spec', look), corner[1] === 'l' ? 'right' : 'left');
   }
@@ -196,7 +199,7 @@ test('cards sit inside titleSafe: the area box is the title-safe box at any size
 test('lf-callout: labels stay inside titleSafe and lines run from each point', () => {
   const pts = [{ x: 150, y: 110, label: 'Top left', value: 'v' }, { x: 1770, y: 970, label: 'Bottom right' }, { x: 960, y: 540, label: 'Middle' }];
   const { html, js } = render('lf-callout', { points: pts });
-  const labels = [...html.matchAll(/class="lf-co-label lf-card[^"]*" style="([^"]+)"/g)].map((m) => m[1]);
+  const labels = [...html.matchAll(/class="lf-co-label lf-card[^"]*" data-lf-fit style="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(labels.length, 3);
   for (const s of labels) {
     const n = (k) => { const m = new RegExp(`(?:^|;)${k}:(-?\\d+)px`).exec(s); return m ? Number(m[1]) : null; };
@@ -220,11 +223,84 @@ test('lf-bignum counts up to each value in the brand locale', () => {
   assert.match(html, /Battery/);
 });
 
-test('copy is escaped', () => {
-  const { html } = render('lf-name', { text: '<b>"Hi"</b>', sub: 'a & b' });
-  assert.doesNotMatch(html, /<b>/);
-  assert.match(html, /&lt;b&gt;&quot;Hi&quot;/);
-  assert.match(html, /a &amp; b/);
+test('copy is escaped in every lf card', () => {
+  const bad = '<i>&"\'';
+  const props = {
+    'lf-name': { text: bad, sub: bad },
+    'lf-callout': { points: [{ x: 640, y: 560, label: bad, value: bad }] },
+    'lf-chapter': { index: 1, total: 2, title: bad, label: bad },
+    'lf-bignum': { items: [{ value: 3, unit: bad, label: bad }] },
+    'lf-spec': { title: bad, rows: [{ k: bad, v: bad }] },
+    'lf-compare': { left: { title: bad, rows: [bad] }, right: { title: bad, rows: [bad] } },
+    'lf-correction': { text: bad, note: bad, label: bad },
+    'lf-price': { value: bad, source: bad, label: bad },
+    'lf-skip': { label: bad },
+    'lf-endscreen': { title: bad },
+  };
+  for (const name of LF_NAMES) {
+    assert.equal(errsFor(name, props[name]), '', name);
+    const { html } = render(name, props[name]);
+    assert.doesNotMatch(html, /<i>/, name);
+    assert.doesNotMatch(html, /&"/, name);
+    assert.match(html, /&lt;i&gt;&amp;&quot;&#39;/, name);
+  }
+});
+
+test('absurdly long text is refused with a plain message naming the limit', () => {
+  const long = (n) => 'x'.repeat(n);
+  const cases = [
+    ['lf-chapter', { index: 1, total: 2, title: long(61) }, /That chapter title is long \(61 characters\): keep it to 60 characters or fewer so it fits on screen\./],
+    ['lf-name', { text: long(41) }, /That name is long \(41 characters\): keep it to 40/],
+    ['lf-name', { text: 'A', sub: long(61) }, /That line under the name is long \(61 characters\): keep it to 60/],
+    ['lf-callout', { points: [{ x: 640, y: 560, label: long(33) }] }, /That callout label \(point 1\) is long \(33 characters\): keep it to 32/],
+    ['lf-callout', { points: [{ x: 640, y: 560, label: 'a', value: long(17) }] }, /That callout value \(point 1\) is long/],
+    ['lf-spec', { rows: [{ k: 'a', v: long(29) }] }, /That spec value \(row 1\) is long \(29 characters\): keep it to 28/],
+    ['lf-spec', { rows: [{ k: long(25), v: 'b' }] }, /That spec label \(row 1\) is long/],
+    ['lf-compare', { left: { title: long(29), rows: ['1'] }, right: { title: 'B', rows: ['2'] } }, /That left column title is long/],
+    ['lf-compare', { left: { title: 'A', rows: [long(41)] }, right: { title: 'B', rows: ['2'] } }, /That left column row 1 is long/],
+    ['lf-correction', { text: long(81) }, /That correction is long \(81 characters\): keep it to 80/],
+    ['lf-price', { value: long(17) }, /That price is long/],
+    ['lf-price', { value: '$1', source: long(41) }, /That source is long/],
+    ['lf-skip', { label: long(41) }, /That time-skip wording is long/],
+    ['lf-endscreen', { title: long(51) }, /That end-screen title is long/],
+    ['lf-bignum', { items: [{ value: 1, unit: long(9) }] }, /That unit \(number 1\) is long/],
+    ['lf-bignum', { items: [{ value: 1, label: long(31) }] }, /That label \(number 1\) is long/],
+    ['lf-bignum', { items: [{ value: 12345678901 }] }, /That number \(number 1\) is long/],
+  ];
+  for (const [name, props, re] of cases) assert.match(errsFor(name, props), re, `${name} ${JSON.stringify(props)}`);
+  // Right at the limit is fine.
+  assert.equal(errsFor('lf-chapter', { index: 1, total: 2, title: long(60) }), '');
+});
+
+test('lf-callout point limits follow the timeline title-safe box, not fixed numbers', () => {
+  const custom = { x: 200, y: 100, w: 1520, h: 880 }; // canvas px at 1920
+  const T = (pts, zones) => landscapeT([{ component: 'lf-callout', start: 0, end: 3, props: { points: pts } }], zones ? { zones } : {});
+  const errs = (pts, zones) => validateTimeline(T(pts, zones), COMPONENTS).join('\n');
+  assert.equal(errs([{ x: 150, y: 120, label: 'a' }]), '', 'inside the default box');
+  assert.match(errs([{ x: 150, y: 120, label: 'a' }], { titleSafe: custom }), /points\[0\]\.x must be a number from 240 to 1680.*got 150/);
+  assert.match(errs([{ x: 900, y: 120, label: 'a' }], { titleSafe: custom }), /points\[0\]\.y must be a number from 140 to 940.*got 120/);
+  // At 4K the box is in 4K px but points stay on the 1920 frame: the limits are the same numbers.
+  const T4 = normalizeTimeline({ orientation: 'landscape', width: 3840, duration: 5, items: [{ component: 'lf-callout', start: 0, end: 3, props: { points: [{ x: 1790, y: 500, label: 'a' }] } }] }, brandWith(LOOKS.a));
+  assert.match(validateTimeline(T4, COMPONENTS).join('\n'), /from 136 to 1784/);
+});
+
+test('fit: every lf text box is measured in the page and scaled down instead of clipped or spilling', async () => {
+  for (const name of LF_NAMES) {
+    assert.match(render(name).html, /data-lf-fit/, `${name} has a fit box`);
+  }
+  const css = readFileSync(LF_CSS, 'utf8');
+  for (const m of css.matchAll(/font-size:\s*([^;}]+)/g)) assert.match(m[1], /^calc\(\d+px \* var\(--lf-fit, 1\)\)$/, m[0]);
+  // The fit script is added once to landscape pages only.
+  const tl = join(tmpdir(), 'timeline.json');
+  writeFileSync(tl, JSON.stringify(allCardsTimeline(3)));
+  const out = join(tmpdir(), 'index.html');
+  assert.deepEqual((await build({ timeline: tl, brand: lookBrandFile(LOOKS.a), bg: 'transparent', out })).errors, []);
+  const page = readFileSync(out, 'utf8');
+  assert.equal((page.match(/function __lfFit/g) ?? []).length, 1);
+  assert.match(page, /document\.fonts\.ready\.then\(__lfFit\)/);
+  const vout = join(tmpdir(), 'index.html');
+  assert.deepEqual((await build({ timeline: join(ROOT, 'kit', 'examples', 'text-cards.json'), bg: 'key', out: vout })).errors, []);
+  assert.doesNotMatch(readFileSync(vout, 'utf8'), /__lfFit/);
 });
 
 test('build: every lf card in one landscape timeline, for both looks, with landscape.css loaded once', async () => {

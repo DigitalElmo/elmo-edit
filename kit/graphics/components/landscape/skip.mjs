@@ -1,8 +1,8 @@
 // Long-form time-skip card: a small clock that spins once and the skip wording, centred.
 // props: label (the wording, e.g. "20 minutes later"; the cards step passes the saved wording;
-// default "Later").
+// default "Later"; up to 40 characters).
 // Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
-import { lfBase, area, card, motion } from './look.mjs';
+import { lfBase, area, card, motion, capText } from './look.mjs';
 
 export default {
   name: 'lf-skip',
@@ -11,6 +11,7 @@ export default {
   track: 4,
   requires: [],
   defaults: { label: 'Later' },
+  validate: (p) => capText(p.label, 40, 'That time-skip wording'),
   render(item, ctx) {
     const { props: p, start, end } = item;
     const { esc, sel, q } = ctx;

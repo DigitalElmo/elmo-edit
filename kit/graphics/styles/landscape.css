@@ -2,7 +2,9 @@
    Authored on the 1920-wide design grid: build.mjs multiplies every px value here by K = width / 1920.
    Colours, fonts, radius, border and blur come only from the brand's long-form look variables:
    --lf-bg --lf-bg-solid --lf-ink --lf-accent --lf-panel-bg, --lf-font-display/body/mono,
-   --lf-weight-display/body/body-strong/mono, --lf-radius --lf-border --lf-blur (already canvas px). */
+   --lf-weight-display/body/body-strong/mono, --lf-radius --lf-border --lf-blur (already canvas px).
+   Every font size is multiplied by --lf-fit (1 by default), which the page's fit step lowers on a box
+   whose text would overflow it, so long text shrinks instead of being cut off or spilling out. */
 
 /* Placement: the title-safe box (set inline), padded so a card's glow stays inside it. */
 .lf-area { position: absolute; display: flex; box-sizing: border-box; pointer-events: none; }
@@ -17,9 +19,9 @@
 
 /* The panel. Shape comes from the look: box, pill, bar or none. */
 .lf-card {
-  position: relative; max-width: 100%; max-height: 100%; overflow: hidden;
+  position: relative; min-width: 0; max-width: 100%; max-height: 100%; overflow: hidden;
   color: var(--lf-ink); font-family: var(--lf-font-body); font-weight: var(--lf-weight-body);
-  font-size: 30px; line-height: 1.15; padding: 30px 44px;
+  font-size: calc(30px * var(--lf-fit, 1)); line-height: 1.15; padding: 30px 44px;
 }
 .lf-shape-box, .lf-shape-pill, .lf-shape-bar {
   background: var(--lf-panel-bg);
@@ -38,14 +40,14 @@
   text-shadow: 0 2px var(--lf-blur) color-mix(in srgb, var(--lf-bg) 85%, transparent); }
 
 /* Shared text parts */
-.lf-title { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: 60px; line-height: 1.02; letter-spacing: -0.01em; }
-.lf-title-s { font-size: 44px; }
-.lf-title-l { font-size: 84px; }
-.lf-title-xl { font-size: 112px; line-height: 0.96; }
-.lf-sub { font-size: 28px; margin-top: 10px; color: color-mix(in srgb, var(--lf-ink) 80%, transparent); }
-.lf-kicker { font-family: var(--lf-font-mono); font-weight: var(--lf-weight-mono); font-size: 22px; line-height: 1;
+.lf-title { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: calc(60px * var(--lf-fit, 1)); line-height: 1.02; letter-spacing: -0.01em; }
+.lf-title-s { font-size: calc(44px * var(--lf-fit, 1)); }
+.lf-title-l { font-size: calc(84px * var(--lf-fit, 1)); }
+.lf-title-xl { font-size: calc(112px * var(--lf-fit, 1)); line-height: 0.96; }
+.lf-sub { font-size: calc(28px * var(--lf-fit, 1)); margin-top: 10px; color: color-mix(in srgb, var(--lf-ink) 80%, transparent); }
+.lf-kicker { font-family: var(--lf-font-mono); font-weight: var(--lf-weight-mono); font-size: calc(22px * var(--lf-fit, 1)); line-height: 1;
   letter-spacing: 0.14em; text-transform: uppercase; color: var(--lf-accent); margin-bottom: 14px; }
-.lf-src { font-family: var(--lf-font-mono); font-weight: var(--lf-weight-mono); font-size: 20px; letter-spacing: 0.12em;
+.lf-src { font-family: var(--lf-font-mono); font-weight: var(--lf-weight-mono); font-size: calc(20px * var(--lf-fit, 1)); letter-spacing: 0.12em;
   text-transform: uppercase; margin-top: 10px; color: color-mix(in srgb, var(--lf-ink) 70%, transparent); }
 
 /* lf-name */
@@ -55,7 +57,7 @@
 .lf-shape-bar .lf-rule { display: none; }
 
 /* lf-chapter */
-.lf-chapter .lf-kicker { font-size: 26px; margin-bottom: 18px; }
+.lf-chapter .lf-kicker { font-size: calc(26px * var(--lf-fit, 1)); margin-bottom: 18px; }
 .lf-steps { display: flex; gap: 10px; margin-top: 28px; }
 .lf-at-centre .lf-steps { justify-content: center; }
 .lf-step { width: 54px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--lf-ink) 25%, transparent); }
@@ -64,9 +66,9 @@
 /* lf-bignum */
 .lf-nums { display: flex; gap: 120px; justify-content: center; }
 .lf-num-line { display: flex; align-items: baseline; justify-content: center; gap: 12px; }
-.lf-num-v { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: 180px; line-height: 0.9; letter-spacing: -0.03em; }
-.lf-num-u { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: 64px; color: var(--lf-accent); }
-.lf-num-l { font-family: var(--lf-font-mono); font-weight: var(--lf-weight-mono); font-size: 24px; letter-spacing: 0.14em;
+.lf-num-v { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: calc(180px * var(--lf-fit, 1)); line-height: 0.9; letter-spacing: -0.03em; }
+.lf-num-u { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: calc(64px * var(--lf-fit, 1)); color: var(--lf-accent); }
+.lf-num-l { font-family: var(--lf-font-mono); font-weight: var(--lf-weight-mono); font-size: calc(24px * var(--lf-fit, 1)); letter-spacing: 0.14em;
   text-transform: uppercase; margin-top: 18px; color: color-mix(in srgb, var(--lf-ink) 75%, transparent); }
 
 /* lf-spec */
@@ -76,22 +78,22 @@
 .lf-row { display: flex; align-items: baseline; justify-content: space-between; gap: 32px; padding: 16px 0;
   border-bottom: 2px solid color-mix(in srgb, var(--lf-ink) 18%, transparent); }
 .lf-row:last-child { border-bottom: 0; }
-.lf-k { font-family: var(--lf-font-mono); font-weight: var(--lf-weight-mono); font-size: 22px; letter-spacing: 0.12em;
+.lf-k { font-family: var(--lf-font-mono); font-weight: var(--lf-weight-mono); font-size: calc(22px * var(--lf-fit, 1)); letter-spacing: 0.12em;
   text-transform: uppercase; color: color-mix(in srgb, var(--lf-ink) 70%, transparent); }
-.lf-v { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: 40px; text-align: right; }
+.lf-v { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: calc(40px * var(--lf-fit, 1)); text-align: right; }
 
 /* lf-compare */
 .lf-cols { display: flex; align-items: stretch; gap: 56px; }
 .lf-col { width: 600px; text-align: left; }
-.lf-col-t { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: 48px; margin-bottom: 14px; }
+.lf-col-t { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: calc(48px * var(--lf-fit, 1)); margin-bottom: 14px; }
 .lf-col-b .lf-col-t { color: var(--lf-accent); }
-.lf-cell { font-weight: var(--lf-weight-body-strong); font-size: 34px; padding: 14px 0;
+.lf-cell { font-weight: var(--lf-weight-body-strong); font-size: calc(34px * var(--lf-fit, 1)); padding: 14px 0;
   border-top: 2px solid color-mix(in srgb, var(--lf-ink) 18%, transparent); }
 .lf-col-a .lf-cell { color: color-mix(in srgb, var(--lf-ink) 72%, transparent); }
 .lf-divider { flex: none; width: 4px; border-radius: 2px; background: var(--lf-accent); }
 
 /* lf-price */
-.lf-price-v { font-size: 72px; }
+.lf-price-v { font-size: calc(72px * var(--lf-fit, 1)); }
 
 /* lf-skip */
 .lf-skip { display: flex; align-items: center; gap: 32px; }
@@ -109,13 +111,13 @@
 .lf-co-ring { fill: none; stroke: var(--lf-accent); stroke-width: 3px; stroke-opacity: 0.5; }
 .lf-card.lf-co-label { position: absolute; padding: 18px 30px; text-align: left; }
 .lf-card.lf-co-end { text-align: right; }
-.lf-co-l { font-weight: var(--lf-weight-body-strong); font-size: 30px; }
-.lf-co-v { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: 52px; color: var(--lf-accent); margin-top: 6px; }
+.lf-co-l { font-weight: var(--lf-weight-body-strong); font-size: calc(30px * var(--lf-fit, 1)); }
+.lf-co-v { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: calc(52px * var(--lf-fit, 1)); color: var(--lf-accent); margin-top: 6px; }
 
 /* lf-endscreen: the background is solid from its first frame to its last. */
 .lf-end-bg { position: absolute; inset: 0; background: var(--lf-bg-solid); }
-.lf-end { display: flex; flex-direction: column; align-items: center; gap: 48px; color: var(--lf-ink); }
-.lf-end-title { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: 72px; line-height: 1; }
+.lf-end { min-width: 0; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; align-items: center; gap: 48px; color: var(--lf-ink); }
+.lf-end-title { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: calc(72px * var(--lf-fit, 1)); line-height: 1; }
 .lf-end-row { display: flex; align-items: center; gap: 56px; }
 .lf-end-box { flex: none; border: max(var(--lf-border), 3px) dashed color-mix(in srgb, var(--lf-ink) 45%, transparent);
   border-radius: var(--lf-radius); background: color-mix(in srgb, var(--lf-ink) 6%, transparent); }

@@ -80,3 +80,40 @@ test('the two looks really place cards differently (name corner bl vs tr, chapte
   const [cx] = mid(boxes.b['lf-chapter']);
   assert.ok(Math.abs(cx - 960) < 40, `look b chapter centred (${cx})`);
 });
+
+// Text at (or near) every length cap, on a look with no panel (shape "none" does not clip, so any text
+// the fit step failed to shrink would spill out of the title-safe box and show in the bounding box).
+const LONG = [
+  { component: 'lf-chapter', props: { index: 12, total: 12, title: 'Why the hinge on this phone matters more than the camera bum' } },
+  { component: 'lf-callout', props: { points: [
+    { x: 1780, y: 110, label: 'Hinge strength under daily use x', value: '0.4 mm each way' },
+    { x: 140, y: 980, label: 'The crease you can feel at night', value: '1,234,567 g' },
+  ] } },
+  { component: 'lf-spec', props: { title: 'Everything we measured on the bench ok', rows: Array.from({ length: 6 }, (_, i) => ({ k: `Measured thing number ${i + 1}`, v: 'A very long value text here' })) } },
+  { component: 'lf-name', props: { text: 'Abdul El Mir from Western Sydney Reviews', sub: 'Tech reviewer and long-suffering phone collector in Sydney' } },
+  { component: 'lf-correction', props: { text: 'It weighs two hundred and thirty nine grams, not two hundred and ninety three', note: 'I misread the number on the side of the box during the first unboxing take' } },
+  { component: 'lf-compare', props: {
+    left: { title: 'Last year phone with a name', rows: Array.from({ length: 6 }, () => 'A row of comparison text that is long ok') },
+    right: { title: 'This year phone with a name', rows: Array.from({ length: 6 }, () => 'A row of comparison text that is long ok') },
+  } },
+  { component: 'lf-bignum', props: { items: [{ value: 1234567.89, unit: 'kilowatt', label: 'A label that is thirty chars x' }, { value: 9876543.21, unit: 'kilowatt', label: 'A label that is thirty chars x' }] } },
+  { component: 'lf-price', props: { value: '$12,345,678.99 A', source: 'A source name that is forty characters x', label: 'Price heading twenty' } },
+  { component: 'lf-skip', props: { label: 'Twenty seven very long minutes later ok' } },
+];
+
+test('long text shrinks to fit: every card stays inside titleSafe on a no-panel look', { timeout: 600_000 }, async () => {
+  const look = { ...LOOKS.b, panel: { shape: 'none', radius: 0, border: 0, blur: 12 }, motion: 'fade', positions: { name: 'br', chapter: 'left' } };
+  const dir = join(tmpdir(), 'lf long text');
+  mkdirSync(dir, { recursive: true });
+  const tl = join(dir, 'timeline.json');
+  const items = LONG.map((it, i) => ({ ...it, start: i * EACH, end: (i + 1) * EACH }));
+  writeFileSync(tl, JSON.stringify({ orientation: 'landscape', duration: items.length * EACH, items }));
+  const r = await build({ timeline: tl, brand: lookBrandFile(look), bg: 'transparent', out: join(dir, 'index.html') });
+  assert.deepEqual(r.errors, []);
+  const shots = await snapshots(dir, items.map((_, i) => i * EACH + 1.5));
+  for (const [i, it] of items.entries()) {
+    const b = bbox(await readRgba(shots[i]));
+    assert.ok(b, `${it.component} drew something`);
+    assert.ok(b.x0 >= TS.x0 && b.y0 >= TS.y0 && b.x1 <= TS.x1 && b.y1 <= TS.y1, `${it.component} ${JSON.stringify(b)} inside titleSafe ${JSON.stringify(TS)}`);
+  }
+});

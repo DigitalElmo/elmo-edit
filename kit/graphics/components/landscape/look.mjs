@@ -37,14 +37,29 @@ ${inner}
 
 // The card panel: shape from the look (box, pill, bar or none). `short` marks one-line cards, where
 // a pill becomes fully round.
+// data-lf-fit marks it for the fit step (LF_FIT_JS): text that would overflow is scaled down.
 export function card(ctx, cls, inner, { short = false, style = '' } = {}) {
-  return `<div class="lf-card lf-shape-${ctx.look.panel.shape} ${cls}${short ? ' lf-short' : ''}"${style ? ` style="${style}"` : ''}>${inner}</div>`;
+  return `<div class="lf-card lf-shape-${ctx.look.panel.shape} ${cls}${short ? ' lf-short' : ''}" data-lf-fit${style ? ` style="${style}"` : ''}>${inner}</div>`;
 }
 
-// The corner for lf-name (the look's name position, or props.corner).
+// The fit step, added once to every page with an lf card (build.mjs). Each [data-lf-fit] box is
+// measured in the page; while its content is wider or taller than the box, --lf-fit (which every lf
+// font size is multiplied by, see landscape.css) steps down, to a floor of 0.3. So long text shrinks
+// instead of being cut off or spilling out of the title-safe box. Layout sizes (scrollWidth,
+// clientWidth) ignore GSAP transforms, so the entry tweens never fool it. It runs when the page loads
+// and again once the fonts are in (the fonts change the text's size).
+export const LF_FIT_JS = `function __lfFit(){document.querySelectorAll('[data-lf-fit]').forEach(function(el){var s=1;el.style.setProperty('--lf-fit','1');var over=function(){return el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1;};while(over()&&s>0.3){s=Math.round((s-0.03)*100)/100;el.style.setProperty('--lf-fit',String(s));}});}
+__lfFit();
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(__lfFit);`;
+
+// Corner rule, so the three corner cards never share a corner:
+//   lf-name       the look's name corner (positions.name)
+//   lf-correction same side as the name, the other vertical corner
+//   lf-price      the corner diagonal from the name
+// props.corner overrides any of them for one card.
 export const nameCorner = (ctx, p) => p.corner ?? ctx.look.positions.name;
-// Price and correction: same side as the name, other vertical corner, so they never cover it.
 export const flipCorner = (corner) => ({ b: 't', t: 'b' })[corner[0]] + corner[1];
+export const diagonalCorner = (corner) => flipCorner(corner)[0] + ({ l: 'r', r: 'l' })[corner[1]];
 // The side opposite the name (spec panel), or props.side.
 export const otherSide = (ctx, p) => p.side ?? (ctx.look.positions.name[1] === 'l' ? 'right' : 'left');
 // Which way a card enters from, for slide: the side it sits on.
@@ -125,6 +140,13 @@ export const decimalsOf = (v) => (String(v).split('.')[1] || '').length;
 export const formatNum = (v, decimals, locale) => Number(v).toLocaleString(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 
 // --- prop checks -----------------------------------------------------------------------------
+
+// Length caps: past these a card can't stay readable even after the fit step, so validation stops it.
+export function capText(v, max, what) {
+  if (v == null) return [];
+  const n = [...String(v)].length;
+  return n > max ? [`${what} is long (${n} characters): keep it to ${max} characters or fewer so it fits on screen.`] : [];
+}
 
 export const isText = (v) => (typeof v === 'string' && v.trim() !== '') || Number.isFinite(v);
 

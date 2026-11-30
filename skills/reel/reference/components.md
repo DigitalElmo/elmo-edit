@@ -451,7 +451,8 @@ Long-form name lower third: a name and an optional line under it, in the look's 
 ```text
 Long-form name / host lower third. Sits in the look's name corner (positions.name) inside the
 title-safe box; props.corner (bl br tl tr) overrides it for one card.
-props: text (the name), sub (a line under it, e.g. what they do), corner.
+props: text (the name, up to 40 characters), sub (a line under it, e.g. what they do, up to 60), corner.
+Corner rule shared with lf-correction and lf-price: see look.mjs (they never share a corner).
 Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
 ```
 
@@ -468,8 +469,9 @@ Long-form callout: up to three dots on the picture with lines out to labels and 
 Long-form callout: up to three pointer labels, each a dot on the thing (x, y), a line drawn out to
 a label with an optional value. Labels go towards the middle of the frame and above the dot (below
 when there is no room), always inside the title-safe box. Points appear one after another.
-props: points (1 to 3 of { x, y, label, value }). x and y are positions on the 1920x1080 frame (the
-kit scales them for 4K), kept 40 px inside the title-safe box: x 136 to 1784, y 94 to 986.
+props: points (1 to 3 of { x, y, label (up to 32 characters), value (up to 16) }). x and y are
+positions on the 1920x1080 frame (the kit scales them for 4K), kept 40 px inside the timeline's
+title-safe box: with the standard box, x 136 to 1784 and y 94 to 986.
 Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
 ```
 
@@ -485,7 +487,8 @@ Long-form chapter card: chapter number of total, the title and progress steps.
 ```text
 Long-form chapter card: "Chapter 02 / 05", the chapter title and a row of progress steps (when there
 are 12 chapters or fewer). Left or centred by the look (positions.chapter).
-props: index, total (whole numbers, index <= total), title, label (default "Chapter").
+props: index, total (whole numbers, index <= total, up to 99), title (up to 60 characters), label
+(default "Chapter", up to 20).
 Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
 ```
 
@@ -501,7 +504,7 @@ Long-form big numbers: one or two values that count up, each with a unit and a l
 ```text
 Long-form big number card: one or two numbers that count up side by side, each with a unit and a
 label, centred. Numbers are shown in the brand locale with the decimals written in the value.
-props: items (1 or 2 of { value (a number), unit, label }).
+props: items (1 or 2 of { value (a number, up to 10 characters as written), unit (up to 8), label (up to 30) }).
 Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
 ```
 
@@ -517,7 +520,7 @@ Long-form spec sheet: up to six label and value rows with an optional title.
 ```text
 Long-form spec rows: an optional title and up to six label / value rows, on the side away from the
 look's name corner (props.side "left" or "right" overrides), vertically centred.
-props: rows (1 to 6 of { k (label), v (value) }), title, side.
+props: rows (1 to 6 of { k (label, up to 24 characters), v (value, up to 28) }), title (up to 40), side.
 Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
 ```
 
@@ -533,7 +536,7 @@ Long-form compare: two titled columns of up to six rows, side by side.
 ```text
 Long-form side-by-side compare: two columns, each with a title and up to six rows, centred. The
 right-hand title takes the look's accent colour.
-props: left, right (each { title, rows: 1 to 6 short texts }).
+props: left, right (each { title (up to 28 characters), rows: 1 to 6 short texts (up to 40 each) }).
 Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
 ```
 
@@ -547,9 +550,11 @@ Long-form correction pill: a small heading, the corrected fact and an optional n
 - Track: 7
 
 ```text
-Long-form correction pill: puts a mistake right on screen. Same side as the look's name corner,
-in the other vertical corner, so it never covers a name card; props.corner (bl br tl tr) overrides.
-props: text (the right fact), note (small line under it), label (small heading, default "Correction"), corner.
+Long-form correction pill: puts a mistake right on screen. Same side as the look's name corner, in
+the other vertical corner (lf-price takes the diagonal corner), so it never covers a name or price
+card; props.corner (bl br tl tr) overrides.
+props: text (the right fact, up to 80 characters), note (small line under it, up to 80), label (small
+heading, default "Correction", up to 20), corner.
 Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
 ```
 
@@ -563,10 +568,11 @@ Long-form price pill: the price and where it comes from.
 - Track: 7
 
 ```text
-Long-form price / source pill. Same side as the look's name corner, in the other vertical corner,
-so it never covers a name card; props.corner (bl br tl tr) overrides.
-props: value (the price as written, e.g. "$2,999"), source (where it is from), label (small
-heading above, default none), corner.
+Long-form price / source pill. Sits in the corner diagonal from the look's name corner (lf-correction
+takes the same side as the name), so it never covers a name or correction card; props.corner
+(bl br tl tr) overrides.
+props: value (the price as written, e.g. "$2,999", up to 16 characters), source (where it is from,
+up to 40), label (small heading above, default none, up to 20), corner.
 Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
 ```
 
@@ -582,7 +588,7 @@ Long-form time-skip card: a spinning clock and wording such as "20 minutes later
 ```text
 Long-form time-skip card: a small clock that spins once and the skip wording, centred.
 props: label (the wording, e.g. "20 minutes later"; the cards step passes the saved wording;
-default "Later").
+default "Later"; up to 40 characters).
 Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
 ```
 
@@ -600,6 +606,6 @@ Long-form end screen: fills the whole frame with the look's background (solid fr
 so YouTube's end-screen elements sit on an opaque picture), with two 16:9 boxes, each a third of the
 frame wide, and a subscribe circle laid out inside the title-safe box. The boxes are outlines for
 YouTube's video elements to sit on. It stays to its last frame.
-props: title (optional line above the boxes, e.g. "Watch next").
+props: title (optional line above the boxes, e.g. "Watch next", up to 50 characters).
 Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
 ```

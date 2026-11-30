@@ -25,6 +25,7 @@ import { esc, jsLiteral, makeIcons, placeholderBox, mediaHtml, wrapItem, renderP
 import { colorVar } from './engine/colors.mjs';
 import { isSplit, panelHeight, panelParts, placeInPanel } from './engine/split.mjs';
 import { COMPONENTS } from './components/index.mjs';
+import { LF_FIT_JS } from './components/landscape/look.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SOLID_BG = ['paper', 'primary', 'ink']; // solid brand colours (carousels)
@@ -200,6 +201,8 @@ export async function build({ timeline, words, brand: brandArg, bg, out, only, c
   }
 
   htmlParts.unshift(...panelHtml);
+  // Landscape cards: the fit step that shrinks text which would overflow its box (once per page).
+  if (drawn.some((it) => COMPONENTS[it.component]?.orientation === 'landscape')) jsParts.unshift(LF_FIT_JS);
   const wordList = wordsPath ? wordsFrom(readJson(wordsPath, 'words')) : [];
   const noCaps = only != null || noCaptions;
   const caps = noCaps ? { html: '', js: '' } : buildCaptions(wordList, T, { q, u, esc });

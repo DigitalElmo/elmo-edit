@@ -1,8 +1,10 @@
-// Long-form correction pill: puts a mistake right on screen. Same side as the look's name corner,
-// in the other vertical corner, so it never covers a name card; props.corner (bl br tl tr) overrides.
-// props: text (the right fact), note (small line under it), label (small heading, default "Correction"), corner.
+// Long-form correction pill: puts a mistake right on screen. Same side as the look's name corner, in
+// the other vertical corner (lf-price takes the diagonal corner), so it never covers a name or price
+// card; props.corner (bl br tl tr) overrides.
+// props: text (the right fact, up to 80 characters), note (small line under it, up to 80), label (small
+// heading, default "Correction", up to 20), corner.
 // Landscape timelines only; colours, fonts, shape and motion come from the brand's long-form look.
-import { lfBase, area, card, motion, nameCorner, flipCorner, fromFor, enumProp, CORNERS } from './look.mjs';
+import { lfBase, area, card, motion, nameCorner, flipCorner, fromFor, enumProp, capText, CORNERS } from './look.mjs';
 
 export default {
   name: 'lf-correction',
@@ -11,7 +13,7 @@ export default {
   track: 7,
   requires: ['text'],
   defaults: { label: 'Correction' },
-  validate: (p) => enumProp(p, 'corner', CORNERS),
+  validate: (p) => [...enumProp(p, 'corner', CORNERS), ...capText(p.text, 80, 'That correction'), ...capText(p.note, 80, 'That note'), ...capText(p.label, 20, 'That heading')],
   render(item, ctx) {
     const { props: p, start, end } = item;
     const { esc, sel } = ctx;
