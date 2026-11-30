@@ -3,8 +3,8 @@
 // The kit ships no separator code; tools live in ~/.elmo-edit/separators/<id>/venv and are installed only after a yes.
 //
 //   node separate.mjs <wav> --out <dir> [--brand B] [--separator id]
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from '../graphics/engine/args.mjs';
@@ -57,16 +57,45 @@ function walk(dir) {
   return out;
 }
 
+const PYTHON_NAMES = ['python3.12', 'python3.11', 'python3.10', 'python3'];
+const defaultRunner = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8' });
+export const NO_PYTHON = 'Removing your voice needs Python 3.10 to 3.12. Install it with `brew install python@3.11` and run setup again.';
+
+// First python on the PATH whose version is 3.10 to 3.12 (the tools' wheels need that). runner(cmd, args) -> { status, stdout, stderr }.
+export function findPython(runner = defaultRunner) {
+  for (const name of PYTHON_NAMES) {
+    let r;
+    try { r = runner(name, ['--version']); } catch { continue; }
+    if (!r || r.error || r.status !== 0) continue;
+    const m = /Python 3\.(\d+)/.exec(`${r.stdout ?? ''}${r.stderr ?? ''}`);
+    if (m && Number(m[1]) >= 10 && Number(m[1]) <= 12) return name;
+  }
+  throw new Error(NO_PYTHON);
+}
+
+// Ready-to-run install steps: [{ say, argv }] with {python} {venv} {pip} filled in. argv only, no shell, no "~".
+export function installSteps(id, { env = process.env, platform = process.platform, python } = {}) {
+  const sep = find(id);
+  if (!sep) throw new Error(`"${id}" isn't a voice-removal tool I know.`);
+  const vars = {
+    python: python ?? findPython(),
+    venv: venvDir(id, env),
+    pip: join(venvDir(id, env), platform === 'win32' ? 'Scripts' : 'bin', platform === 'win32' ? 'pip.exe' : 'pip'),
+  };
+  return sep.install.map((s) => ({ say: s.say, argv: s.cmd ? s.cmd.map((a) => a.replace(/\{(python|venv|pip)\}/g, (_, k) => vars[k])) : null }));
+}
+
 // Runs argv with spawn (no shell), keeps only the tail of stderr, kills after timeoutMs. Never rejects.
 export function runTool(argv, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   return new Promise((res) => {
     let tail = '';
     let timedOut = false;
     let settled = false;
-    const done = (r) => { if (!settled) { settled = true; clearTimeout(timer); res({ ...r, stderr: tail, timedOut }); } };
+    const done = (r) => { if (!settled) { settled = true; if (timer) clearTimeout(timer); res({ ...r, stderr: tail, timedOut }); } };
     let child;
+    let timer;
     try { child = spawn(argv[0], argv.slice(1), { stdio: ['ignore', 'ignore', 'pipe'] }); } catch (e) { tail = e.message; return done({ code: -1 }); }
-    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
+    timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
     child.stderr.on('data', (d) => { tail = (tail + d).slice(-STDERR_CAP); });
     child.on('error', (e) => { tail += `\n${e.message}`; done({ code: -1 }); });
     child.on('close', (code) => done({ code }));
@@ -120,9 +149,9 @@ export async function separate(wav, { outDir, prefs = {}, separator, env = proce
     const args = ['-y', '-hide_banner', '-loglevel', 'error', '-nostdin'];
     for (const s of sources) args.push('-i', s);
     if (sources.length > 1) args.push('-filter_complex', `${sources.map((_, i) => `[${i}:a]`).join('')}amix=inputs=${sources.length}:normalize=0[o]`, '-map', '[o]');
-    args.push('-ar', '48000', '-c:a', 'pcm_s24le', final);
-    try { await run(args); } catch (e) {
-      rmSync(final, { force: true });
+    const tmpOut = join(work, 'result.wav');
+    args.push('-ar', '48000', '-c:a', 'pcm_s24le', tmpOut);
+    try { await run(args); renameSync(tmpOut, final); } catch (e) {
       throw new Error(`${sep.name} worked, but I couldn't save the clean sound file (${lastLines(e.message)}).`);
     }
     return final;

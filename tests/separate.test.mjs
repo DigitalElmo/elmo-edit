@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { commands } from '../kit/tools/elmo.mjs';
-import { separate, separatorStatus, fillCommand, loadSeparators, NONE_CHOSEN } from '../kit/tools/separate.mjs';
+import { separate, separatorStatus, findPython, installSteps, NO_PYTHON, fillCommand, loadSeparators, NONE_CHOSEN } from '../kit/tools/separate.mjs';
 
 const base = mkdtempSync(join(tmpdir(), "sep tést it's "));
 process.on('exit', () => rmSync(base, { recursive: true, force: true }));
@@ -33,7 +33,7 @@ else if(mode!=='none'){`;
 const demucs = `${gen}
 const a=process.argv; const out=a[a.indexOf('-o')+1]; const inp=a.at(-1);
 const stem=require('path').basename(inp).replace(/\\.[^.]+$/,'');
-const d=require('path').join(out,'htdemucs_ft',stem); mkdirSync(d,{recursive:true});
+const d=process.env.FAKE_LAYOUT==='real'?require('path').join(out,stem):require('path').join(out,'htdemucs_ft',stem); mkdirSync(d,{recursive:true});
 sine(d+'/drums.wav',200);sine(d+'/bass.wav',300);sine(d+'/other.wav',400);sine(d+'/vocals.wav',1000);}`;
 const asep = `${gen}
 const a=process.argv; const out=a[a.indexOf('--output_dir')+1];
@@ -54,7 +54,7 @@ test('command template fills {in} and {outDir} with quoted paths (argv, no shell
   const argv = fillCommand(t, { bin: '/b i/n', in: "/a b/it's é.wav", outDir: '/o u/t', modelDir: '/m', stem: 's' });
   assert.deepEqual(argv, ['/b i/n', '-n', 'htdemucs_ft', '-o', '/o u/t', "/a b/it's é.wav"]);
   const as = loadSeparators().find((s) => s.id === 'audio-separator').command;
-  assert.ok(fillCommand(as, { bin: 'x', in: 'i', outDir: 'o', modelDir: 'm', stem: 'ab' }).includes('{"Instrumental":"ab-instrumental"}'));
+  assert.ok(fillCommand(as, { bin: 'x', in: 'i', outDir: 'o', modelDir: 'm', stem: 'ab' }).includes('{"Instrumental":"separated-instrumental"}'));
 });
 
 test('presets are well formed', () => {
@@ -136,4 +136,41 @@ test('real demucs-mlx (only if installed)', { skip: !existsSync(real) }, async (
   delete process.env.FAKE_MODE;
   const f = await separate(input, { outDir: join(base, 'real'), separator: 'demucs-mlx', env: { ...process.env } });
   assert.equal(probe(f).sample_rate, '48000');
+});
+
+test('demucs-mlx real layout (<outDir>/<stem>/drums.wav, no model folder) works', async () => {
+  process.env.FAKE_MODE = 'ok'; process.env.FAKE_LAYOUT = 'real';
+  try {
+    const f = await separate(input, { outDir: join(base, 'o10'), separator: 'demucs-mlx', env });
+    assert.equal(probe(f).sample_rate, '48000');
+  } finally { delete process.env.FAKE_LAYOUT; }
+});
+
+test('a failed run never deletes an earlier good result', async () => {
+  process.env.FAKE_MODE = 'ok';
+  const out = join(base, 'o11');
+  const f = await separate(input, { outDir: out, separator: 'demucs-mlx', env });
+  const before = readFileSync(f);
+  process.env.FAKE_MODE = 'fail';
+  await assert.rejects(separate(input, { outDir: out, separator: 'demucs-mlx', env }));
+  assert.deepEqual(readFileSync(f), before);
+});
+
+test('findPython picks the first 3.10-3.12 python, else plain error', () => {
+  const mk = (map) => (cmd) => (cmd in map ? { status: 0, stdout: `Python ${map[cmd]}\n`, stderr: '' } : { status: 1, stdout: '', stderr: '' });
+  assert.equal(findPython(mk({ 'python3.12': '3.12.1', python3: '3.11.0' })), 'python3.12');
+  assert.equal(findPython(mk({ 'python3.11': '3.11.9' })), 'python3.11');
+  assert.throws(() => findPython(mk({ python3: '3.13.0', 'python3.12': '3.9.1' })), (e) => e.message === NO_PYTHON);
+  assert.throws(() => findPython(() => { throw new Error('no'); }), /Python 3\.10 to 3\.12/);
+});
+
+test('installSteps gives ready argv with no placeholders and no ~', () => {
+  const steps = installSteps('demucs-mlx', { env: { ELMO_SEPARATORS_HOME: '/h o/m e' }, platform: 'darwin', python: 'python3.11' });
+  assert.deepEqual(steps[0].argv, ['python3.11', '-m', 'venv', '/h o/m e/demucs-mlx/venv']);
+  assert.deepEqual(steps[1].argv, ['/h o/m e/demucs-mlx/venv/bin/pip', 'install', 'demucs-mlx']);
+  assert.equal(steps[2].argv, null);
+  const win = installSteps('audio-separator', { env: { ELMO_SEPARATORS_HOME: 'C:/s' }, platform: 'win32', python: 'python' });
+  assert.match(win[1].argv[0], /Scripts\/pip\.exe$/);
+  assert.ok(!JSON.stringify(steps.map((s) => s.argv)).match(/[{}~]/));
+  assert.deepEqual(loadSeparators().find((s) => s.id === 'audio-separator').platforms, ['darwin', 'linux']);
 });
