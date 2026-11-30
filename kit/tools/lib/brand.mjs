@@ -286,9 +286,10 @@ const cssString = (s) => `'${String(s).replace(/[\\']/g, '\\$&')}'`;
 
 // CSS custom properties and @font-face rules for a page. K scales design px to canvas px.
 // orientation 'landscape' (K = width / 1920) also emits the long-form look as --lf-* variables, sets
-// --safe-l / --safe-w to the title-safe box and bundles the look's fonts; it throws NO_LOOK_MESSAGE
+// --safe-l / --safe-w to the title-safe box (titleSafe: the timeline's box in canvas px, used as written;
+// default LANDSCAPE.titleSafe scaled by K) and bundles the look's fonts; it throws NO_LOOK_MESSAGE
 // when the brand has no look. Any other orientation is the vertical output, unchanged.
-export function brandCss(brand, { K = 1, orientation } = {}) {
+export function brandCss(brand, { K = 1, orientation, titleSafe } = {}) {
   const landscape = orientation === 'landscape';
   const look = brand.longform?.look;
   if (landscape && !look) throw new Error(NO_LOOK_MESSAGE);
@@ -296,7 +297,9 @@ export function brandCss(brand, { K = 1, orientation } = {}) {
   const q = cssString;
   const px = (n) => `${Math.round(n * K)}px`;
   const safe = landscape
-    ? [`--safe-l:${px(LANDSCAPE.titleSafe.x)}`, `--safe-w:${px(LANDSCAPE.titleSafe.w)}`]
+    ? (titleSafe
+      ? [`--safe-l:${Math.round(titleSafe.x)}px`, `--safe-w:${Math.round(titleSafe.w)}px`]
+      : [`--safe-l:${px(LANDSCAPE.titleSafe.x)}`, `--safe-w:${px(LANDSCAPE.titleSafe.w)}`])
     : [`--safe-l:${px(safeLeft(brand))}`, `--safe-w:${px(brand.layout.safeWidth)}`];
   const lf = landscape
     ? [

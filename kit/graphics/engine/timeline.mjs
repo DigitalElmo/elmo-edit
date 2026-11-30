@@ -16,10 +16,10 @@ export const ORIENTATIONS = ['vertical', 'landscape'];
 // (scaled by K here); timeline positions are canvas px and are kept as written.
 // "orientation": "landscape" switches to the 1920 grid and the LANDSCAPE layout; anything else
 // (or nothing) is the vertical reel layout, unchanged. An unknown value is kept for validateTimeline
-// to report and is laid out as vertical.
+// to report and is laid out as vertical. A vertical T keeps exactly its old shape: no orientation key
+// is added (only raw.orientation, when the timeline wrote one, rides along through ...raw).
 export function normalizeTimeline(raw, brand) {
-  const orientation = raw.orientation ?? 'vertical';
-  if (orientation === 'landscape') return normalizeLandscape(raw, brand);
+  if (raw.orientation === 'landscape') return normalizeLandscape(raw, brand);
   const width = Number(raw.width ?? brand.canvas.width);
   const height = Number(raw.height ?? brand.canvas.height);
   const fps = Number(raw.fps ?? brand.canvas.fps);
@@ -37,7 +37,7 @@ export function normalizeTimeline(raw, brand) {
     splitY: u(brand.layout.splitCaptionY),
   });
   const items = (raw.items ?? []).map((it, idx) => ({ ...it, idx }));
-  return { ...raw, orientation, width, height, fps, duration: Number(raw.duration), zones, captions, items };
+  return { ...raw, width, height, fps, duration: Number(raw.duration), zones, captions, items };
 }
 
 // Landscape: 1920x1080 by default; with only a width or only a height given, the other follows 16:9.

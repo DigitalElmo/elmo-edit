@@ -92,6 +92,7 @@ export function componentCss(used, { split = false, sunset = false } = {}) {
 // The context every component gets in render(item, ctx), before the per-item fields (idx, id, sel,
 // media, credit, placeholder, asset, assetSize). Vertical timelines get exactly what they always had,
 // plus orientation 'vertical', titleSafe null and look (the brand's long-form look, or null).
+// (T itself carries no orientation key for vertical; ctx.orientation is the one to read.)
 // Landscape (K = width / 1920): titleSafe is the title-safe box in canvas px, SAFE_L / SAFE_W are its
 // x and width, and look is brand.longform.look (build() refuses a landscape timeline without one).
 export function engineContext(T, brand) {
@@ -204,7 +205,7 @@ export async function build({ timeline, words, brand: brandArg, bg, out, only, c
   if (caps.js) jsParts.push(caps.js);
 
   const used = [...new Set(drawn.map((it) => it.component))];
-  const css = `${brandCss(brand, { K, orientation: T.orientation })}${scaleCss(componentCss(used, { split: anySplit, sunset: anySunset }), u)}`;
+  const css = `${brandCss(brand, { K, orientation: T.orientation, titleSafe: base.titleSafe })}${scaleCss(componentCss(used, { split: anySplit, sunset: anySunset }), u)}`;
   const page = renderPage({
     W, H, fps: T.fps, duration: q(T.duration), css, background: bgParts,
     body: htmlParts.join('\n'), js: jsParts.join('\n'), source: basename(timelinePath), noExit,

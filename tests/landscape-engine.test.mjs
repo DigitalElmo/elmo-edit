@@ -114,11 +114,11 @@ test('landscape zones: top/lower/center inside titleSafe, and timeline zones sti
 test('vertical timelines unchanged (no orientation, or orientation "vertical")', () => {
   const raw = { duration: 5, items: [{ component: 'hook', start: 0, end: 1, props: { line1: 'Hi' } }] };
   const T = normalizeTimeline(raw, brand(LOOK));
-  assert.equal(T.orientation, 'vertical');
+  assert.ok(!Object.hasOwn(T, 'orientation'), 'vertical T keeps its old shape (no orientation key added)');
+  assert.ok(!Object.hasOwn(T, 'titleSafe'));
   assert.equal(T.width, 1080);
   assert.equal(T.height, 1920);
   assert.deepEqual(T.zones, { top: 220, lower: 1450, center: 220 });
-  assert.equal(T.titleSafe, undefined);
   assert.deepEqual(T.captions, { enabled: true, maxWords: 3, maxChars: 18, gap: 0.4, case: 'upper', y: 1250, size: 80, splitY: 868, zones: [] });
   const V = normalizeTimeline({ ...raw, orientation: 'vertical' }, brand(LOOK));
   assert.deepEqual(V, { ...T, orientation: 'vertical' });
@@ -223,6 +223,21 @@ test('landscape brandCss emits the --lf-* look variables, scaled by K', () => {
   assert.match(brandCss(brand(extra), { orientation: 'landscape' }), /font-family:'Inter';font-weight:900/);
 });
 
+test('a timeline titleSafe override reaches both ctx and the --safe-l / --safe-w CSS', async () => {
+  const ts = { x: 120, y: 60, w: 1680, h: 960 };
+  const T = normalizeTimeline({ orientation: 'landscape', duration: 3, items: [], zones: { titleSafe: ts } }, brand(LOOK));
+  const ctx = engineContext(T, brand(LOOK));
+  assert.deepEqual(ctx.titleSafe, ts);
+  assert.equal(ctx.SAFE_L, 120);
+  assert.equal(ctx.SAFE_W, 1680);
+  const css = brandCss(brand(LOOK), { K: 1, orientation: 'landscape', titleSafe: ts });
+  assert.match(css, /--safe-l:120px;--safe-w:1680px/);
+  const out = join(tmpdir(), 'index.html');
+  const r = await build({ timeline: timelineFile({ orientation: 'landscape', duration: 3, items: [], zones: { titleSafe: ts } }), brand: brandFile(LOOK), bg: 'transparent', out });
+  assert.deepEqual(r.errors, []);
+  assert.match(readFileSync(out, 'utf8'), /--safe-l:120px;--safe-w:1680px/);
+});
+
 test('landscape brandCss without a look fails with a plain message pointing at the look designer', () => {
   assert.throws(() => brandCss(brand(), { orientation: 'landscape' }), (e) => e.message === NO_LOOK_MESSAGE);
   assert.match(NO_LOOK_MESSAGE, /look designer/);
@@ -291,5 +306,22 @@ test('build: vertical example pages are byte-identical whether or not the brand 
     const rb = await build({ timeline: join(EXAMPLES, name), brand: brandFile(LOOK), bg: 'key', out: b });
     assert.deepEqual([ra.errors, rb.errors], [[], []]);
     assert.equal(readFileSync(b, 'utf8'), readFileSync(a, 'utf8'), name);
+  }
+});
+
+// Goldens built by the base commit d2f7b1e (before the landscape canvas existed) with the shipped
+// digital-elmo brand and bg key. The current build must reproduce them byte for byte: vertical output
+// may not drift. Rebuild them only for a deliberate vertical change. Staged media file names carry a
+// hash of the source's absolute path (engine/media.mjs), which differs per checkout, so that one hash
+// is masked on both sides.
+const maskStagedHash = (html) => html.replace(/(assets\/(?:img|media)\/[^"/]+)-[0-9a-f]{8}(\.[A-Za-z0-9]+")/g, '$1-HASH$2');
+test('vertical example pages match the goldens built before the landscape canvas (d2f7b1e)', async () => {
+  const GOLD = join(ROOT, 'tests', 'fixtures', 'golden');
+  const shipped = join(ROOT, 'brands', 'digital-elmo', 'brand.json');
+  for (const [name, words] of [['text-cards', null], ['accent', null], ['media-cards', null], ['hook', 'captions-words.json']]) {
+    const out = join(tmpdir(), 'index.html');
+    const r = await build({ timeline: join(EXAMPLES, `${name}.json`), words: words ? join(EXAMPLES, words) : undefined, brand: shipped, bg: 'key', out });
+    assert.deepEqual(r.errors, [], name);
+    assert.equal(maskStagedHash(readFileSync(out, 'utf8')), maskStagedHash(readFileSync(join(GOLD, `${name}.html`), 'utf8')), `${name}: vertical HTML differs from the golden`);
   }
 });
