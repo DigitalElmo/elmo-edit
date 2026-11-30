@@ -12,7 +12,8 @@ function camOf(s) {
 }
 
 // Edit seconds [from, to] -> { pieces, notes }. `laid` is layout(edit, fps).
-// Each piece = { cam, srcStart, srcEnd (camera-file time), masterStart (master clock, for the sound), dur, audio? }.
+// Each piece = { cam, srcStart, srcEnd (the camera's own clock, camTime: its file's seconds are these times its clock
+// fix, cams.<x>.speed), masterStart (master clock, for the sound), dur, audio? }.
 // Ends snap to the edit's frame grid so every piece boundary is frame-exact. Sped-up parts and b-roll can't
 // be cut from a camera, so they are left out and named in `notes`.
 export function mapRange(edit, laid, from, to, fps) {

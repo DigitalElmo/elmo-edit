@@ -446,6 +446,9 @@ cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform s
   `WARNING` about chapters (fewer than 3, first not at 0:00, one under 10 s): fix `chapters` and run `subs` again.
 - Pull 4 to 6 frames from the final and look at them. Then list what was made (with the folder path), what you
   checked, and anything you could not check.
+- `.work/` in the edit folder holds working files: `.work/sound/` keeps each used camera's decoded sound (about 1.4 GB
+  per hour per camera) so drafts, the final, clips and the ASMR reel don't decode it again. Once the clips and the
+  ASMR reel are done, offer to delete `.work/` to free the space (it is remade if needed).
 
 ## Step 16. Short-form suggestions
 
@@ -458,7 +461,9 @@ cd "<edit folder>" && node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" longform c
 ```
 
 Writes `shorts/<name>/source.mkv` (1080 x 1920, lossless, following the face on the master camera and the most
-interesting area on the others, with the master's clean sound) and a small `reel.json`. Time-lapses and b-roll in
+interesting area on the others, with the master's clean sound) and a small `reel.json`. The picture goes through the
+same camera steps as the long video first (colour file, colour match, grade, clock fix and every privacy blur), so
+anything blurred in the long video is blurred in the short. Time-lapses and b-roll in
 that range are left out (it says so). Not on a Mac: add `--mode center` (crops the middle). `--force` replaces a clip
 of the same name. Then hand each one to `/elmo-edit:reel` with the file `<edit folder>/shorts/<name>/source.mkv`
 (its first step makes the reel folder beside it). The short's sound follows each segment's mic. "Give me 10 next

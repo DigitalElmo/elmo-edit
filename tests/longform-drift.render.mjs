@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { drift, encode } from '../kit/tools/longform.mjs';
 import { voiceGraph, layout, soundDecodeArgs } from '../kit/tools/lib/longform.mjs';
 import { decodedSounds } from '../kit/tools/lib/sounds.mjs';
-import { sync } from '../kit/tools/sync.mjs';
+import { sync, decodeToFile } from '../kit/tools/sync.mjs';
 import { writeFilterScript } from '../kit/tools/lib/ffmpeg.mjs';
 
 const ff = (...a) => execFileSync('ffmpeg', ['-y', '-v', 'error', '-nostdin', ...a]);
@@ -79,13 +79,16 @@ test('a 30-minute pair checked every 10 s (60 windows, the most drift takes) fin
   writeFileSync(editPath, JSON.stringify({ fps: 30, master: 'cam', cams: { cam: { file: main, offset: 0 }, rec: { file: rec, offset: 0 } }, segments: [] }));
   const t0 = Date.now();
   const lines = [];
-  await drift({ edit: editPath, every: 10, log: (l) => lines.push(l) });
+  const decoded = [];
+  await drift({ edit: editPath, every: 10, log: (l) => lines.push(l), decodeFn: (f, out) => { decoded.push(f); return decodeToFile(f, out); } });
   const secs = (Date.now() - t0) / 1000;
   console.log(`${secs.toFixed(1)} s`, lines.join(' | '));
   assert.deepEqual(lines, ['No drift: every check on the rec was within one frame.']);
   // decoding from the start for every window took 16.9 s here (60 windows x 2 files) and grows with the square of
-  // the length (hours for a 3-hour stream); decoding each file once took 4.8 s on the same Mac
-  assert.ok(secs < 12, `drift took ${secs.toFixed(1)} s`);
+  // the length (hours for a 3-hour stream); decoding each file once took 4.8 s on the same Mac. The decode count is
+  // the real check (wall-clock time swings 4x when the whole render suite runs side by side); the time is a loose bound.
+  assert.deepEqual(decoded.sort(), [main, rec].sort(), 'each file decoded exactly once');
+  assert.ok(secs < 60, `drift took ${secs.toFixed(1)} s`);
 });
 
 test('a step in the middle of one long segment: a click lands within 20 ms of its time on both sides of the jump', { timeout: 300_000 }, async () => {

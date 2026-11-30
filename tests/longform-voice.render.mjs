@@ -43,13 +43,15 @@ test('I1: a cold open from 30 minutes into a recording plays the right moment, a
   assert.equal(hits.length, 2, `two clicks (${hits})`);
   assert.ok(Math.abs(hits[0] - 5) <= 0.02, `29:55 lands at 0:05 (${hits[0]})`);
   assert.ok(Math.abs(hits[1] - 15) <= 0.02, `0:05 lands at 0:15 (${hits[1]})`);
-  // the voice graph for this edit, run on its own: every run reads its own stretch of the decoded sound, so ffmpeg
-  // never holds the 29 minutes between the two (about 690 MB of decoded sound with one decoder split in two)
-  const wavs = await decodedSounds(edit, ['rec'], join(dir, '.work', 'sound'));
-  const v = voiceGraph(edit, layout(edit, 25), 25, { wavs });
+  // the voice graph for the same cold open followed by the rest of the talk (0:00 to 29:40), run on its own: every
+  // run reads its own stretch of the decoded sound, so ffmpeg never holds the talk while it reads up to 29:50 (one
+  // decoder split in two held 1.4 GB here before the fix)
+  const whole = { ...edit, segments: [edit.segments[0], { start: 0, end: 1780, video: 'cam', audio: 'rec' }] };
+  const wavs = await decodedSounds(whole, ['rec'], join(dir, '.work', 'sound'));
+  const v = voiceGraph(whole, layout(whole, 25), 25, { wavs });
   assert.doesNotMatch(v.graph.join(';'), /asplit/);
   const script = writeFilterScript(dir, 'voice.txt', v.graph);
-  const t = spawnSync('/usr/bin/time', ['-l', 'ffmpeg', '-y', '-v', 'error', '-nostdin', ...v.inputs.flat(), '-/filter_complex', script, '-map', '[voice]', '-c:a', 'pcm_s24le', join(dir, 'v.wav')], { encoding: 'utf8' });
+  const t = spawnSync('/usr/bin/time', ['-l', 'ffmpeg', '-y', '-v', 'error', '-nostdin', ...v.inputs.flat(), '-/filter_complex', script, '-map', '[voice]', '-f', 'null', '-'], { encoding: 'utf8' });
   assert.equal(t.status, 0, t.stderr);
   const rss = Number(/(\d+)\s+maximum resident set size/.exec(t.stderr)[1]);
   console.log(`voice ffmpeg peak memory ${(rss / 1e6).toFixed(0)} MB`);
