@@ -173,3 +173,54 @@ test('noExit build: tl.exit is a no-op on the page', async () => {
   assert.match(readFileSync(join(dir, 'a', 'index.html'), 'utf8'), /tl\.exit = \(\) => tl;/);
   assert.match(readFileSync(join(dir, 'b', 'index.html'), 'utf8'), /tl\.exit = \(t, to, pos\) => tl\.to/);
 });
+
+// ---- stacked screenshots (receipt `images`) ----
+import { stackFit, STACK_GAP } from '../kit/graphics/components/receipt.mjs';
+
+test('stackFit: one common width, heights + gaps fit the room, never wider than the card', () => {
+  const sizes = [{ natW: 1000, natH: 3000 }, { natW: 500, natH: 800, band: [100, 500] }];
+  const f = stackFit({ sizes, cardW: 900, roomH: 800, gap: 12 });
+  assert.ok(f.width <= 900);
+  assert.ok(f.heights.reduce((a, b) => a + b, 0) + 12 <= 800 + 1e-6);
+  assert.ok(Math.abs(f.heights[0] - 3 * f.width) < 1e-6);
+  assert.ok(Math.abs(f.heights[1] - 0.8 * f.width) < 1e-6, 'band rows set the crop height');
+  assert.ok(f.warnings.some((w) => /scaled down/.test(w)));
+  const roomy = stackFit({ sizes: [{ natW: 1000, natH: 300 }, { natW: 1000, natH: 300 }], cardW: 900, roomH: 2000, gap: 12 });
+  assert.equal(roomy.width, 900);
+  assert.deepEqual(roomy.warnings, []);
+});
+
+test('stackFit: warns when a crop would drop under 160 px', () => {
+  const f = stackFit({ sizes: Array(4).fill({ natW: 1000, natH: 1000 }), cardW: 900, roomH: 500, gap: STACK_GAP });
+  assert.ok(f.warnings.some((w) => /160/.test(w)));
+});
+
+test('receipt images: validation', () => {
+  const v = COMPONENTS.receipt.validate;
+  const two = [{ image: 'a.png' }, { image: 'b.png', band: [0, 100] }];
+  assert.deepEqual(v({ images: two }), []);
+  assert.match(v({ image: 'a.png', images: two }).join(), /not both/);
+  assert.match(v({ images: [{ image: 'a.png' }] }).join(), /2 to 4/);
+  assert.match(v({ images: Array(5).fill({ image: 'a.png' }) }).join(), /2 to 4/);
+  assert.match(v({ images: [{ image: 'a.png' }, { image: 'b.mp4' }] }).join(), /entry 2.*\.png/);
+  assert.match(v({ images: [{ image: 'a.png' }, { image: 'b.png', band: [5] }] }).join(), /entry 2.*band/);
+  assert.match(v({}).join(), /"image"/);
+  assert.deepEqual(COMPONENTS.receipt.assets({ images: two }), ['a.png', 'b.png']);
+});
+
+test('receipt images: renders one card with each crop, title and source once', () => {
+  const { html, warnings } = receipt({ images: [{ image: 'a.png', band: [0, 200] }, { image: 'b.png', band: [100, 400] }], title: 'T', source: 'S' });
+  assert.equal((html.match(/class="rc-crop"/g) ?? []).length, 2);
+  assert.equal((html.match(/rc-head/g) ?? []).length, 1);
+  assert.equal((html.match(/rc-src/g) ?? []).length, 1);
+  assert.deepEqual(warnings, []);
+});
+
+test('receipt images in a split panel: tall crops shrink together to fit the room, card height reported', () => {
+  const c = { ...ctx(), room: 700, assetSize: () => ({ width: 1000, height: 3000 }) };
+  const lay = COMPONENTS.receipt.splitLayout({ images: [{ image: 'a.png' }, { image: 'b.png' }], title: 'T' }, c);
+  assert.ok(lay.height <= 700 + 1, `card ${lay.height} fits room 700`);
+  assert.ok(lay.props.stackHeight > 0 && lay.props.stackHeight < 700);
+  const r = COMPONENTS.receipt.render({ start: 0, end: 3, idx: 0, props: { ...COMPONENTS.receipt.defaults, images: [{ image: 'a.png' }, { image: 'b.png' }], title: 'T', ...lay.props } }, c);
+  assert.match(r.warnings.join(), /scaled down/);
+});

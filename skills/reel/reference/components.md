@@ -224,7 +224,7 @@ item-level: broll (clip or image), brollStart (s into the clip), credit.
 
 Screenshot card (title bar, image, source line) for proof: articles, posts, documents.
 
-- Required props: `image`
+- Required props: none
 - Defaults: `{"imageHeight":520,"imagePosition":"50% 0%","sourceLabel":""}`
 - Image files named in props are checked to exist and staged (paths relative to the timeline)
 - Track: 4
@@ -234,6 +234,9 @@ Screenshot card: optional title bar, the image, optional source line.
 props: image (required, image file path relative to the timeline), title, imageHeight (design px, 520),
 imagePosition (CSS object-position, "50% 0%"), source, sourceLabel (text shown before the source;
 default empty = none), y (default zones.center),
+images: [{ image, band? }] (2 to 4) instead of image: several screenshots stacked in ONE card, each its own
+rounded crop at one common width (title bar and source line once). An entry without band shows the whole image.
+stackHeight (design px, 1000) = room for the crops; they shrink together to fit it (a warning says so).
 band: [y0, y1] = source-image rows (px of the image file) that fill the card height. The image is scaled
 uniformly so rows y0..y1 span the image area exactly, centred sideways: a fit, never a cover crop
 (imagePosition is ignored). If that scale would make the image wider than the card, it is scaled to the
