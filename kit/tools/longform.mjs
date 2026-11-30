@@ -49,7 +49,7 @@ import { driftReport, driftMessage, driftPoints, verdictMessage, cleanPoints, fi
 import { loadBrand, NO_LOOK_MESSAGE } from './lib/brand.mjs';
 import { render } from './render.mjs';
 import { planCards, matchExisting, cardTimeline, cardRate, CARD_FILE } from './lib/lfcards.mjs';
-import { readPrefs, writePrefs, setPref, learn, parseValue, get as getPref, FILE as PREFS_FILE } from './lib/prefs.mjs';
+import { readPrefs, writePrefs, assertWritableBrand, setPref, learn, parseValue, get as getPref, FILE as PREFS_FILE } from './lib/prefs.mjs';
 import { inventory, formatTable } from './lib/inventory.mjs';
 import { joinInventory } from './lib/join.mjs';
 import { normalise, nearestRate } from './lib/normalise.mjs';
@@ -63,7 +63,7 @@ import { measureSource, micScore, isSafetyTrack, writeClean, chooseMic, CLIP_SHA
 import { punchIns, LEVELS } from './lib/movement.mjs';
 import { matchCameras, preGradeChain, readRawFrame } from './lib/colourmatch.mjs';
 import { bedDb, parseRms, joinsFromLaid, joinLeftovers, issueMessage, endScreenCard, parsePgm, alphaCheck, mmss } from './lib/qa.mjs';
-import { camTime, segAudio, audioMix, DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, srcLen, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
+import { camTime, pictureCams, segAudio, audioMix, DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, srcLen, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
 
 export const USAGE = [
   'Usage: node longform.mjs init --master <name>=<clip> [--cam <name>=<clip> ...] [--offset <name>=<seconds> ...] [--force] [--title T] [--out edit.json]',
@@ -74,6 +74,8 @@ export const USAGE = [
   '       node longform.mjs subs --words cut/words.json [--final] [--edit edit.json]',
   '       node longform.mjs inventory <files or folders...> [--out inventory.json]',
   '       node longform.mjs join [--inventory inventory.json] [--out-dir joined]',
+  '       node longform.mjs proxies [--edit edit.json] [--cam <name>]',
+  '       node longform.mjs sheets [--edit edit.json] [--cam <name>] [--every 2]',
   '       node longform.mjs normalise [--inventory inventory.json] [--edit edit.json] [--brand B]',
   '       node longform.mjs clean [--edit edit.json] [--brand B]',
   '       node longform.mjs transcribe [--edit edit.json] [--brand B] [--language <code|auto>]',
@@ -286,7 +288,10 @@ async function prepare(editPath) {
   for (const [name, c] of Object.entries(edit.cams)) {
     if (!existsSync(c.file)) throw new Error(`Camera "${name}" file not found: ${c.file}`);
     if (c.cfr && !existsSync(c.cfr)) throw new Error(`The steady-rate copy for camera "${name}" is missing (${c.cfr}). Run the normalise step again to remake it.`);
-    infos[name] = await probe(c.cfr ?? c.file);
+    infos[name] = await probeAny(c.cfr ?? c.file); // a sound recorder has no picture; it may only be used for sound
+  }
+  for (const s of laid) for (const n of pictureCams(s)) {
+    if (infos[n] && infos[n].hasVideo === false) throw new Error(`${n} is a sound recorder, so it can't be shown as picture. Use it only for sound (audio), and pick a camera for the picture.`);
   }
   for (const s of laid) if (typeof s.video === 'object' && !infos[s.video.file]) {
     if (!existsSync(s.video.file)) throw new Error(`B-roll not found: ${s.video.file}`);
@@ -603,7 +608,8 @@ export async function proxies({ edit: editPath = 'edit.json', cam, log = console
   for (const c of cams) {
     const out = join(dir, `${c.name}.mp4`);
     if (existsSync(out) && statSync(out).mtimeMs >= statSync(c.src).mtimeMs) { log(`${c.name}: the preview is already there (${out}).`); made.push(out); continue; }
-    const info = await probe(c.src);
+    const info = await probeAny(c.src);
+    if (info.hasVideo === false) { log(`${c.name} is a sound recorder with no picture, so there's nothing to preview. Skipping it.`); continue; }
     needDuration(info, c.name);
     const caps = await hdrCaps();
     const warn = decodePath(info, { caps }).warning;
@@ -631,7 +637,8 @@ export async function sheets({ edit: editPath = 'edit.json', cam, every = 2, log
       if (statSync(proxy).mtimeMs >= statSync(c.src).mtimeMs) src = proxy;
       else log(`${c.name}: the preview is older than the footage, so I'm reading the footage itself (run proxies again to refresh it).`);
     }
-    const info = await probe(src);
+    const info = await probeAny(src);
+    if (info.hasVideo === false) { log(`${c.name} is a sound recorder with no picture, so there are no contact sheets for it. Skipping it.`); continue; }
     needDuration(info, c.name);
     const caps = await hdrCaps();
     const warn = decodePath(info, { caps }).warning;
@@ -905,11 +912,12 @@ export async function main(argv) {
       console.log(`wrote ${title}.srt (${words.length} words) and ${title} - chapters.txt`);
     } else if (sub === 'inventory') {
       if (!parsed.positionals.length) throw new Error('Give me at least one file or folder to look at.');
-      const inv = await inventory(parsed.positionals);
+      const inv = await inventory(parsed.positionals, { prefs: readPrefs(loadBrand(v.brand).dir) });
       if (!inv.files.length) throw new Error("I didn't find any video, audio or photo files there.");
       const outFile = resolve(v.out ?? 'inventory.json');
       writeFileSync(outFile, JSON.stringify(inv, null, 1));
       console.log(formatTable(inv.files, { proxies: inv.skippedProxies }));
+      if (inv.gearNote) console.log(`\n${inv.gearNote}`);
       for (const q of inv.questions) console.log(`\nQuestion: ${q}`);
       console.log(`\nwrote ${outFile}`);
     } else if (sub === 'join') {
@@ -973,6 +981,7 @@ export async function main(argv) {
         }
       } else if (action === 'set' || action === 'learn') {
         if (!key || raw === undefined) throw new Error(`Usage: prefs ${action} <key> <value>`);
+        assertWritableBrand(dir, v.brand);
         const val = parseValue(key, raw);
         const next = action === 'set' ? setPref(prefs, key, val) : learn(prefs, key, val, { note: v.note });
         writePrefs(dir, next);

@@ -81,7 +81,10 @@ export async function reframe(clip, { start, end, mode = 'face', out, size = '10
   const file = resolve(out ?? join(dirname(resolve(clip)), `vertical ${start}-${end}.mkv`));
   mkdirSync(dirname(file), { recursive: true });
   await run([
-    '-y', '-hide_banner', '-loglevel', 'error', '-nostdin', '-ss', String(start), '-t', String(end - start), '-i', resolve(clip),
+    // picture: seek the input (fast, exact for video). sound: a second read from the start, cut with atrim, because
+    // `-ss` before `-i` puts the sound up to a second off on camera files with an edit list (OBS .mov).
+    '-y', '-hide_banner', '-loglevel', 'error', '-nostdin', '-ss', String(start), '-i', resolve(clip), '-i', resolve(clip),
+    '-map', '0:v:0', '-map', '1:a?', '-t', String(end - start), '-filter:a', `atrim=start=${start}:end=${end},asetpts=PTS-STARTPTS`,
     '-vf', `crop=${cropW}:${cropH}:'${cropExpr(keys, cropW)}':0,scale=${OW}:${OH}:flags=lanczos,setsar=1${fps ? `,fps=${fps}` : ''}`,
     '-c:v', 'ffv1', '-level', '3', '-pix_fmt', pix, '-c:a', 'pcm_s24le', file,
   ]);

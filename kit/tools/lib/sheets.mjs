@@ -10,7 +10,7 @@ export const TILE_WIDTH = 384;
 
 // How to read a clip: { input: [ffmpeg input flags], chain: [filters that give upright 8-bit SDR frames] }.
 // Hardware decode (Mac only) for HEVC and HDR; software for everything the Mac cannot speed up
-// (10-bit 4:2:2 H.264) and for every other computer. ffmpeg rotates software frames itself;
+// (10-bit 4:2:2 H.264, 8-bit SDR HEVC: the VideoToolbox download path is 10-bit only) and for every other computer. ffmpeg rotates software frames itself;
 // VideoToolbox frames skip that, so the rotation is applied by hand after the download.
 // caps = what this ffmpeg build can do (see hdrCaps in encode.mjs).
 export function decodePath(info, { platform = process.platform, caps } = {}) {
@@ -18,7 +18,7 @@ export function decodePath(info, { platform = process.platform, caps } = {}) {
   const hdr = info.hdr && info.hdr !== 'none' ? info.hdr : null;
   const hwFails = info.flags?.includes('hw-decode-fails')
     || (info.codec === 'h264' && info.chroma === '422' && Number(info.bitDepth) >= 10);
-  if (platform === 'darwin' && !hwFails && c.scaleVt && c.videotoolbox && (info.codec === 'hevc' || hdr)) {
+  if (platform === 'darwin' && !hwFails && c.scaleVt && c.videotoolbox && (hdr || (info.codec === 'hevc' && Number(info.bitDepth) !== 8))) {
     const rot = rotateFilter(info.rotation);
     return { input: [...VT_INPUT], chain: [VT_TONEMAP, ...(rot ? [rot] : [])] };
   }

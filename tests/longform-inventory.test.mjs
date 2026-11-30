@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseProbe } from '../kit/tools/lib/ffmpeg.mjs';
 import { execFileSync } from 'node:child_process';
-import { classify, groupChapters, markTests, expandPaths, scanPaths, inventory, formatTable, questionsFor, EXPORT_FIRST_MESSAGE, entryFromProbe } from '../kit/tools/lib/inventory.mjs';
+import { classify, groupChapters, markTests, expandPaths, scanPaths, inventory, formatTable, questionsFor, gearLine, EXPORT_FIRST_MESSAGE, entryFromProbe } from '../kit/tools/lib/inventory.mjs';
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'probe');
 const raw = (name) => JSON.parse(readFileSync(join(DIR, `${name}.json`), 'utf8'));
@@ -222,4 +222,14 @@ test('missing ffprobe is a setup message, not a damaged file', async () => {
   const old = process.env.PATH;
   process.env.PATH = '/nonexistent';
   try { await assert.rejects(inventory([d]), /ffprobe isn't installed.*setup/); } finally { process.env.PATH = old; }
+});
+
+test('saved gear stops the unknown-camera question and marks the file assumed (Task 23)', () => {
+  const n = 'MOV_0007.MP4';
+  const e = entryFromProbe(`/c/${n}`, info(n), { size: 1 });
+  assert.equal(questionsFor([e], { gear: { cameras: [] } }).length, 1);
+  const e2 = entryFromProbe(`/c/${n}`, info(n), { size: 1 });
+  assert.deepEqual(questionsFor([e2], { gear: { cameras: ['Panasonic G7'] } }), []);
+  assert.equal(e2.assumed, true);
+  assert.equal(gearLine({ cameras: ['Panasonic G7', 'iPhone'] }), 'Using your saved gear: Panasonic G7, iPhone.');
 });

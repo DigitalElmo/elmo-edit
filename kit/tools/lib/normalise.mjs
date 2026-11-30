@@ -8,12 +8,14 @@ const execFileAsync = promisify(execFile);
 import { run } from './ffmpeg.mjs';
 import { EXPORT_FIRST_MESSAGE } from './inventory.mjs';
 
-export const STANDARD_RATES = [['24000/1001', 24000 / 1001], ['24', 24], ['25', 25], ['30000/1001', 30000 / 1001], ['30', 30], ['50', 50], ['60000/1001', 60000 / 1001], ['60', 60]];
+export const STANDARD_RATES = [['15', 15], ['20', 20], ['24000/1001', 24000 / 1001], ['24', 24], ['25', 25], ['30000/1001', 30000 / 1001], ['30', 30], ['50', 50], ['60000/1001', 60000 / 1001], ['60', 60]];
 
+// A rate within 1 % of a standard rate snaps to it; anything else (a 22 fps webcam) keeps its own rate.
 export function nearestRate(fps) {
   let best = STANDARD_RATES[0];
   for (const r of STANDARD_RATES) if (Math.abs(r[1] - fps) < Math.abs(best[1] - fps)) best = r;
-  return best[0];
+  if (Math.abs(best[1] - fps) / best[1] <= 0.01) return best[0];
+  return Number.isInteger(fps) ? String(fps) : `${Math.round(fps * 1000)}/1000`;
 }
 
 export function refuse360(entries) {
@@ -51,6 +53,15 @@ export async function makeProxy(entry, dir, log = console.log, { runFfmpeg = run
   return out;
 }
 
+// Maker names people use as LUT keys -> the family the inventory records.
+const MAKER_FAMILY = { apple: 'iphone', samsung: 'android', google: 'android', pixel: 'android', oneplus: 'android', xiaomi: 'android', motorola: 'android', sony: 'sony', dji: 'dji', gopro: 'gopro' };
+export function lutFor(luts, e) {
+  if (luts[e.model]) return luts[e.model];
+  if (luts[e.family]) return luts[e.family];
+  const hit = Object.entries(luts).find(([k]) => (MAKER_FAMILY[k.trim().toLowerCase()] ?? k.trim().toLowerCase()) === e.family);
+  return hit?.[1];
+}
+
 const same = (a, b) => {
   const r = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
   return r(a) === r(b);
@@ -75,7 +86,7 @@ export async function normalise(inv, { dir, edit = null, prefs = null, log = con
       if (e.cfr) c.cfr = e.cfr;
       c.family ??= e.family;
       const luts = prefs?.gear?.luts ?? {};
-      const lut = luts[e.model] ?? luts[e.family];
+      const lut = lutFor(luts, e);
       if (lut && !c.lut) { c.lut = lut; log(`${name}: using your colour file ${lut} for its flat 'log' footage.`); }
       else if (e.flags?.includes('log-possible') && !c.lut) log(`${name} might be shot in a flat 'log' look. If it is, tell me where your colour file (LUT) is.`);
     }

@@ -1,12 +1,50 @@
 // Clipping and noise measurement, mic choice, and the clean-up chain for long-form sound.
 // Audio is read through an ffmpeg pipe in 10 s blocks, so a 25-minute file never sits in memory.
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { run } from './ffmpeg.mjs';
 
 // The playbook's chain, verbatim. Declips (not needed when a safety track repairs it), drops 6 dB, cuts rumble, denoises.
 export const CLEAN_CHAIN = 'aformat=sample_fmts=dbl,pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1,adeclip=threshold=8:hsize=1000,volume=-6dB,highpass=f=70,afftdn=nr=8:nf=-55:tn=1';
 // The same chain without the declip step: used after a safety track has already repaired the clipped runs.
 export const REPAIRED_CHAIN = 'volume=-6dB,highpass=f=70,afftdn=nr=8:nf=-55:tn=1';
+
+const execFileAsync = promisify(execFile);
+
+// How late (in samples) a signal comes out of a filter chain. afftdn and adeclip hold audio back (25 ms for CLEAN_CHAIN), so
+// cleaned sound would play late against the picture. Measured on a fixed pink noise through the very chain in use
+// (once per chain per run), so a different ffmpeg build can't silently change it.
+const latencyCache = new Map();
+const NOISE = 'anoisesrc=d=1:c=pink:r=48000:s=7:a=0.1,aformat=channel_layouts=stereo';
+const f32 = async (graph, chain) => {
+  const { stdout } = await execFileAsync('ffmpeg', ['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', graph, ...(chain ? ['-af', chain] : []), '-f', 'f32le', '-ac', '2', '-ar', '48000', '-'],
+    { encoding: 'buffer', maxBuffer: 1 << 26 });
+  const a = new Float32Array(stdout.length >> 2);
+  new Uint8Array(a.buffer).set(stdout.subarray(0, a.length * 4));
+  return Float32Array.from({ length: a.length >> 1 }, (_, i) => a[2 * i]); // left channel
+};
+// The delay (samples, 0..maxLag) at which `got` best matches `ref`.
+export function bestLag(ref, got, maxLag = 4800, window = 24000) {
+  let best = -Infinity, at = 0;
+  const n = Math.min(window, ref.length - maxLag, got.length - maxLag);
+  for (let l = 0; l <= maxLag; l++) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += ref[i + 4800] * (got[i + 4800 + l] ?? 0);
+    if (sum > best) { best = sum; at = l; }
+  }
+  return at;
+}
+export function chainLatency(chain) {
+  if (!latencyCache.has(chain)) {
+    latencyCache.set(chain, (async () => {
+      const [ref, got] = await Promise.all([f32(NOISE), f32(NOISE, chain)]);
+      return bestLag(ref, got);
+    })().catch((e) => { latencyCache.delete(chain); throw e; }));
+  }
+  return latencyCache.get(chain);
+}
+// The chain followed by the trim that cancels its delay: drop the first `lag` samples, pad the end so the length is unchanged.
+const aligned = (chain, lag) => (lag > 0 ? `${chain},atrim=start_sample=${lag},asetpts=PTS-STARTPTS,apad=pad_len=${lag}` : chain);
 
 export const MEASURE_RATE = 16000;
 export const CLEAN_RATE = 48000;
@@ -135,11 +173,11 @@ export const isSafetyTrack = (m) => m.correlation > 0.99 && m.gain > 1.68 && m.g
 export async function writeClean(file, out, { safety = null } = {}) {
   const common = ['-c:a', 'pcm_f32le', '-ar', String(CLEAN_RATE), '-ac', '2', out];
   if (!safety) {
-    try { await run(['-y', '-v', 'error', '-i', file, '-vn', '-af', `aformat=channel_layouts=stereo,${CLEAN_CHAIN}`, ...common]); }
+    try { await run(['-y', '-v', 'error', '-i', file, '-vn', '-af', `aformat=channel_layouts=stereo,${aligned(CLEAN_CHAIN, await chainLatency(CLEAN_CHAIN))}`, ...common]); }
     catch (e) { throw new Error(`I couldn't clean the sound in ${file}.\n${String(e.message).slice(-500)}`); }
     return;
   }
-  const w = spawn('ffmpeg', ['-y', '-v', 'error', '-f', 'f32le', '-ar', String(CLEAN_RATE), '-ac', '2', '-i', '-', '-af', REPAIRED_CHAIN, ...common], { stdio: ['pipe', 'ignore', 'pipe'] });
+  const w = spawn('ffmpeg', ['-y', '-v', 'error', '-f', 'f32le', '-ar', String(CLEAN_RATE), '-ac', '2', '-i', '-', '-af', aligned(REPAIRED_CHAIN, await chainLatency(REPAIRED_CHAIN)), ...common], { stdio: ['pipe', 'ignore', 'pipe'] });
   let err = '';
   w.stderr.on('data', (d) => (err += d));
   const done = new Promise((res, rej) => {

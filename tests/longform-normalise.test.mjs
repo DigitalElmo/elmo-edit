@@ -136,3 +136,30 @@ test('makeProxy cleans up its part file when ffmpeg fails', async () => {
   await assert.rejects(makeProxy(entry(join(d, 'a.mov')), join(d, 'cfr'), () => {}, { tagsOf: async () => ({}), runFfmpeg: async (a) => { writeFileSync(a.at(-1), 'x'); throw new Error('boom'); } }), /boom/);
   assert.ok(!existsSync(join(d, 'cfr', 'a-cfr.mov.part.mov')));
 });
+
+test('nearestRate keeps 15 and 20 fps, and a rate far from every standard rate stays native (Task 23)', () => {
+  assert.equal(nearestRate(20), '20');
+  assert.equal(nearestRate(19.99), '20');
+  assert.equal(nearestRate(15), '15');
+  assert.equal(nearestRate(29.97), '30000/1001');
+  assert.equal(nearestRate(23.976), '24000/1001');
+  assert.equal(nearestRate(22), '22');
+  assert.equal(nearestRate(17.5), '17500/1000');
+});
+
+test('normalise: LUT keys may be the maker name (apple, samsung, google, sony, dji, gopro) (Task 23)', async () => {
+  const d = dirs();
+  const f = (n) => join(d, n);
+  const inv = { files: [
+    entry(f('a.mov'), { family: 'iphone' }), entry(f('b.mp4'), { family: 'android' }), entry(f('c.mp4'), { family: 'android' }),
+    entry(f('d.mp4'), { family: 'sony' }), entry(f('e.mp4'), { family: 'dji' }), entry(f('g.mp4'), { family: 'gopro' }),
+  ] };
+  const edit = { cams: Object.fromEntries(['a.mov', 'b.mp4', 'd.mp4', 'e.mp4', 'g.mp4'].map((n) => [n[0], { file: f(n) }])) };
+  await normalise(inv, { dir: d, edit, invDir: d, editDir: d, log: () => {},
+    prefs: { gear: { luts: { apple: '/apple.cube', Samsung: '/sam.cube', sony: '/sony.cube', dji: '/dji.cube', gopro: '/gp.cube' } } } });
+  assert.equal(edit.cams.a.lut, '/apple.cube');
+  assert.equal(edit.cams.b.lut, '/sam.cube');
+  assert.equal(edit.cams.d.lut, '/sony.cube');
+  assert.equal(edit.cams.e.lut, '/dji.cube');
+  assert.equal(edit.cams.g.lut, '/gp.cube');
+});

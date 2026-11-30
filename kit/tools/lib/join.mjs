@@ -45,12 +45,13 @@ export const gapWarning = (a, b, ms) => (ms > WARN_OVER_MS
 
 const stem = (f) => basename(f, extname(f));
 
-async function gapAt(file, t) {
+export async function gapAt(file, t) {
   const from = Math.max(0, t - WINDOW);
   const length = t - from + WINDOW;
-  const { stderr } = await run(['-hide_banner', '-nostdin', '-ss', String(from), '-t', String(length), '-i', file, '-vn',
+  const { stderr } = await run(['-hide_banner', '-nostdin', '-i', file, '-ss', String(from), '-t', String(length), '-vn', // seek after -i: before it the window can be a second off on OBS .mov files
     '-af', `silencedetect=n=-60dB:d=${MIN_SILENCE}`, '-f', 'null', '-']);
-  return Math.round(gapAtJoin(parseSilences(stderr, length), t - from) * 1000);
+  // after -i, silencedetect reports times on the file's own clock (not from the window start)
+  return Math.round(gapAtJoin(parseSilences(stderr, from + length), t) * 1000);
 }
 
 // group.files = chapters in order. Returns { file, gapMs (worst join), gaps, warnings }.

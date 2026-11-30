@@ -1,6 +1,7 @@
 // Long-form settings: asked once in setup, saved in <brand folder>/longform.json, learned from overrides.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve, relative, isAbsolute } from 'node:path';
+import { REPO_ROOT } from './paths.mjs';
 
 export const FILE = 'longform.json';
 const HISTORY_MAX = 50;
@@ -116,4 +117,15 @@ export function parseValue(key, raw) {
     try { return JSON.parse(raw); } catch { throw new Error(`Couldn't read ${raw} as a list or object; check the brackets and quotes.`); }
   }
   return raw;
+}
+
+export const EXAMPLE_REFUSAL = "Your active brand is the example Digital Elmo brand that ships with the kit, so I won't change its settings. "
+  + 'Make your own brand with /elmo-edit:brand and run this again, or add --brand digital-elmo if you really mean to change the example.';
+
+// Same rule as `looks save`: settings are never written into a brand folder inside the kit's own brands/
+// unless the user named that brand with --brand.
+export function assertWritableBrand(dir, brandNamed, { repoRoot = REPO_ROOT } = {}) {
+  if (brandNamed) return;
+  const r = relative(join(repoRoot, 'brands'), resolve(dir));
+  if (r !== '' && !r.startsWith('..') && !isAbsolute(r)) throw new Error(EXAMPLE_REFUSAL);
 }

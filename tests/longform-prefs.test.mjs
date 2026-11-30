@@ -114,3 +114,20 @@ test('structured keys are type-checked and the CLI parses JSON values', async ()
     assert.equal(await main(['prefs', 'set', '--brand', d, 'gear.cameras', '[oops']), 1);
   } finally { console.log = log; console.error = err; }
 });
+
+import { assertWritableBrand, EXAMPLE_REFUSAL } from '../kit/tools/lib/prefs.mjs';
+import { REPO_ROOT } from '../kit/tools/lib/paths.mjs';
+test('prefs set/learn refuse the shipped example brand unless --brand names it (Task 23)', async () => {
+  const ex = join(REPO_ROOT, 'brands', 'digital-elmo');
+  assert.throws(() => assertWritableBrand(ex, undefined), (e) => e.message === EXAMPLE_REFUSAL);
+  assert.doesNotThrow(() => assertWritableBrand(ex, 'digital-elmo'));
+  assert.doesNotThrow(() => assertWritableBrand(tmp(), undefined));
+  // end to end: the default brand here is the example, so nothing may be written
+  const file = join(ex, 'longform.json');
+  const before = existsSync(file) ? readFileSync(file, 'utf8') : null;
+  const errs = [];
+  const orig = console.error; console.error = (m) => errs.push(m);
+  try { assert.equal(await main(['prefs', 'set', 'review', 'draft']), 1); assert.equal(await main(['prefs', 'learn', 'review', 'draft']), 1); } finally { console.error = orig; }
+  assert.match(errs[0], /example Digital Elmo brand/);
+  assert.equal(existsSync(file) ? readFileSync(file, 'utf8') : null, before);
+});

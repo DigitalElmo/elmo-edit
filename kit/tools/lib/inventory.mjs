@@ -182,11 +182,14 @@ export function markTests(entries) {
   return entries.map((e) => (tests.has(e) ? { ...e, test: true } : e));
 }
 
-// One plain question per camera we could not recognise.
-export function questionsFor(entries) {
+// One plain question per camera we could not recognise. When the saved gear (prefs gear.cameras)
+// already lists the user's cameras, an unknown file is assumed to be one of them and not asked about again.
+export function questionsFor(entries, { gear } = {}) {
   const seen = new Map();
+  const saved = (gear?.cameras ?? []).filter(Boolean);
   for (const e of entries) {
     if (e.family !== 'unknown' || e.role !== 'camera') continue;
+    if (saved.length) { e.assumed = true; continue; }
     const k = cameraKey(e);
     if (!seen.has(k)) seen.set(k, []);
     seen.get(k).push(e.name);
@@ -197,7 +200,9 @@ export function questionsFor(entries) {
   });
 }
 
-export async function inventory(paths) {
+export const gearLine = (gear) => `Using your saved gear: ${(gear?.cameras ?? []).join(', ')}.`;
+
+export async function inventory(paths, { prefs } = {}) {
   const { files, proxies } = scanPaths(paths);
   const entries = [];
   for (const f of files) {
@@ -214,7 +219,10 @@ export async function inventory(paths) {
     }
   }
   const list = markTests(groupChapters(entries));
-  return { files: list, questions: questionsFor(list), skippedProxies: proxies };
+  const gear = prefs?.gear;
+  const questions = questionsFor(list, { gear });
+  const assumed = list.some((e) => e.assumed);
+  return { files: list, questions, skippedProxies: proxies, ...(assumed ? { gearNote: gearLine(gear) } : {}) };
 }
 
 const CAMERA_NAMES = {

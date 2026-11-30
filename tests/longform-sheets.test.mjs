@@ -58,3 +58,20 @@ test('--every must be a positive number', () => {
   assert.equal(checkEvery('3'), 3);
   for (const bad of ['0', '-2', 'abc']) assert.throws(() => checkEvery(bad), /above zero/);
 });
+
+test('8-bit SDR HEVC is read in software, 10-bit HEVC and HDR still use VideoToolbox (Task 23)', () => {
+  const sdr = proxyArgs({ codec: 'hevc', chroma: '420', bitDepth: 8, hdr: 'none', rotation: 0 }, 'i', 'o', { platform: 'darwin' });
+  assert.ok(!sdr.includes('-hwaccel'));
+  assert.ok(!sdr[sdr.indexOf('-vf') + 1].includes('p010le'));
+  const ten = proxyArgs({ codec: 'hevc', chroma: '420', bitDepth: 10, hdr: 'none', rotation: 0 }, 'i', 'o', { platform: 'darwin' });
+  assert.ok(ten.includes('-hwaccel'));
+});
+
+import { readFileSync } from 'node:fs';
+import { USAGE } from '../kit/tools/longform.mjs';
+test('USAGE mentions every command main() handles (Task 23)', () => {
+  const src = readFileSync(new URL('../kit/tools/longform.mjs', import.meta.url), 'utf8');
+  const subs = [...src.matchAll(/sub === '([a-z-]+)'/g)].map((m) => m[1]).filter((s) => s !== 'prefs' || true);
+  assert.ok(subs.length >= 15);
+  for (const s of new Set(subs)) assert.match(USAGE, new RegExp(`longform\\.mjs ${s}\\b`), `USAGE is missing ${s}`);
+});

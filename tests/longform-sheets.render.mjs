@@ -54,3 +54,24 @@ test('cam and cam-2 sheets stay separate; stale proxy is ignored; an HLG proxy p
   assert.ok(logs2.some((l) => /older than the footage/.test(l)), logs2.join('\n'));
   assert.deepEqual(readdirSync(join(dir, 'sheets')).sort(), ['cam-001.jpg', 'cam-2-001.jpg']);
 });
+
+test('8-bit SDR HEVC (an OBS webcam) makes proxies and sheets, and a WAV recorder is skipped with a note (Task 23)', { timeout: 300_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo hevc8 '));
+  const cam = join(dir, 'cam.mov');
+  ff('-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=20:duration=6', '-f', 'lavfi', '-i', 'sine=d=6', '-pix_fmt', 'yuv420p', '-c:v', 'libx265', '-x265-params', 'log-level=error', '-tag:v', 'hvc1', '-c:a', 'aac', '-shortest', cam);
+  const info = await probe(cam);
+  assert.equal(info.codec, 'hevc');
+  assert.equal(info.bitDepth, 8);
+  const wav = join(dir, 'mic.wav');
+  ff('-f', 'lavfi', '-i', 'sine=d=6', wav);
+  const editPath = join(dir, 'edit.json');
+  writeFileSync(editPath, JSON.stringify({ fps: 20, master: 'cam', cams: { cam: { file: cam }, mic: { file: wav } }, segments: [] }));
+  const logs = [];
+  await proxies({ edit: editPath, log: (l) => logs.push(l) });
+  assert.equal(size(join(dir, 'proxy', 'cam.mp4')), '1280,720');
+  assert.ok(!existsSync(join(dir, 'proxy', 'mic.mp4')));
+  await sheets({ edit: editPath, every: 2, log: (l) => logs.push(l) });
+  assert.ok(existsSync(join(dir, 'sheets', 'cam-001.jpg')));
+  assert.ok(!existsSync(join(dir, 'sheets', 'mic-001.jpg')));
+  assert.equal(logs.filter((l) => /sound recorder/.test(l)).length, 2);
+});

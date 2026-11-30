@@ -168,7 +168,7 @@ export function camTime(edit, cam, t, fps) {
 }
 
 // Cameras whose picture a segment shows, and whose sound it plays.
-const pictureCams = (s) => [...(typeof s.video === 'string' ? [s.video] : []), ...layoutCams(s.layout), ...(s.fit === 'side' && s.fitWith ? [s.fitWith] : [])];
+export const pictureCams = (s) => [...(typeof s.video === 'string' ? [s.video] : []), ...layoutCams(s.layout), ...(s.fit === 'side' && s.fitWith ? [s.fitWith] : [])];
 const soundCams = (edit, s) => (s.speed ? [] : Object.keys(audioMix(segAudio(edit, s))));
 
 // Does a jump in any of these cameras fall in (a, b]? (b is a piece's start, read half a frame in.)

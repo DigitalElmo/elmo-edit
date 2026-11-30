@@ -264,8 +264,10 @@ export async function renderAsmr({ edit: editPath = 'edit.json', plan: planFile,
   const soundIn = [], sg = [];
   p.shots.forEach((s, i) => {
     const n = shotFrames(s, fps), dur = n / fps; // exactly as long as its picture
-    soundIn.push(['-ss', n6(Math.max(0, camTime(edit, p.audio, s.start))), '-t', n6(dur + 0.2), '-i', snd.file]);
-    sg.push(`[${i}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=duration=${n6(dur)},asetpts=PTS-STARTPTS,afade=t=in:d=0.015,afade=t=out:st=${n6(Math.max(0, dur - 0.015))}:d=0.015[a${i}]`);
+    // read from the start and cut in the filter: `-ss` before `-i` puts the sound up to a second off on camera files with an edit list (OBS .mov)
+    const from = Math.max(0, camTime(edit, p.audio, s.start));
+    soundIn.push(['-i', snd.file]);
+    sg.push(`[${i}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=start=${n6(from)}:end=${n6(from + dur)},asetpts=PTS-STARTPTS,afade=t=in:d=0.015,afade=t=out:st=${n6(Math.max(0, dur - 0.015))}:d=0.015[a${i}]`);
   });
   sg.push(`${p.shots.map((_, i) => `[a${i}]`).join('')}concat=n=${p.shots.length}:v=0:a=1,acompressor=threshold=-30dB:ratio=3,alimiter=limit=0.95[ac]`);
   const raw1 = join(work, 'sound raw.wav'), sound = join(work, 'sound.wav');

@@ -129,3 +129,24 @@ test('clean() skips a camera with no sound and removes a stale clean copy for on
   assert.equal(existsSync(join(dir, 'clean', 'ok.wav')), false);
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(dir, 'mics.json'), 'utf8'))), ['ok']);
 });
+
+import { chainLatency, bestLag, CLEAN_CHAIN, REPAIRED_CHAIN } from '../kit/tools/lib/clipping.mjs';
+const left = (f) => { const a = readF32(f); return Float32Array.from({ length: a.length >> 1 }, (_, i) => a[2 * i]); };
+
+test('the cleaned sound lines up with the raw sound to within 1 ms (the chain used to delay it by 25 ms) (Task 23)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo clean align '));
+  const src = join(dir, 'pink.wav');
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=d=4:c=pink:r=48000:s=3:a=0.1', '-ac', '2', '-c:a', 'pcm_f32le', src]);
+  const lat = await chainLatency(CLEAN_CHAIN);
+  assert.ok(lat > 0 && lat < 4800, `the plain chain's latency should be measured, got ${lat}`);
+  assert.ok((await chainLatency(REPAIRED_CHAIN)) >= 0);
+  const raw = left(src);
+  for (const [name, opts] of [['plain', {}], ['repaired', { safety: { gain: 1 } }]]) {
+    const out = join(dir, `${name}.wav`);
+    await writeClean(src, out, opts);
+    const got = left(out);
+    const ahead = bestLag(raw, got, 2400), behind = bestLag(got, raw, 2400);
+    assert.ok(ahead <= 48 && behind <= 48, `${name}: cleaned is ${ahead} samples late / ${behind} early (limit 48 = 1 ms)`);
+    assert.ok(Math.abs(got.length - raw.length) <= 1, `${name}: length ${got.length} vs ${raw.length}`);
+  }
+});
