@@ -1,0 +1,44 @@
+{
+  "name": "Cinema",
+  "panel": {
+    "shape": "none",
+    "radius": 0,
+    "border": 0,
+    "blur": 20
+  },
+  "colours": {
+    "bg": "#000000",
+    "ink": "#F7F3EA",
+    "accent": "#E9B44C",
+    "panelBg": "#00000099"
+  },
+  "fonts": {
+    "display": {
+      "family": "Bebas Neue",
+      "package": "bebas-neue",
+      "weights": [
+        400
+      ]
+    },
+    "body": {
+      "family": "Manrope",
+      "package": "manrope",
+      "weights": [
+        500,
+        700
+      ]
+    },
+    "mono": {
+      "family": "IBM Plex Mono",
+      "package": "ibm-plex-mono",
+      "weights": [
+        500
+      ]
+    }
+  },
+  "motion": "fade",
+  "positions": {
+    "name": "bl",
+    "chapter": "centre"
+  }
+}

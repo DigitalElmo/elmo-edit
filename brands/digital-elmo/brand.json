@@ -32,5 +32,19 @@
     "splitCaptionY": 868
   },
   "captions": { "maxWords": 3, "maxChars": 18, "gap": 0.4, "case": "upper" },
-  "endcard": { "verb": "COMMENT", "sub": "" }
+  "endcard": { "verb": "COMMENT", "sub": "" },
+  "longform": {
+    "look": {
+      "name": "Combo (Schematic Lite + Pinned)",
+      "panel": { "shape": "box", "radius": 0, "border": 2, "blur": 16 },
+      "colours": { "bg": "#0E1A3A", "ink": "#EEF0FB", "accent": "#FFE14D", "panelBg": "#0E1A3AEB" },
+      "fonts": {
+        "display": { "family": "Inter Tight", "package": "inter-tight", "weights": [800] },
+        "body": { "family": "Inter", "package": "inter", "weights": [500, 700] },
+        "mono": { "family": "JetBrains Mono", "package": "jetbrains-mono", "weights": [700] }
+      },
+      "motion": "draw",
+      "positions": { "name": "bl", "chapter": "left" }
+    }
+  }
 }

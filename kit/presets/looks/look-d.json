@@ -1,0 +1,44 @@
+{
+  "name": "Tech",
+  "panel": {
+    "shape": "box",
+    "radius": 6,
+    "border": 2,
+    "blur": 18
+  },
+  "colours": {
+    "bg": "#05080D",
+    "ink": "#E6FFF6",
+    "accent": "#2CF2B0",
+    "panelBg": "#07110FE0"
+  },
+  "fonts": {
+    "display": {
+      "family": "Space Grotesk",
+      "package": "space-grotesk",
+      "weights": [
+        700
+      ]
+    },
+    "body": {
+      "family": "Inter",
+      "package": "inter",
+      "weights": [
+        500,
+        700
+      ]
+    },
+    "mono": {
+      "family": "JetBrains Mono",
+      "package": "jetbrains-mono",
+      "weights": [
+        700
+      ]
+    }
+  },
+  "motion": "draw",
+  "positions": {
+    "name": "tl",
+    "chapter": "left"
+  }
+}

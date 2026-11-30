@@ -1,0 +1,44 @@
+{
+  "name": "Editorial",
+  "panel": {
+    "shape": "box",
+    "radius": 2,
+    "border": 0,
+    "blur": 30
+  },
+  "colours": {
+    "bg": "#F6F1E7",
+    "ink": "#1D1B17",
+    "accent": "#B4432B",
+    "panelBg": "#F6F1E7F5"
+  },
+  "fonts": {
+    "display": {
+      "family": "Playfair Display",
+      "package": "playfair-display",
+      "weights": [
+        800
+      ]
+    },
+    "body": {
+      "family": "Manrope",
+      "package": "manrope",
+      "weights": [
+        500,
+        700
+      ]
+    },
+    "mono": {
+      "family": "IBM Plex Mono",
+      "package": "ibm-plex-mono",
+      "weights": [
+        500
+      ]
+    }
+  },
+  "motion": "slide",
+  "positions": {
+    "name": "br",
+    "chapter": "centre"
+  }
+}

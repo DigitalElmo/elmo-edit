@@ -1,0 +1,44 @@
+{
+  "name": "Pop",
+  "panel": {
+    "shape": "box",
+    "radius": 24,
+    "border": 6,
+    "blur": 0
+  },
+  "colours": {
+    "bg": "#FFE3EE",
+    "ink": "#17121F",
+    "accent": "#FF3D7F",
+    "panelBg": "#FFFFFF"
+  },
+  "fonts": {
+    "display": {
+      "family": "Outfit",
+      "package": "outfit",
+      "weights": [
+        800
+      ]
+    },
+    "body": {
+      "family": "Outfit",
+      "package": "outfit",
+      "weights": [
+        500,
+        700
+      ]
+    },
+    "mono": {
+      "family": "JetBrains Mono",
+      "package": "jetbrains-mono",
+      "weights": [
+        700
+      ]
+    }
+  },
+  "motion": "pop",
+  "positions": {
+    "name": "tr",
+    "chapter": "centre"
+  }
+}

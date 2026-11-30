@@ -89,3 +89,23 @@ the face zone).
    folder with `carousel images ... --brand <id>`, open the PNGs and show them. Adjust colours or fonts if the user wants.
 
 To switch between brands later: `brand use <id>`. To use a brand for one job only, pass `--brand <id>` to the command.
+
+## Long-form look (16:9 videos)
+
+Landscape cards for long YouTube videos (`lf-name`, `lf-chapter`, `lf-bignum` ...) are drawn in the brand's own
+long-form look (`longform.look` in brand.json). No look ships as anyone's default, so each person picks or designs one:
+
+1. Show the six starting looks on a still from their own video (ask for one; without `--frame` a plain background is used):
+   ```
+   node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" looks preview --frame "<still.jpg>" --out "<scratch folder>/looks"
+   ```
+   Open `contact-sheet.png` and the single pictures and show them.
+2. Save the one they pick into their brand, with any tweaks they ask for:
+   ```
+   node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" looks save look-c --brand <id> --set colours.accent=#FF3D7F
+   ```
+3. To build a look from their description or a YouTube video they like instead, read the settings and allowed values with
+   `node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" looks describe`, write a look file (JSON) and save it the same way
+   (`looks save "<look file>" --brand <id>`). Preview it on their still before saving.
+
+`looks save` never changes the example Digital Elmo brand unless `--brand digital-elmo` is given.

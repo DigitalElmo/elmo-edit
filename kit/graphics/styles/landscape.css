@@ -15,6 +15,8 @@
 .lf-at-left { align-items: center; justify-content: flex-start; }
 .lf-at-right { align-items: center; justify-content: flex-end; }
 .lf-at-centre { align-items: center; justify-content: center; text-align: center; }
+.lf-at-top { align-items: flex-start; justify-content: center; text-align: center; }
+.lf-at-bottom { align-items: flex-end; justify-content: center; text-align: center; }
 .lf-at-br .lf-card, .lf-at-tr .lf-card, .lf-at-right .lf-card { text-align: right; }
 
 /* The panel. Shape comes from the look: box, pill, bar or none. */
@@ -35,9 +37,11 @@
 .lf-at-br .lf-shape-bar, .lf-at-tr .lf-shape-bar, .lf-at-right .lf-shape-bar, .lf-co-end.lf-shape-bar {
   border-left: 0; border-right: calc(var(--lf-border) + 12px) solid var(--lf-accent); padding-left: 44px; padding-right: 40px;
 }
-.lf-at-centre .lf-shape-bar { border-left: 0; border-top: calc(var(--lf-border) + 12px) solid var(--lf-accent); padding-left: 44px; }
+.lf-at-centre .lf-shape-bar, .lf-at-top .lf-shape-bar, .lf-at-bottom .lf-shape-bar { border-left: 0; border-top: calc(var(--lf-border) + 12px) solid var(--lf-accent); padding-left: 44px; }
 .lf-shape-none { background: none; border: 0; padding: 0; overflow: visible;
-  text-shadow: 0 2px var(--lf-blur) color-mix(in srgb, var(--lf-bg) 85%, transparent); }
+  /* No panel, so the text carries its own contrast: a tight shadow for the edges and a wide one sized by blur. */
+  text-shadow: 0 1px 2px var(--lf-bg), 0 0 8px color-mix(in srgb, var(--lf-bg) 80%, transparent),
+    0 0 calc(var(--lf-blur) / 2) var(--lf-bg), 0 0 var(--lf-blur) var(--lf-bg); }
 
 /* Shared text parts */
 .lf-title { font-family: var(--lf-font-display); font-weight: var(--lf-weight-display); font-size: calc(60px * var(--lf-fit, 1)); line-height: 1.02; letter-spacing: -0.01em; }

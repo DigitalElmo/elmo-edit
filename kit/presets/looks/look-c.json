@@ -1,0 +1,44 @@
+{
+  "name": "Soft",
+  "panel": {
+    "shape": "pill",
+    "radius": 28,
+    "border": 0,
+    "blur": 40
+  },
+  "colours": {
+    "bg": "#1E1830",
+    "ink": "#2B2540",
+    "accent": "#7B5CFF",
+    "panelBg": "#FFFFFFE8"
+  },
+  "fonts": {
+    "display": {
+      "family": "Plus Jakarta Sans",
+      "package": "plus-jakarta-sans",
+      "weights": [
+        800
+      ]
+    },
+    "body": {
+      "family": "Plus Jakarta Sans",
+      "package": "plus-jakarta-sans",
+      "weights": [
+        500,
+        700
+      ]
+    },
+    "mono": {
+      "family": "JetBrains Mono",
+      "package": "jetbrains-mono",
+      "weights": [
+        700
+      ]
+    }
+  },
+  "motion": "fade",
+  "positions": {
+    "name": "bl",
+    "chapter": "centre"
+  }
+}

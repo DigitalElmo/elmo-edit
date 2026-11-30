@@ -1,0 +1,44 @@
+{
+  "name": "Broadcast",
+  "panel": {
+    "shape": "bar",
+    "radius": 0,
+    "border": 4,
+    "blur": 24
+  },
+  "colours": {
+    "bg": "#0B0C10",
+    "ink": "#FFFFFF",
+    "accent": "#E8112D",
+    "panelBg": "#121419F2"
+  },
+  "fonts": {
+    "display": {
+      "family": "Oswald",
+      "package": "oswald",
+      "weights": [
+        700
+      ]
+    },
+    "body": {
+      "family": "Inter",
+      "package": "inter",
+      "weights": [
+        500,
+        700
+      ]
+    },
+    "mono": {
+      "family": "IBM Plex Mono",
+      "package": "ibm-plex-mono",
+      "weights": [
+        600
+      ]
+    }
+  },
+  "motion": "wipe",
+  "positions": {
+    "name": "bl",
+    "chapter": "left"
+  }
+}

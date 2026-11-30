@@ -204,6 +204,9 @@ function resolveBrandFile(idOrPath, { kitRoot = KIT_ROOT, repoRoot = REPO_ROOT }
   ].join('\n'));
 }
 
+// The brand.json file the kit would use for idOrPath (same lookup as loadBrand), without loading it.
+export const brandFilePath = (idOrPath, opts) => resolveBrandFile(idOrPath, opts);
+
 export const EXAMPLE_BRAND_NOTICE = "You're using the example Digital Elmo brand \u2014 your videos will show @digital_elmo. Run /elmo-edit:brand to make your own.";
 export const EXAMPLE_MARKER = '.example-default';
 

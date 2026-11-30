@@ -17,6 +17,7 @@ export const commands = {
   sync: () => import('./sync.mjs'),
   longform: () => import('./longform.mjs'),
   reframe: () => import('./reframe.mjs'),
+  looks: () => import('./looks.mjs'),
 };
 
 export async function dispatch(argv) {

@@ -24,6 +24,16 @@ Installed from npm (Fontsource packages) by `npm ci`; none are bundled in this r
 | Inter | `@fontsource/inter` 5.3.0 | OFL-1.1 | The Inter Project Authors |
 | JetBrains Mono | `@fontsource/jetbrains-mono` 5.3.0 | OFL-1.1 | The JetBrains Mono Project Authors |
 | Anton | `@fontsource/anton` 5.3.0 | OFL-1.1 | The Anton Project Authors |
+| Oswald | `@fontsource/oswald` 5.3.0 | OFL-1.1 | The Oswald Project Authors |
+| IBM Plex Mono | `@fontsource/ibm-plex-mono` 5.3.0 | OFL-1.1 | IBM Corp. |
+| Playfair Display | `@fontsource/playfair-display` 5.3.0 | OFL-1.1 | The Playfair Display Project Authors |
+| Plus Jakarta Sans | `@fontsource/plus-jakarta-sans` 5.3.0 | OFL-1.1 | The Plus Jakarta Sans Project Authors |
+| Space Grotesk | `@fontsource/space-grotesk` 5.3.0 | OFL-1.1 | The Space Grotesk Project Authors |
+| Bebas Neue | `@fontsource/bebas-neue` 5.3.0 | OFL-1.1 | The Bebas Neue Project Authors |
+| Manrope | `@fontsource/manrope` 5.3.0 | OFL-1.1 | The Manrope Project Authors |
+| Outfit | `@fontsource/outfit` 5.3.0 | OFL-1.1 | The Outfit Project Authors |
+
+The fonts after Anton are used by the six starting long-form looks (`kit/presets/looks/`).
 
 A brand can add other fonts. Use only fonts whose licence allows embedding them in videos (Google Fonts and Fontsource
 fonts do).
