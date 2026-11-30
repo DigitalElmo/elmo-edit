@@ -1,0 +1,200 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { layout, chunks, chunkGraph, voiceGraph, editWords } from '../kit/tools/lib/longform.mjs';
+import { punchIns } from '../kit/tools/lib/movement.mjs';
+import { movement } from '../kit/tools/longform.mjs';
+
+const land = { matrix: 'bt709', range: 'tv', width: 3840, height: 2160 };
+const port = { matrix: 'bt709', range: 'tv', width: 2160, height: 3840 };
+const edit = (segs, extra = {}) => ({
+  master: 'face', fps: 25,
+  cams: { face: { file: 'face.mp4', offset: 0 }, top: { file: 'top.mov', offset: 0 }, phone: { file: 'phone.mov', offset: 0 } },
+  segments: segs, ...extra,
+});
+const graphFor = (e, infos = { face: land, top: land, phone: port }, opts = {}) =>
+  chunkGraph(e, chunks(layout(e, 25))[0], { width: 1920, height: 1080, fps: 25, infos, ...opts });
+
+test('speed 8 segment lasts 1/8 in the edit and its frames are counted correctly', () => {
+  const e = edit([{ start: 0, end: 8, video: 'face', speed: 8 }, { start: 8, end: 10, video: 'face' }]);
+  const laid = layout(e, 25);
+  assert.equal(laid[0].frames, 25);
+  assert.equal(laid[0].editEnd, 1);
+  assert.equal(laid[1].editStart, 1);
+  assert.equal(laid[1].frames, 50);
+  // a speed that does not divide evenly snaps to the frame grid: 7 s / 4 = 1.75 s = 43.75 -> 44 frames
+  assert.equal(layout(edit([{ start: 0, end: 7, video: 'face', speed: 4 }]), 25)[0].frames, 44);
+  const { inputs, graph } = graphFor(e);
+  const g = graph.join(';');
+  assert.match(g, /trim=duration=8,setpts=\(PTS-STARTPTS\)\/8,fps=25/);
+  assert.match(g, /trim=end_frame=25,setpts=PTS-STARTPTS/);
+  assert.deepEqual(inputs[0].slice(-4), ['-t', '8.5', '-i', 'face.mp4']);
+});
+
+test('speed rejects 0, negative and non-numbers in plain words', () => {
+  for (const bad of [0, -2, 'fast', NaN, null]) {
+    assert.throws(() => layout(edit([{ start: 0, end: 4, video: 'face', speed: bad }]), 25), /speed must be a number above 0/, String(bad));
+  }
+  assert.doesNotThrow(() => layout(edit([{ start: 0, end: 4, video: 'face', speed: 0.5 }]), 25));
+});
+
+test('a speed segment is silent in the voice track and gets no captions', () => {
+  const e = edit([{ start: 0, end: 4, video: 'face' }, { start: 4, end: 12, video: 'face', speed: 8 }, { start: 12, end: 14, video: 'face' }]);
+  const laid = layout(e, 25);
+  const { graph } = voiceGraph(e, laid, 25);
+  const g = graph.join(';');
+  assert.match(g, /anullsrc=r=48000:cl=stereo,atrim=end=1,asetpts=PTS-STARTPTS\[a1\]/);
+  assert.match(g, /concat=n=3:v=0:a=1/);
+  const words = [{ w: 'a', start: 1, end: 1.5 }, { w: 'b', start: 6, end: 6.5 }, { w: 'c', start: 13, end: 13.5 }];
+  assert.deepEqual(editWords(words, laid, e).map((w) => w.w), ['a', 'c']);
+});
+
+test('two speed segments in a row are one silent run of the right length', () => {
+  const e = edit([{ start: 0, end: 8, video: 'face', speed: 8 }, { start: 8, end: 16, video: 'face', speed: 4 }]);
+  const { graph } = voiceGraph(e, layout(e, 25), 25);
+  assert.match(graph.join(';'), /anullsrc=r=48000:cl=stereo,atrim=end=3,/);
+});
+
+test('speed works with a layout: both pictures sped up, one frame count', () => {
+  const e = edit([{ start: 0, end: 8, video: 'face', speed: 4, layout: { type: 'pip', cam: 'top' } }]);
+  const { graph, inputs } = graphFor(e);
+  assert.equal(graph.join(';').match(/setpts=\(PTS-STARTPTS\)\/4/g).length, 2);
+  assert.equal(inputs.length, 2);
+  assert.equal(layout(e, 25)[0].frames, 50);
+});
+
+test('skips are validated and kept', () => {
+  const e = edit([{ start: 0, end: 4, video: 'face' }], { skips: [{ at: 2, label: '3 hours later' }] });
+  assert.deepEqual(layout(e, 25).length, 1);
+  assert.deepEqual(e.skips, [{ at: 2, label: '3 hours later' }]);
+  assert.throws(() => layout(edit([{ start: 0, end: 4, video: 'face' }], { skips: [{ at: 9, label: 'late' }] }), 25), /time skip 1 is at 9s, but the video is only 4s long/);
+  assert.throws(() => layout(edit([{ start: 0, end: 4, video: 'face' }], { skips: [{ at: -1, label: 'x' }] }), 25), /time skip 1/);
+  assert.throws(() => layout(edit([{ start: 0, end: 4, video: 'face' }], { skips: [{ label: 'x' }] }), 25), /time skip 1 needs an "at"/);
+  assert.throws(() => layout(edit([{ start: 0, end: 4, video: 'face' }], { skips: [{ at: 1, label: 5 }] }), 25), /label must be text/);
+  assert.throws(() => layout(edit([{ start: 0, end: 4, video: 'face' }], { skips: {} }), 25), /skips must be a list/);
+});
+
+test('fit validation: unknown mode, side without fitWith, unknown fitWith', () => {
+  const seg = (x) => edit([{ start: 0, end: 4, video: 'phone', ...x }]);
+  assert.throws(() => layout(seg({ fit: 'stretch' }), 25), /fit must be blur, side, track or brand/);
+  assert.throws(() => layout(seg({ fit: 'side' }), 25), /fit "side" needs fitWith/);
+  assert.throws(() => layout(seg({ fit: 'side', fitWith: 'nope' }), 25), /fitWith camera "nope"/);
+  assert.throws(() => layout(seg({ fit: 'side', fitWith: 'face', layout: { type: 'pip', cam: 'top' } }), 25), /fit "side" can't be combined with a layout/);
+  assert.doesNotThrow(() => layout(seg({ fit: 'blur' }), 25));
+});
+
+test('fit blur builds a cover + gblur background behind the fitted shot', () => {
+  const { graph, warnings } = graphFor(edit([{ start: 0, end: 4, video: 'phone', fit: 'blur' }]));
+  const g = graph.join(';');
+  assert.match(g, /split/);
+  assert.match(g, /scale=1920:1080:force_original_aspect_ratio=increase:flags=lanczos,crop=1920:1080,gblur=sigma=40/);
+  assert.match(g, /scale=-2:1080:flags=lanczos/);
+  assert.match(g, /overlay=\(W-w\)\/2:\(H-h\)\/2/);
+  assert.deepEqual(warnings, []);
+});
+
+test('fit brand uses the brand background colour', () => {
+  const e = edit([{ start: 0, end: 4, video: 'phone', fit: 'brand' }]);
+  const g = graphFor(e, undefined, { brandColour: '#112233' }).graph.join(';');
+  assert.match(g, /color=c=0x112233:s=1920x1080:r=25/);
+  assert.doesNotMatch(g, /gblur/);
+  // no brand colour given: the kit's own dark navy
+  assert.match(graphFor(e).graph.join(';'), /color=c=0x0E1A3A:s=1920x1080/);
+});
+
+test('fit side puts the upright shot at full height next to the other camera', () => {
+  const e = edit([{ start: 0, end: 4, video: 'phone', fit: 'side', fitWith: 'face' }]);
+  const { graph, inputs } = graphFor(e);
+  const g = graph.join(';');
+  assert.equal(inputs.length, 2);
+  // 1080 * 2160/3840 = 607.5 -> 608 wide, gap 8, the other camera takes the rest (1920-608-8 = 1304)
+  assert.match(g, /scale=608:1080:force_original_aspect_ratio=increase/);
+  assert.match(g, /scale=1304:1080:force_original_aspect_ratio=increase/);
+  assert.match(g, /overlay=616:0/);
+});
+
+test('fit track crops a landscape window that follows the subject', () => {
+  const trackPoints = [{ t: 0, x: 0.5, y: 0.2 }, { t: 2, x: 0.5, y: 0.5 }, { t: 4, x: 0.5, y: 0.8 }];
+  const { graph, warnings } = graphFor(edit([{ start: 0, end: 4, video: 'phone', fit: 'track', trackPoints }]));
+  const g = graph.join(';');
+  // 2160 wide -> window 2160 x 1215 (even), moving down the frame
+  assert.match(g, /crop=2160:1216:0:'trunc\(\(if\(lt\(t,/);
+  assert.match(g, /scale=1920:1080:flags=lanczos/);
+  assert.deepEqual(warnings, []);
+});
+
+test('fit track without tracker points warns and centres', () => {
+  const { graph, warnings } = graphFor(edit([{ start: 0, end: 4, video: 'phone', fit: 'track' }]));
+  assert.match(graph.join(';'), /crop=2160:1216:0:'1312'/);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /segment 1: no tracking points for fit "track", so I centred the picture/);
+});
+
+test('fit on a landscape clip is ignored with a warning', () => {
+  const { graph, warnings } = graphFor(edit([{ start: 0, end: 4, video: 'face', fit: 'blur' }]));
+  assert.doesNotMatch(graph.join(';'), /gblur/);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /segment 1: "face" is already wide, so fit "blur" was left out/);
+});
+
+const sentenceWords = () => {
+  // a sentence every 4 s for 100 s: three words each, "." on the third
+  const w = [];
+  for (let s = 0; s < 25; s++) for (let k = 0; k < 3; k++) w.push({ w: k === 2 ? 'end.' : 'word', start: s * 4 + k * 0.6, end: s * 4 + k * 0.6 + 0.4 });
+  return w;
+};
+const segs100 = () => Array.from({ length: 10 }, (_, i) => ({ start: i * 10, end: (i + 1) * 10, video: 'face' }));
+
+test('punchIns subtle every ~20 s, lively every ~8 s, none empty', () => {
+  const words = sentenceWords();
+  const subtle = punchIns(words, segs100(), 'subtle');
+  assert.deepEqual(subtle.map((z) => z.segment), [0, 2, 4, 6, 8]);
+  for (const z of subtle) assert.deepEqual([z.from, z.to, z.cx, z.cy], [1, 1.06, 0.5, 0.5]);
+  const lively = punchIns(words, segs100(), 'lively');
+  assert.ok(lively.length >= 4 && lively.length <= 7, String(lively.length));
+  for (const z of lively) assert.deepEqual([z.from, z.to], [1.15, 1.15]);
+  assert.ok(lively.every((z, i) => i === 0 || z.segment > lively[i - 1].segment));
+  assert.deepEqual(punchIns(words, segs100(), 'none'), []);
+  assert.throws(() => punchIns(words, segs100(), 'wild'), /movement must be subtle, lively or none/);
+});
+
+test('punchIns lively alternates with wide: neighbouring picks are not both punched', () => {
+  const lively = punchIns(sentenceWords(), segs100(), 'lively').map((z) => z.segment);
+  // 12 windows of 8 s over 10 segments of 10 s: every other pick punched
+  assert.ok(lively.length < 8);
+});
+
+test('existing zooms are kept, and layouts are never zoomed', () => {
+  const segs = segs100();
+  segs[0].zoom = { from: 1, to: 1.1 };
+  segs[2].layout = { type: 'pip', cam: 'top' };
+  const out = punchIns(sentenceWords(), segs, 'subtle');
+  assert.deepEqual(out.map((z) => z.segment), [4, 6, 8]);
+});
+
+test('punchIns starts only on sentence starts that sit inside a kept segment', () => {
+  const words = sentenceWords();
+  // drop 10-30 s: the 20 s mark falls in a gap, so its push-in starts at the next kept sentence (30 s)
+  const segs = [{ start: 0, end: 10, video: 'face' }, { start: 30, end: 50, video: 'face' }];
+  assert.deepEqual(punchIns(words, segs, 'subtle').map((z) => z.segment), [0, 1]);
+});
+
+test('movement command attaches zooms to a saved edit and leaves zoomed segments alone', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'elmo move '));
+  const segs = segs100();
+  segs[0].zoom = { from: 1, to: 1.1 };
+  writeFileSync(join(dir, 'edit.json'), JSON.stringify(edit(segs)));
+  writeFileSync(join(dir, 'words.json'), JSON.stringify(sentenceWords()));
+  const lines = [];
+  await movement({ edit: join(dir, 'edit.json'), level: undefined, prefs: { movement: 'subtle' }, log: (m) => lines.push(m) });
+  const saved = JSON.parse(readFileSync(join(dir, 'edit.json'), 'utf8'));
+  assert.deepEqual(saved.segments[0].zoom, { from: 1, to: 1.1 });
+  assert.deepEqual(saved.segments.map((s, i) => (s.zoom && i > 0 ? i : -1)).filter((i) => i >= 0), [2, 4, 6, 8]);
+  assert.match(lines.join('\n'), /4 slow push-ins/);
+  await movement({ edit: join(dir, 'edit.json'), level: 'none', prefs: { movement: 'subtle' }, log: (m) => lines.push(m) });
+  assert.match(lines.at(-1), /movement setting is none/);
+  await assert.rejects(movement({ edit: join(dir, 'edit.json'), level: 'wild', prefs: {}, log() {} }), /subtle, lively or none/);
+  await assert.rejects(movement({ edit: join(dir, 'nope.json'), prefs: { movement: 'subtle' }, log() {} }), /./);
+});

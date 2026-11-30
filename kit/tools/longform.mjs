@@ -47,13 +47,15 @@ import { joinInventory } from './lib/join.mjs';
 import { normalise } from './lib/normalise.mjs';
 import { decodePath, sheetNameRe, checkEvery, proxyArgs, sheetArgs, sheetEvery, widenNote, sheetTimes, writeLabels } from './lib/sheets.mjs';
 import { measureSource, micScore, isSafetyTrack, writeClean, chooseMic, CLIP_SHARE } from './lib/clipping.mjs';
+import { punchIns, LEVELS } from './lib/movement.mjs';
 import { matchCameras, preGradeChain, readRawFrame } from './lib/colourmatch.mjs';
-import { DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
+import { DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, srcLen, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
 
 export const USAGE = [
   'Usage: node longform.mjs init --master <name>=<clip> [--cam <name>=<clip> ...] [--offset <name>=<seconds> ...] [--force] [--title T] [--out edit.json]',
   '       node longform.mjs segments --cutlist cut/cutlist.json [--edit edit.json]',
   '       node longform.mjs encode [--edit edit.json] [--draft] [--out <file>] [--jobs N]',
+  '       node longform.mjs movement [--edit edit.json] [--level subtle|lively|none] [--brand B]',
   '       node longform.mjs subs --words cut/words.json [--edit edit.json]',
   '       node longform.mjs inventory <files or folders...> [--out inventory.json]',
   '       node longform.mjs join [--inventory inventory.json] [--out-dir joined]',
@@ -191,7 +193,7 @@ async function prepare(editPath) {
   for (const s of laid) if (typeof s.video === 'object' && !infos[s.video.file]) {
     if (!existsSync(s.video.file)) throw new Error(`B-roll not found: ${s.video.file}`);
     infos[s.video.file] = await probe(s.video.file);
-    const need = Number(s.video.from ?? 0) + s.frames / fps;
+    const need = Number(s.video.from ?? 0) + srcLen(s, fps);
     if (need > infos[s.video.file].duration + 1e-3) throw new Error(`B-roll ${s.video.file} is ${infos[s.video.file].duration.toFixed(2)}s, segment ${s.index + 1} needs up to ${need.toFixed(2)}s`);
   }
   const problems = coverageProblems(edit, laid, Object.fromEntries(Object.keys(edit.cams).map((k) => [k, infos[k].duration])));
@@ -215,7 +217,7 @@ async function pool(items, jobs, fn) {
   await Promise.all(runners);
 }
 
-export async function encode({ edit: editPath = 'edit.json', draft = false, out, jobs, log = console.log } = {}) {
+export async function encode({ edit: editPath = 'edit.json', draft = false, out, jobs, brandColour, log = console.log } = {}) {
   editPath = resolve(editPath);
   const t0 = Date.now();
   const { edit, base, fps, W: W0, H: H0, laid, infos, total } = await prepare(editPath);
@@ -256,9 +258,11 @@ export async function encode({ edit: editPath = 'edit.json', draft = false, out,
   const list = chunks(laid, Number(enc.chunk));
   const parallel = Number(jobs ?? enc.jobs ?? Math.max(1, Math.floor(cpus().length / 5)));
   let done = 0;
+  const warned = new Set();
   await pool(list, parallel, async (c) => {
     const ct = Date.now();
-    const cg = chunkGraph(edit, c, { width: W, height: H, fps, infos, tones, hdrInput });
+    const cg = chunkGraph(edit, c, { width: W, height: H, fps, infos, tones, hdrInput, brandColour });
+    for (const w of cg.warnings) if (!warned.has(w)) { warned.add(w); console.warn(`WARNING: ${w}`); }
     const script = writeFilterScript(work, `chunk${String(c.index).padStart(3, '0')}.txt`, cg.graph);
     c.file = join(work, `chunk${String(c.index).padStart(3, '0')}.mp4`);
     await run(chunkArgs({ script, inputs: cg.inputs, out: c.file, frames: c.frames, crf: enc.crf, preset: enc.preset, draft }));
@@ -468,6 +472,28 @@ export async function colourMatch({ edit: editPath = 'edit.json', ref, box, pref
   return r;
 }
 
+// One-camera movement: adds slow push-ins (subtle) or punch-ins (lively) to segments that have no zoom yet, from the words
+// in words.json beside edit.json. level defaults to the saved "movement" setting.
+export async function movement({ edit: editPath = 'edit.json', level, prefs = {}, log = console.log } = {}) {
+  editPath = resolve(editPath);
+  const lvl = level ?? prefs.movement ?? 'subtle';
+  if (!LEVELS.includes(lvl)) throw new Error(`Movement can be subtle, lively or none (not "${lvl}").`);
+  const raw = readJson(editPath);
+  if (lvl === 'none') { log('Your movement setting is none, so I left the segments as they are.'); return { added: 0 }; }
+  const wordsFile = join(dirname(editPath), 'words.json');
+  if (!existsSync(wordsFile)) throw new Error(`I need the words to pick the moments, but ${wordsFile} isn't there. Run the transcribe step first.`);
+  const words = readJson(wordsFile);
+  const picks = punchIns(words, raw.segments, lvl);
+  for (const { segment, ...z } of picks) raw.segments[segment].zoom = z;
+  const tmp = `${editPath}.tmp`;
+  writeFileSync(tmp, JSON.stringify(raw, null, 1));
+  renameSync(tmp, editPath);
+  log(picks.length
+    ? `Added ${picks.length} ${lvl === 'subtle' ? 'slow push-ins' : 'punch-ins'} (${lvl}) to ${editPath}. Segments that already had a zoom or a layout were left alone.`
+    : `I found no spot for movement (${lvl}); nothing changed.`);
+  return { added: picks.length };
+}
+
 export async function main(argv) {
   const [sub, ...rest] = argv;
   let parsed;
@@ -475,6 +501,7 @@ export async function main(argv) {
     parsed = parseArgs({
       args: rest,
       options: {
+        level: { type: 'string' },
         master: { type: 'string' }, cam: { type: 'string', multiple: true }, title: { type: 'string' }, out: { type: 'string' },
         edit: { type: 'string' }, cutlist: { type: 'string' }, words: { type: 'string' }, draft: { type: 'boolean' }, jobs: { type: 'string' },
         inventory: { type: 'string' }, offset: { type: 'string', multiple: true }, force: { type: 'boolean' }, every: { type: 'string' }, 'out-dir': { type: 'string' }, brand: { type: 'string' }, language: { type: 'string' }, note: { type: 'string' }, ref: { type: 'string' }, box: { type: 'string' },
@@ -499,7 +526,7 @@ export async function main(argv) {
       writeFileSync(editPath, JSON.stringify(e, null, 1));
       console.log(`${e.segments.length} segments from the cut list -> ${editPath}`);
     } else if (sub === 'encode') {
-      const r = await encode({ edit: editPath, draft: v.draft, out: v.out, jobs: v.jobs && Number(v.jobs) });
+      const r = await encode({ edit: editPath, draft: v.draft, out: v.out, jobs: v.jobs && Number(v.jobs), brandColour: loadBrand(v.brand).colors.ink });
       console.log(`wrote ${r.out} (${r.width}x${r.height}, ${r.total.toFixed(2)}s, ${r.chunks} chunks, took ${(r.seconds / 60).toFixed(1)} min${v.draft ? ', DRAFT quality' : ''})`);
     } else if (sub === 'subs') {
       if (!v.words) throw new Error('--words is required (master-camera words, source time)');
@@ -554,6 +581,8 @@ export async function main(argv) {
       if (!v.box) throw new Error('--box x,y,w,h is required: a neutral spot (grey wall, white paper) as 0-1 of the picture, e.g. 0.4,0.4,0.2,0.2.');
       const box = v.box.split(',').map((x) => (x.trim() === '' ? NaN : Number(x)));
       await colourMatch({ edit: editPath, ref: v.ref, box, prefs: readPrefs(loadBrand(v.brand).dir) });
+    } else if (sub === 'movement') {
+      await movement({ edit: editPath, level: v.level, prefs: readPrefs(loadBrand(v.brand).dir) });
     } else if (sub === 'show') {
       const edit = readJson(editPath);
       const laid = layout(edit, fpsOf(edit).fps);

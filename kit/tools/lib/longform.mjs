@@ -1,3 +1,5 @@
+import { cropPath, cropExpr } from '../reframe.mjs';
+
 // Pure builders for long-form (16:9, multi-camera) edits. No I/O: longform.mjs probes files and runs ffmpeg.
 //
 // edit.json (all times in seconds):
@@ -13,6 +15,11 @@
 //               { type: "split", left, right, ratio: 0.5, focus: { left: 0.5, right: 0.5 } }  two cams side by side
 //             focus = where to crop across the source, 0 = left edge, 1 = right edge.
 //             zoom (optional, full-frame segments): { from: 1, to: 1.08, cx: 0.5, cy: 0.5 } slow push-in, centre in 0-1
+//             speed (optional): time-lapse. 8 = the segment plays 8x faster, so it lasts 1/8 as long in the edit; its sound is silent.
+//             fit (optional, upright phone footage in this 16:9 frame): "blur" (blurred copy behind), "brand" (brand colour behind),
+//             "side" (needs fitWith: <cam>, the two side by side), "track" (a landscape window that follows the subject; trackPoints
+//             = the tracker's [{ t, x, y }] in seconds of the clip). Ignored, with a warning, for footage that is already wide.
+//   skips     [{ at, label }]                 edit time: a time-skip card goes here (made by the cards step)
 //   blurs     [{ cam, from, to, box: [x, y, w, h] }]   privacy blur on that camera's picture, in its own clip seconds,
 //             box in 0-1 of its upright frame
 //   cards     [{ start, file }]               pre-rendered alpha clips (ProRes 4444), start in edit time
@@ -48,12 +55,13 @@ export function layout(edit, fps) {
   const cams = edit.cams ?? {};
   let frame = 0;
   let prevEnd = -Infinity;
-  return segs.map((s, i) => {
+  const laid = segs.map((s, i) => {
     const where = `segment ${i + 1} (${s.start}-${s.end})`;
     if (!(s.end > s.start)) throw new Error(`${where}: end must be after start`);
     if (s.start < prevEnd - 1e-6) throw new Error(`${where}: overlaps the segment before it (segments must be in order)`);
     prevEnd = s.end;
-    const frames = Math.round((s.end - s.start) * fps);
+    if (s.speed !== undefined && !(typeof s.speed === 'number' && Number.isFinite(s.speed) && s.speed > 0)) throw new Error(`${where}: speed must be a number above 0 (8 means eight times faster)`);
+    const frames = Math.round(((s.end - s.start) / (s.speed ?? 1)) * fps);
     if (frames < 1) throw new Error(`${where}: shorter than one frame`);
     if (typeof s.video === 'string' && !cams[s.video]) throw new Error(`${where}: unknown camera "${s.video}"`);
     if (typeof s.video === 'object' && !s.video?.file) throw new Error(`${where}: b-roll needs a file`);
@@ -66,6 +74,14 @@ export function layout(edit, fps) {
       if (L.type === 'pip' && L.size !== undefined && !(L.size > 0.1 && L.size < 0.6)) throw new Error(`${where}: pip size is a share of the width, between 0.1 and 0.6`);
       if (L.type === 'split' && L.ratio !== undefined && !(L.ratio >= 0.25 && L.ratio <= 0.75)) throw new Error(`${where}: split ratio must be between 0.25 and 0.75`);
     }
+    if (s.fit !== undefined) {
+      if (!FITS.includes(s.fit)) throw new Error(`${where}: fit must be blur, side, track or brand`);
+      if (s.fit === 'side') {
+        if (!s.fitWith) throw new Error(`${where}: fit "side" needs fitWith: the camera to show beside the upright shot`);
+        if (!cams[s.fitWith]) throw new Error(`${where}: unknown fitWith camera "${s.fitWith}"`);
+        if (s.layout) throw new Error(`${where}: fit "side" can't be combined with a layout`);
+      }
+    }
     if (s.zoom) {
       const z = s.zoom;
       if (s.layout) throw new Error(`${where}: zoom works on full-frame segments only, not with a layout`);
@@ -76,7 +92,22 @@ export function layout(edit, fps) {
     frame += frames;
     return out;
   });
+  const total = frame / fps;
+  if (edit.skips !== undefined) {
+    if (!Array.isArray(edit.skips)) throw new Error('skips must be a list of { at, label }');
+    edit.skips.forEach((k, i) => {
+      const where = `time skip ${i + 1}`;
+      if (typeof k?.at !== 'number' || !Number.isFinite(k.at)) throw new Error(`${where} needs an "at": the time in the finished video, in seconds`);
+      if (k.at < 0 || k.at > total + 1e-6) throw new Error(`${where} is at ${k.at}s, but the video is only ${n6(total)}s long`);
+      if (k.label !== undefined && typeof k.label !== 'string') throw new Error(`${where}: label must be text, like "3 hours later"`);
+    });
+  }
+  return laid;
 }
+
+export const FITS = ['blur', 'side', 'track', 'brand'];
+// Seconds of source a segment reads: its master length (a speed-up reads more than it shows).
+export const srcLen = (s, fps) => (s.speed ? s.end - s.start : s.frames / fps);
 
 // Extra cameras a layout pulls in.
 export const layoutCams = (L) => (!L ? [] : L.type === 'pip' ? [L.cam] : [L.left, L.right]);
@@ -103,7 +134,7 @@ export function coverageProblems(edit, laid, durations) {
     const need = new Set([...(typeof s.video === 'string' ? [s.video] : []), ...Object.keys(audioMix(s.audio ?? edit.master)), ...layoutCams(s.layout)]);
     for (const c of need) {
       const a = camTime(edit, c, s.start);
-      const b = a + s.frames / fpsOf(edit).fps;
+      const b = a + srcLen(s, fpsOf(edit).fps);
       if (a < -1e-3 || b > durations[c] + 1e-3) out.push(`segment ${s.index + 1}: camera "${c}" only covers 0-${durations[c].toFixed(2)}s of its file, this needs ${a.toFixed(2)}-${b.toFixed(2)}s`);
     }
   }
@@ -187,26 +218,29 @@ export function zoomFilter(zoom, w, h, frames) {
 
 // One chunk's ffmpeg inputs + filter graph (video only).
 // infos: { <cam>: probe info, <b-roll file>: probe info }; tones: { <key>: hdr chain or null }.
-export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones = {}, hdrInput = {} }) {
+// brandColour = the brand's background (#rrggbb) for fit "brand"; warnings are returned for the caller to show.
+export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones = {}, hdrInput = {}, brandColour = '#0E1A3A' }) {
   const inputs = [];
   const g = [];
+  const warnings = [];
+  const bgHex = '0x' + String(brandColour).replace(/^#/, '');
   const even = (x) => 2 * Math.round(x / 2);
   // One source, cut to this segment and fitted (crop to fill) to w x h. Returns its output label.
   const fpsStr = fpsOf(edit).fpsStr;
-  const source = (s, video, w, h, focus, label, zoom = null) => {
+  const source = (s, video, w, h, focus, label, zoom = null, wantFit = null) => {
     const isCam = typeof video === 'string';
     const key = isCam ? video : video.file;
     const file = isCam ? (edit.cams[video].cfr ?? edit.cams[video].file) : video.file;
     const from = isCam ? camTime(edit, video, s.start) : Number(video.from ?? 0);
     const idx = inputs.length;
-    inputs.push([...(hdrInput[key] ?? []), '-ss', n6(Math.max(0, from)), '-t', n6(s.frames / fps + 0.5), '-i', file]);
+    const dur = srcLen(s, fps);
+    inputs.push([...(hdrInput[key] ?? []), '-ss', n6(Math.max(0, from)), '-t', n6(dur + 0.5), '-i', file]);
     const fx = Math.min(1, Math.max(0, Number(focus ?? 0.5)));
     // cams.<x>.match = colour-match gains (set by `longform match`), applied before the person's own grade
     const grade = isCam ? [...(edit.cams[video].match ? [edit.cams[video].match] : []), ...(edit.cams[video].grade ? [edit.cams[video].grade] : [])] : (video.grade ? [video.grade] : []);
     // 1. tone map / grade at the source's own size, 2. privacy blurs (source coordinates), 3. fit, zoom, trim.
     g.push(`[${idx}:v]${[...cameraPre(tones[key], isCam ? edit.cams[video].lut : null), ...grade].join(',')}[${label}g]`);
     let cur = `${label}g`;
-    const dur = s.frames / fps;
     blursFor(edit, isCam ? video : null, from, dur).forEach((b, j) => {
       const [bx, by, bw, bh] = b.box.map(Number);
       const a = Math.max(0, b.from - from);
@@ -218,9 +252,38 @@ export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones
       g.push(`[${t}m][${t}k]overlay=x=main_w*${n6(bx)}:y=main_h*${n6(by)}:enable='between(t,${n6(a)},${n6(z)})'[${t}]`);
       cur = t;
     });
-    const chain = [
-      `fps=${fpsStr}`,
+    // time-lapse: trim the source, then speed it up, then back to the edit's frame rate
+    const pace = [...(s.speed ? [`trim=duration=${n6(dur)}`, `setpts=(PTS-STARTPTS)/${n6(s.speed)}`] : []), `fps=${fpsStr}`];
+    const info = infos[key];
+    let fit = wantFit;
+    if (fit && !(info.height > info.width)) {
+      warnings.push(`segment ${s.index + 1}: "${key}" is already wide, so fit "${fit.mode}" was left out.`);
+      fit = null;
+    }
+    if (fit && (fit.mode === 'blur' || fit.mode === 'brand')) {
+      // colour first, so the blurred copy and the sharp shot match; then the shot at full height over its background
+      g.push(`[${cur}]${[...pace, ...cameraFinish(info, tones[key])].join(',')}${fit.mode === 'blur' ? `,split[${label}a][${label}b]` : `[${label}b]`}`);
+      if (fit.mode === 'blur') g.push(`[${label}a]scale=${w}:${h}:force_original_aspect_ratio=increase:flags=lanczos,crop=${w}:${h},gblur=sigma=40,setsar=1[${label}bg]`);
+      else g.push(`color=c=${bgHex}:s=${w}x${h}:r=${fpsStr},format=yuv420p,trim=end_frame=${s.frames},setpts=PTS-STARTPTS[${label}bg]`);
+      g.push(`[${label}b]scale=-2:${h}:flags=lanczos,setsar=1[${label}fg]`);
+      g.push(`[${label}bg][${label}fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[${label}c]`);
+      g.push(`[${label}c]${[...(zoom ? [zoomFilter(zoom, w, h, s.frames)] : []), `trim=end_frame=${s.frames}`, 'setpts=PTS-STARTPTS'].join(',')}[${label}]`);
+      return label;
+    }
+    let picture = [
       `scale=${w}:${h}:force_original_aspect_ratio=increase:flags=lanczos`, `crop=${w}:${h}:(iw-${w})*${n6(fx)}:(ih-${h})/2`, 'setsar=1',
+    ];
+    if (fit?.mode === 'track') {
+      // a landscape window (full width, h/w of it tall) that slides up and down with the subject
+      const cropH = 2 * Math.round((info.width * h) / w / 2);
+      let keys = [{ t: 0, x: info.height / 2 }];
+      const pts = (s.trackPoints ?? []).map((p) => ({ t: Number(p.t), x: p.y ?? null }));
+      if (pts.some((p) => p.x != null)) keys = cropPath(pts, { width: info.height, cropW: cropH, start: Math.max(0, from) }).map((k) => ({ ...k, t: k.t / (s.speed ?? 1) }));
+      else warnings.push(`segment ${s.index + 1}: no tracking points for fit "track", so I centred the picture.`);
+      picture = [`crop=${info.width}:${cropH}:0:'${cropExpr(keys, cropH)}'`, `scale=${w}:${h}:flags=lanczos`, 'setsar=1'];
+    }
+    const chain = [
+      ...pace, ...picture,
       ...(zoom ? [zoomFilter(zoom, w, h, s.frames)] : []),
       ...cameraFinish(infos[key], tones[key]),
       `trim=end_frame=${s.frames}`, 'setpts=PTS-STARTPTS',
@@ -235,20 +298,39 @@ export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones
   };
   chunk.segments.forEach((s, k) => {
     const L = s.layout;
-    if (!L) { source(s, s.video, W, H, 0.5, `v${k}`, s.zoom); return; }
+    const wantFit = s.fit && s.fit !== 'side' ? { mode: s.fit } : null;
+    if (s.fit && L?.type === 'split') warnings.push(`segment ${s.index + 1}: fit "${s.fit}" doesn't apply to a split screen, so it was left out.`);
+    if (s.fit === 'side') {
+      // upright shot at full height (no cropping), the other camera filling the rest
+      const info = infos[typeof s.video === 'string' ? s.video : s.video.file];
+      if (!(info.height > info.width)) {
+        warnings.push(`segment ${s.index + 1}: "${typeof s.video === 'string' ? s.video : s.video.file}" is already wide, so fit "side" was left out.`);
+        source(s, s.video, W, H, 0.5, `v${k}`, s.zoom);
+        return;
+      }
+      const gap = even(W * 0.004);
+      const lw = even((H * info.width) / info.height);
+      source(s, s.video, lw, H, 0.5, `l${k}`);
+      source(s, s.fitWith, W - gap - lw, H, 0.5, `r${k}`);
+      g.push(`color=c=${bgHex}:s=${W}x${H}:r=${fpsStr},trim=end_frame=${s.frames},setpts=PTS-STARTPTS,format=yuv420p[bg${k}]`);
+      g.push(`[bg${k}][l${k}]overlay=0:0[bl${k}]`);
+      g.push(`[bl${k}][r${k}]overlay=${lw + gap}:0,format=yuv420p[v${k}]`);
+      return;
+    }
+    if (!L) { source(s, s.video, W, H, 0.5, `v${k}`, s.zoom, wantFit); return; }
     if (L.type === 'split') {
       const gap = even(W * 0.004);
       const lw = even((W - gap) * Number(L.ratio ?? 0.5));
       const rw = W - gap - lw;
       source(s, L.left, lw, H, L.focus?.left, `l${k}`);
       source(s, L.right, rw, H, L.focus?.right, `r${k}`);
-      g.push(`color=c=0x0E1A3A:s=${W}x${H}:r=${fpsStr},trim=end_frame=${s.frames},setpts=PTS-STARTPTS,format=yuv420p[bg${k}]`);
+      g.push(`color=c=${bgHex}:s=${W}x${H}:r=${fpsStr},trim=end_frame=${s.frames},setpts=PTS-STARTPTS,format=yuv420p[bg${k}]`);
       g.push(`[bg${k}][l${k}]overlay=0:0[bl${k}]`);
       g.push(`[bl${k}][r${k}]overlay=${lw + gap}:0,format=yuv420p[v${k}]`);
       return;
     }
     // pip: main picture full frame, the inset cam in a rounded box with a thin light border
-    source(s, s.video, W, H, 0.5, `m${k}`);
+    source(s, s.video, W, H, 0.5, `m${k}`, null, wantFit);
     const iw = even(W * Number(L.size ?? 0.28));
     const ih = even(iw * 9 / 16);
     const bw = even(W * 0.003);
@@ -279,7 +361,7 @@ export function chunkGraph(edit, chunk, { width: W, height: H, fps, infos, tones
     cur = `o${j}`;
   });
   g.push(`[${cur}]format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv[v]`);
-  return { inputs, graph: g, duration: chunk.frames / fps };
+  return { inputs, graph: g, duration: chunk.frames / fps, warnings };
 }
 
 export function chunkArgs({ script, inputs, out, frames, crf = DEFAULT_ENCODE.crf, preset = DEFAULT_ENCODE.preset, draft = false }) {
@@ -299,11 +381,17 @@ export function chunkArgs({ script, inputs, out, frames, crf = DEFAULT_ENCODE.cr
 // real cuts get 15 ms fades. A camera's `audio` file (cleaned sound) replaces its clip's own sound.
 // Returns inputs + graph -> [voice].
 export function voiceGraph(edit, laid, fps) {
-  const key = (s) => JSON.stringify(Object.entries(audioMix(s.audio ?? edit.master)).sort());
+  const key = (s) => (s.speed ? 'silent' : JSON.stringify(Object.entries(audioMix(s.audio ?? edit.master)).sort()));
   const runs = [];
   for (const s of laid) {
     const prev = runs.at(-1);
     const dur = s.frames / fps;
+    // a time-lapse has no sound of its own: silence of its edit length (music beds are laid on edit time, so they play on)
+    if (s.speed) {
+      if (prev?.silent) { prev.dur += dur; continue; }
+      runs.push({ key: 'silent', silent: true, mix: {}, start: s.start, end: s.start, dur });
+      continue;
+    }
     if (prev && prev.key === key(s) && Math.abs(prev.end - s.start) < 0.002) { prev.end = s.start + dur; prev.dur += dur; continue; }
     runs.push({ key: key(s), mix: audioMix(s.audio ?? edit.master), start: s.start, end: s.start + dur, dur });
   }
@@ -319,6 +407,7 @@ export function voiceGraph(edit, laid, fps) {
   const take = Object.fromEntries(used.map((c) => [c, 0]));
   const fade = 0.015; // 15 ms: 10 ms still left audible clicks on some cuts
   runs.forEach((r, i) => {
+    if (r.silent) { g.push(`anullsrc=r=48000:cl=stereo,atrim=end=${n6(r.dur)},asetpts=PTS-STARTPTS[a${i}]`); return; }
     const parts = Object.entries(r.mix).map(([c, db], j) => {
       const a = camTime(edit, c, r.start);
       const lab = `s${i}_${j}`;
@@ -384,7 +473,7 @@ export function editWords(words, laid, edit) {
     const mid = (w.start + w.end) / 2;
     const s = laid.find((x) => mid >= x.start && mid < x.start + (x.editEnd - x.editStart));
     if (!s) continue;
-    if (!(edit.master in audioMix(s.audio ?? edit.master))) continue;
+    if (s.speed || !(edit.master in audioMix(s.audio ?? edit.master))) continue;
     const shift = s.editStart - s.start;
     out.push({ w: w.w, start: Math.max(s.editStart, w.start + shift), end: Math.min(s.editEnd, w.end + shift) });
   }
