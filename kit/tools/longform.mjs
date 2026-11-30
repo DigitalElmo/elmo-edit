@@ -17,10 +17,14 @@
 //        checks whether a recorder's clock drifts against the master and saves a speed fix
 //   node longform.mjs clean [--edit edit.json] [--brand B]
 //        measures clipping and noise per camera, cleans only the sound that clips (clean/<cam>.wav), picks the cleanest mic
+//   node longform.mjs proxies [--edit edit.json] [--cam name]
+//        720p previews (proxy/<cam>.mp4) so footage is quick to scrub; originals untouched
+//   node longform.mjs sheets [--edit edit.json] [--cam name] [--every 2]
+//        contact sheets (sheets/<cam>-NNN.jpg): 5x4 grids of thumbnails with the time burned in
 //   node longform.mjs show [--edit edit.json]
 //   node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]
 //        long-form settings saved in <brand folder>/longform.json
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -30,7 +34,7 @@ import { filterHallucinations, transcriptText, transcriptCheck, resolveLanguage,
 import { isMain } from '../graphics/engine/args.mjs';
 import { run, probe, probeAny, loudness, writeFilterScript, audioDuration } from './lib/ffmpeg.mjs';
 import { safeTitle, chooseHdrTier, hdrChain } from './lib/filtergraph.mjs';
-import { hdrCaps, resolveSfx } from './encode.mjs';
+import { resolveSfx } from './encode.mjs';
 import { sync } from './sync.mjs';
 import { driftReport, driftMessage, driftPoints, verdictMessage } from './lib/drift.mjs';
 import { loadBrand } from './lib/brand.mjs';
@@ -38,6 +42,8 @@ import { readPrefs, writePrefs, setPref, learn, parseValue, get as getPref, FILE
 import { inventory, formatTable } from './lib/inventory.mjs';
 import { joinInventory } from './lib/join.mjs';
 import { normalise } from './lib/normalise.mjs';
+import { hdrCaps } from './encode.mjs';
+import { proxyArgs, sheetArgs, sheetEvery, widenNote, sheetTimes, writeLabels } from './lib/sheets.mjs';
 import { measureSource, micScore, isSafetyTrack, writeClean, chooseMic, CLIP_SHARE } from './lib/clipping.mjs';
 import { DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
 
@@ -341,6 +347,67 @@ export async function transcribeMaster({ edit: editPath = 'edit.json', brand, la
   return { words, dropped, silences };
 }
 
+// Cameras of an edit with resolved paths: [{ name, src (steady-rate copy when there is one), offset }].
+function camSources(editPath, only) {
+  const edit = readJson(editPath);
+  const base = dirname(editPath);
+  const names = only ? [only] : Object.keys(edit.cams);
+  return { base, cams: names.map((name) => {
+    const c = edit.cams[name];
+    if (!c) throw new Error(`There's no camera called "${name}" in this edit (cameras: ${Object.keys(edit.cams).join(', ')}).`);
+    const src = relTo(base, c.cfr ?? c.file);
+    if (!existsSync(src)) throw new Error(`Camera "${name}" file not found: ${src}`);
+    return { name, src, offset: Number(c.offset ?? 0) };
+  }) };
+}
+
+export async function proxies({ edit: editPath = 'edit.json', cam, log = console.log } = {}) {
+  editPath = resolve(editPath);
+  const { base, cams } = camSources(editPath, cam);
+  const dir = join(base, 'proxy');
+  mkdirSync(dir, { recursive: true });
+  const made = [];
+  for (const c of cams) {
+    const out = join(dir, `${c.name}.mp4`);
+    if (existsSync(out) && statSync(out).mtimeMs >= statSync(c.src).mtimeMs) { log(`${c.name}: the preview is already there (${out}).`); made.push(out); continue; }
+    const info = await probe(c.src);
+    const part = `${out}.part.mp4`;
+    log(`${c.name}: making a quick-to-scrub preview...`);
+    try { await run(proxyArgs(info, c.src, part, { caps: await hdrCaps() })); renameSync(part, out); } catch (e) { rmSync(part, { force: true }); throw e; }
+    made.push(out);
+  }
+  log(`Previews are in ${dir}`);
+  return made;
+}
+
+export async function sheets({ edit: editPath = 'edit.json', cam, every = 2, log = console.log } = {}) {
+  editPath = resolve(editPath);
+  const { base, cams } = camSources(editPath, cam);
+  const dir = join(base, 'sheets');
+  mkdirSync(dir, { recursive: true });
+  let count = 0;
+  for (const c of cams) {
+    const proxy = join(base, 'proxy', `${c.name}.mp4`);
+    const src = existsSync(proxy) ? proxy : c.src;
+    const info = await probe(src);
+    const note = widenNote(info.duration, every);
+    if (note) log(note);
+    const e = sheetEvery(info.duration, every);
+    for (const f of readdirSync(dir)) if (f.startsWith(`${c.name}-`) && f.endsWith('.jpg')) rmSync(join(dir, f));
+    const work = join(base, '.work', `labels-${c.name}`);
+    rmSync(work, { recursive: true, force: true });
+    try {
+      const labels = writeLabels(work, sheetTimes(info.duration, every), { offset: c.offset, long: info.duration >= 3600 });
+      await run(sheetArgs({ info, src, outPattern: join(dir, `${c.name}-%03d.jpg`), every: e, labels, caps: await hdrCaps() }));
+    } finally { rmSync(work, { recursive: true, force: true }); }
+    const n = readdirSync(dir).filter((f) => f.startsWith(`${c.name}-`) && f.endsWith('.jpg')).length;
+    log(`${c.name}: ${n} sheet(s), ${sheetTimes(info.duration, every).length} pictures.`);
+    count += n;
+  }
+  log(`Contact sheets are in ${dir} (${count} in all).`);
+  return { dir, count };
+}
+
 export async function main(argv) {
   const [sub, ...rest] = argv;
   let parsed;
@@ -418,6 +485,10 @@ export async function main(argv) {
       await transcribeMaster({ edit: editPath, brand: loadBrand(v.brand), language: v.language });
     } else if (sub === 'clean') {
       await clean({ edit: editPath, prefs: readPrefs(loadBrand(v.brand).dir) });
+    } else if (sub === 'proxies') {
+      await proxies({ edit: editPath, cam: v.cam?.[0] });
+    } else if (sub === 'sheets') {
+      await sheets({ edit: editPath, cam: v.cam?.[0], every: v.every ? Number(v.every) : 2 });
     } else if (sub === 'show') {
       const edit = readJson(editPath);
       const laid = layout(edit, fpsOf(edit).fps);
