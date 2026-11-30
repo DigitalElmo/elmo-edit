@@ -17,6 +17,8 @@
 //        sets each music bed's volume from the track's own loudness (skips beds with lockDb: true)
 //   node longform.mjs qa [--file <draft.mp4>] [--edit edit.json] [--brand B] [--language <code|auto>]
 //        listens to the finished draft: leftover half-words at cuts, end screen solid; writes qa.json + words.final.json
+//   node longform.mjs cards [--edit edit.json] [--brand B] [--only N]
+//        draws each planned card (cardPlan + skips) into cards/NN-<type>-<hash>.mov, reuses unchanged ones, fills edit.cards
 //   node longform.mjs drift [--edit edit.json] [--cam <name>] [--every 60]
 //        checks whether a recorder's clock drifts against the master and saves a speed fix
 //   node longform.mjs clean [--edit edit.json] [--brand B]
@@ -44,7 +46,9 @@ import { safeTitle, chooseHdrTier, hdrChain } from './lib/filtergraph.mjs';
 import { resolveSfx, hdrCaps } from './encode.mjs';
 import { sync } from './sync.mjs';
 import { driftReport, driftMessage, driftPoints, verdictMessage } from './lib/drift.mjs';
-import { loadBrand } from './lib/brand.mjs';
+import { loadBrand, NO_LOOK_MESSAGE } from './lib/brand.mjs';
+import { render } from './render.mjs';
+import { planCards, matchExisting, cardTimeline, CARD_FILE } from './lib/lfcards.mjs';
 import { readPrefs, writePrefs, setPref, learn, parseValue, get as getPref, FILE as PREFS_FILE } from './lib/prefs.mjs';
 import { inventory, formatTable } from './lib/inventory.mjs';
 import { joinInventory } from './lib/join.mjs';
@@ -60,6 +64,7 @@ export const USAGE = [
   'Usage: node longform.mjs init --master <name>=<clip> [--cam <name>=<clip> ...] [--offset <name>=<seconds> ...] [--force] [--title T] [--out edit.json]',
   '       node longform.mjs segments --cutlist cut/cutlist.json [--edit edit.json]',
   '       node longform.mjs encode [--edit edit.json] [--draft] [--out <file>] [--jobs N]',
+  '       node longform.mjs cards [--edit edit.json] [--brand B] [--only N]',
   '       node longform.mjs movement [--edit edit.json] [--level subtle|lively|none] [--brand B]',
   '       node longform.mjs subs --words cut/words.json [--final] [--edit edit.json]',
   '       node longform.mjs inventory <files or folders...> [--out inventory.json]',
@@ -628,6 +633,63 @@ export async function movement({ edit: editPath = 'edit.json', level, prefs = {}
   return { added: picks.length };
 }
 
+// Draws every planned card (cardPlan + skips) as a short transparent clip in cards/ beside edit.json,
+// and fills edit.cards so the encoder lays them over the footage. Cards already drawn with the same
+// settings and look are reused; files no card wants any more are deleted.
+export async function cards({ edit: editPath = 'edit.json', brand, only, log = console.log, renderFn = render, probeFn = probe, brandFn = loadBrand } = {}) {
+  editPath = resolve(editPath);
+  const edit = readJson(editPath);
+  const base = dirname(editPath);
+  const { fps } = fpsOf(edit);
+  const b = brandFn(brand);
+  const look = b.longform?.look;
+  if (!look) throw new Error(NO_LOOK_MESSAGE);
+  const laid = edit.segments?.length ? layout(edit, fps) : null;
+  const plan = planCards(edit, { fps, total: laid ? laid.at(-1).editEnd : null, look });
+  if (only !== undefined && !(Number.isInteger(only) && only >= 1 && only <= plan.length)) {
+    throw new Error(plan.length ? `--only needs a card number from 1 to ${plan.length}.` : 'There are no planned cards to draw. The edit has no cardPlan and no skips.');
+  }
+  const dir = join(base, 'cards');
+  mkdirSync(dir, { recursive: true });
+  const { keep, stale } = matchExisting(plan, readdirSync(dir));
+  if (only === undefined) for (const f of stale) rmSync(join(dir, f), { force: true });
+  let rendered = 0;
+  let reused = 0;
+  const entries = [];
+  for (const [i, c] of plan.entries()) {
+    const final = join(dir, c.name);
+    if (keep.has(i)) {
+      if (keep.get(i) !== c.name) renameSync(join(dir, keep.get(i)), final); // only its number changed
+      reused++;
+    } else if (only === undefined || only === i + 1) {
+      log(`Drawing card ${i + 1} of ${plan.length} (${c.type} at ${c.start}s, ${c.dur}s)...`);
+      const proj = join(base, '.work', 'cards', String(i + 1).padStart(2, '0'));
+      rmSync(proj, { recursive: true, force: true });
+      mkdirSync(proj, { recursive: true });
+      const tl = join(proj, 'timeline.json');
+      const tmp = join(proj, 'card.mov');
+      writeFileSync(tl, JSON.stringify(cardTimeline(c, { fps })));
+      try {
+        try { await renderFn('alpha', { project: proj, timeline: tl, brand, out: tmp }); }
+        catch (e) { throw new Error(`I couldn't draw card ${i + 1} (${c.type} at ${c.start}s): ${e.message}`); }
+        if (!existsSync(tmp)) throw new Error(`I couldn't draw card ${i + 1} (${c.type} at ${c.start}s): the renderer finished but made no file.`);
+        const got = Math.round((await probeFn(tmp)).duration * fps);
+        if (got !== c.frames) throw new Error(`Card ${i + 1} (${c.type}) came out ${got} frames long but should be ${c.frames}, so I didn't use it. Run the cards step again.`);
+        renameSync(tmp, final);
+      } finally { rmSync(proj, { recursive: true, force: true }); }
+      rendered++;
+    } else continue;
+    entries.push({ start: c.start, file: `cards/${c.name}` });
+  }
+  // Cards that aren't ours (a hand-made clip somebody added) stay where they are.
+  const ours = (f) => /^cards[\\/]/.test(String(f ?? '')) && CARD_FILE.test(String(f).replace(/^cards[\\/]/, ''));
+  const foreign = (edit.cards ?? []).filter((c) => !ours(c.file));
+  edit.cards = [...foreign, ...entries].sort((a, b) => a.start - b.start);
+  writeFileSync(editPath, JSON.stringify(edit, null, 1));
+  log(`${rendered ? `Rendered ${rendered} new card${rendered === 1 ? '' : 's'}` : 'Rendered no new cards'}, reused ${reused}.${only === undefined && stale.length ? ` Removed ${stale.length} old card file${stale.length === 1 ? '' : 's'}.` : ''}`);
+  return { rendered, reused, removed: only === undefined ? stale.length : 0, cards: entries };
+}
+
 export async function main(argv) {
   const [sub, ...rest] = argv;
   let parsed;
@@ -638,7 +700,7 @@ export async function main(argv) {
         level: { type: 'string' },
         master: { type: 'string' }, cam: { type: 'string', multiple: true }, title: { type: 'string' }, out: { type: 'string' },
         edit: { type: 'string' }, cutlist: { type: 'string' }, words: { type: 'string' }, draft: { type: 'boolean' }, jobs: { type: 'string' },
-        inventory: { type: 'string' }, offset: { type: 'string', multiple: true }, force: { type: 'boolean' }, every: { type: 'string' }, 'out-dir': { type: 'string' }, brand: { type: 'string' }, language: { type: 'string' }, file: { type: 'string' }, final: { type: 'boolean' }, note: { type: 'string' }, ref: { type: 'string' }, box: { type: 'string' },
+        inventory: { type: 'string' }, offset: { type: 'string', multiple: true }, force: { type: 'boolean' }, every: { type: 'string' }, 'out-dir': { type: 'string' }, brand: { type: 'string' }, language: { type: 'string' }, file: { type: 'string' }, final: { type: 'boolean' }, note: { type: 'string' }, ref: { type: 'string' }, box: { type: 'string' }, only: { type: 'string' },
         help: { type: 'boolean' },
       },
       allowPositionals: sub === 'prefs' || sub === 'inventory',
@@ -721,6 +783,9 @@ export async function main(argv) {
       if (!v.box) throw new Error('--box x,y,w,h is required: a neutral spot (grey wall, white paper) as 0-1 of the picture, e.g. 0.4,0.4,0.2,0.2.');
       const box = v.box.split(',').map((x) => (x.trim() === '' ? NaN : Number(x)));
       await colourMatch({ edit: editPath, ref: v.ref, box, prefs: readPrefs(loadBrand(v.brand).dir) });
+    } else if (sub === 'cards') {
+      if (v.only !== undefined && !/^\d+$/.test(v.only)) throw new Error('--only needs a card number, like --only 3.');
+      await cards({ edit: editPath, brand: v.brand, only: v.only === undefined ? undefined : Number(v.only) });
     } else if (sub === 'movement') {
       await movement({ edit: editPath, level: v.level, prefs: readPrefs(loadBrand(v.brand).dir) });
     } else if (sub === 'show') {
