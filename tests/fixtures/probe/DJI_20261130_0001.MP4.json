@@ -1,0 +1,43 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_type": "video",
+      "profile": "Main",
+      "width": 3840,
+      "height": 2160,
+      "pix_fmt": "yuv420p10le",
+      "color_range": "tv",
+      "color_space": "bt709",
+      "color_transfer": "bt709",
+      "r_frame_rate": "25/1",
+      "avg_frame_rate": "25/1",
+      "codec_name": "hevc",
+      "tags": {
+        "handler_name": "\tDJI.Video"
+      }
+    },
+    {
+      "index": 1,
+      "codec_type": "audio",
+      "codec_name": "aac",
+      "sample_fmt": "fltp",
+      "sample_rate": "48000",
+      "channels": 2,
+      "tags": {
+        "handler_name": "\tDJI.Audio"
+      }
+    }
+  ],
+  "format": {
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "duration": "1112.320000",
+    "size": "4000100000",
+    "bit_rate": "28800000",
+    "tags": {
+      "major_brand": "isom",
+      "creation_time": "2026-11-30T03:00:00.000000Z"
+    },
+    "filename": "DJI_20261130_0001.MP4"
+  }
+}

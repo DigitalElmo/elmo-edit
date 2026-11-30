@@ -1,0 +1,20 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_type": "audio",
+      "codec_name": "pcm_f32le",
+      "sample_fmt": "flt",
+      "sample_rate": "48000",
+      "channels": 1,
+      "bits_per_sample": 32
+    }
+  ],
+  "format": {
+    "format_name": "wav",
+    "duration": "1500.000000",
+    "size": "288000044",
+    "bit_rate": "1536000",
+    "filename": "DJI_01_20261130_101200.WAV"
+  }
+}

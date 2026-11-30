@@ -1,0 +1,29 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_type": "video",
+      "profile": "Main",
+      "width": 3024,
+      "height": 1964,
+      "pix_fmt": "yuv420p",
+      "color_range": "tv",
+      "color_space": "smpte170m",
+      "color_transfer": "bt709",
+      "r_frame_rate": "60/1",
+      "avg_frame_rate": "1204/25",
+      "codec_name": "h264"
+    }
+  ],
+  "format": {
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "duration": "240.100000",
+    "size": "120000000",
+    "bit_rate": "4000000",
+    "tags": {
+      "major_brand": "qt  ",
+      "creation_time": "2026-11-30T00:05:12.000000Z"
+    },
+    "filename": "Screen Recording 2026-11-30 at 10.05.12.mov"
+  }
+}

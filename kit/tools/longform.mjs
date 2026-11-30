@@ -9,6 +9,8 @@
 //        chunked x264 encode (chunks join by stream copy) + one audio mix -> "<TITLE> - FINAL.mp4"
 //   node longform.mjs subs --words cut/words.json [--edit edit.json]
 //        "<TITLE>.srt" (YouTube subtitle file) + "<TITLE> - chapters.txt"
+//   node longform.mjs inventory <files or folders...> [--out inventory.json]
+//        works out what every file is (camera or recorder, anything special) and prints a table
 //   node longform.mjs show [--edit edit.json]
 //   node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]
 //        long-form settings saved in <brand folder>/longform.json
@@ -23,6 +25,7 @@ import { hdrCaps, resolveSfx } from './encode.mjs';
 import { sync } from './sync.mjs';
 import { loadBrand } from './lib/brand.mjs';
 import { readPrefs, writePrefs, setPref, learn, parseValue, get as getPref, FILE as PREFS_FILE } from './lib/prefs.mjs';
+import { inventory, formatTable } from './lib/inventory.mjs';
 import { DEFAULT_ENCODE, fpsOf, layout, chunks, chunkGraph, chunkArgs, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
 
 export const USAGE = [
@@ -30,6 +33,7 @@ export const USAGE = [
   '       node longform.mjs segments --cutlist cut/cutlist.json [--edit edit.json]',
   '       node longform.mjs encode [--edit edit.json] [--draft] [--out <file>] [--jobs N]',
   '       node longform.mjs subs --words cut/words.json [--edit edit.json]',
+  '       node longform.mjs inventory <files or folders...> [--out inventory.json]',
   '       node longform.mjs show [--edit edit.json]',
   '       node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]',
 ].join('\n');
@@ -194,7 +198,7 @@ export async function main(argv) {
         brand: { type: 'string' }, note: { type: 'string' },
         help: { type: 'boolean' },
       },
-      allowPositionals: sub === 'prefs',
+      allowPositionals: sub === 'prefs' || sub === 'inventory',
     });
   } catch (e) { console.error(`${e.message}\n${USAGE}`); return 1; }
   const v = parsed.values;
@@ -226,6 +230,15 @@ export async function main(argv) {
       writeFileSync(join(base, `${title} - chapters.txt`), `${ch.text}\n`);
       for (const p of ch.problems) console.warn(`WARNING: ${p}`);
       console.log(`wrote ${title}.srt (${words.length} words) and ${title} - chapters.txt`);
+    } else if (sub === 'inventory') {
+      if (!parsed.positionals.length) throw new Error('Give me at least one file or folder to look at.');
+      const inv = await inventory(parsed.positionals);
+      if (!inv.files.length) throw new Error("I didn't find any video, audio or photo files there.");
+      const outFile = resolve(v.out ?? 'inventory.json');
+      writeFileSync(outFile, JSON.stringify(inv, null, 1));
+      console.log(formatTable(inv.files));
+      for (const q of inv.questions) console.log(`\nQuestion: ${q}`);
+      console.log(`\nwrote ${outFile}`);
     } else if (sub === 'show') {
       const edit = readJson(editPath);
       const laid = layout(edit, fpsOf(edit).fps);

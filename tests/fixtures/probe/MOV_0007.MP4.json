@@ -1,0 +1,36 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_type": "video",
+      "profile": "Main",
+      "width": 1920,
+      "height": 1080,
+      "pix_fmt": "yuv420p",
+      "color_range": "tv",
+      "color_space": "bt709",
+      "color_transfer": "bt709",
+      "r_frame_rate": "25/1",
+      "avg_frame_rate": "25/1",
+      "codec_name": "h264"
+    },
+    {
+      "index": 1,
+      "codec_type": "audio",
+      "codec_name": "aac",
+      "sample_fmt": "fltp",
+      "sample_rate": "48000",
+      "channels": 2
+    }
+  ],
+  "format": {
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "duration": "300.000000",
+    "size": "300000000",
+    "bit_rate": "8000000",
+    "tags": {
+      "major_brand": "isom"
+    },
+    "filename": "MOV_0007.MP4"
+  }
+}

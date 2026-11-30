@@ -1,0 +1,50 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_type": "video",
+      "profile": "Main",
+      "width": 3840,
+      "height": 3840,
+      "pix_fmt": "yuv420p",
+      "color_range": "tv",
+      "color_space": "bt709",
+      "color_transfer": "bt709",
+      "r_frame_rate": "30/1",
+      "avg_frame_rate": "30/1",
+      "codec_name": "hevc"
+    },
+    {
+      "index": 1,
+      "codec_type": "video",
+      "profile": "Main",
+      "width": 3840,
+      "height": 3840,
+      "pix_fmt": "yuv420p",
+      "color_range": "tv",
+      "color_space": "bt709",
+      "color_transfer": "bt709",
+      "r_frame_rate": "30/1",
+      "avg_frame_rate": "30/1",
+      "codec_name": "hevc"
+    },
+    {
+      "index": 2,
+      "codec_type": "audio",
+      "codec_name": "aac",
+      "sample_fmt": "fltp",
+      "sample_rate": "48000",
+      "channels": 2
+    }
+  ],
+  "format": {
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "duration": "95.000000",
+    "size": "640000000",
+    "bit_rate": "53900000",
+    "tags": {
+      "major_brand": "isom"
+    },
+    "filename": "VID_20261130_101500_00_001.insv"
+  }
+}

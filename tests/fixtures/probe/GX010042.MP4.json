@@ -1,0 +1,52 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_type": "video",
+      "profile": "Main",
+      "width": 3840,
+      "height": 2160,
+      "pix_fmt": "yuv420p",
+      "color_range": "tv",
+      "color_space": "bt709",
+      "color_transfer": "bt709",
+      "r_frame_rate": "30000/1001",
+      "avg_frame_rate": "30000/1001",
+      "codec_name": "hevc",
+      "tags": {
+        "handler_name": "\tGoPro H.265",
+        "timecode": "00:00:00:00"
+      }
+    },
+    {
+      "index": 1,
+      "codec_type": "audio",
+      "codec_name": "aac",
+      "sample_fmt": "fltp",
+      "sample_rate": "48000",
+      "channels": 2,
+      "tags": {
+        "handler_name": "\tGoPro AAC"
+      }
+    },
+    {
+      "index": 2,
+      "codec_type": "data",
+      "codec_name": "bin_data",
+      "tags": {
+        "handler_name": "\tGoPro MET"
+      }
+    }
+  ],
+  "format": {
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "duration": "1394.560000",
+    "size": "3998000000",
+    "bit_rate": "23000000",
+    "tags": {
+      "major_brand": "mp41",
+      "creation_time": "2026-11-29T22:00:00.000000Z"
+    },
+    "filename": "GX010042.MP4"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_type": "video",
+      "profile": "Main",
+      "width": 3840,
+      "height": 2160,
+      "pix_fmt": "yuv420p10le",
+      "color_range": "tv",
+      "color_space": "bt2020nc",
+      "color_transfer": "arib-std-b67",
+      "r_frame_rate": "30/1",
+      "avg_frame_rate": "5385/200",
+      "codec_name": "hevc",
+      "side_data_list": [
+        {
+          "side_data_type": "Display Matrix",
+          "rotation": -90
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "codec_type": "audio",
+      "codec_name": "aac",
+      "sample_fmt": "fltp",
+      "sample_rate": "48000",
+      "channels": 2
+    }
+  ],
+  "format": {
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "duration": "312.400000",
+    "size": "812345678",
+    "bit_rate": "20800000",
+    "tags": {
+      "major_brand": "qt  ",
+      "com.apple.quicktime.make": "Apple",
+      "com.apple.quicktime.model": "iPhone 16 Pro Max",
+      "creation_time": "2026-11-02T01:00:00.000000Z"
+    },
+    "filename": "IMG_9601.MOV"
+  }
+}
