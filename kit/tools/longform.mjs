@@ -7,12 +7,16 @@
 //        replaces the segments with the master camera's cut list (snapped to the frame grid)
 //   node longform.mjs encode [--edit edit.json] [--draft] [--out <file>] [--jobs N] [--only-audio]
 //        chunked x264 encode (chunks join by stream copy) + one audio mix -> "<TITLE> - FINAL.mp4"
-//   node longform.mjs subs --words cut/words.json [--edit edit.json]
+//   node longform.mjs subs --words cut/words.json [--final] [--edit edit.json]   (--final: words.final.json from qa, already in edit time)
 //        "<TITLE>.srt" (YouTube subtitle file) + "<TITLE> - chapters.txt"
 //   node longform.mjs inventory <files or folders...> [--out inventory.json]
 //        works out what every file is (camera or recorder, anything special) and prints a table
 //   node longform.mjs join [--inventory inventory.json] [--out-dir joined]
 //        joins every chaptered recording (GoPro, DJI) into one file, without re-encoding or touching the originals
+//   node longform.mjs music-level [--edit edit.json]
+//        sets each music bed's volume from the track's own loudness (skips beds with lockDb: true)
+//   node longform.mjs qa [--file <draft.mp4>] [--edit edit.json] [--brand B] [--language <code|auto>]
+//        listens to the finished draft: leftover half-words at cuts, end screen solid; writes qa.json + words.final.json
 //   node longform.mjs drift [--edit edit.json] [--cam <name>] [--every 60]
 //        checks whether a recorder's clock drifts against the master and saves a speed fix
 //   node longform.mjs clean [--edit edit.json] [--brand B]
@@ -27,8 +31,8 @@
 //   node longform.mjs show [--edit edit.json]
 //   node longform.mjs prefs get [--brand B] [key] | set <key> <value> | learn <key> <value> [--note N]
 //        long-form settings saved in <brand folder>/longform.json
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { cpus } from 'node:os';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpus, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { transcribeAccurate, ModelMissing } from './transcribe.mjs';
@@ -49,6 +53,7 @@ import { decodePath, sheetNameRe, checkEvery, proxyArgs, sheetArgs, sheetEvery, 
 import { measureSource, micScore, isSafetyTrack, writeClean, chooseMic, CLIP_SHARE } from './lib/clipping.mjs';
 import { punchIns, LEVELS } from './lib/movement.mjs';
 import { matchCameras, preGradeChain, readRawFrame } from './lib/colourmatch.mjs';
+import { bedDb, parseRms, joinsFromLaid, joinLeftovers, issueMessage, endScreenCard, parsePgm, alphaCheck, mmss } from './lib/qa.mjs';
 import { DEFAULT_ENCODE, checkLuts, fpsOf, layout, chunks, chunkGraph, chunkArgs, srcLen, voiceGraph, mixGraph, coverageProblems, editWords, srt, chapterText } from './lib/longform.mjs';
 
 export const USAGE = [
@@ -56,12 +61,14 @@ export const USAGE = [
   '       node longform.mjs segments --cutlist cut/cutlist.json [--edit edit.json]',
   '       node longform.mjs encode [--edit edit.json] [--draft] [--out <file>] [--jobs N]',
   '       node longform.mjs movement [--edit edit.json] [--level subtle|lively|none] [--brand B]',
-  '       node longform.mjs subs --words cut/words.json [--edit edit.json]',
+  '       node longform.mjs subs --words cut/words.json [--final] [--edit edit.json]',
   '       node longform.mjs inventory <files or folders...> [--out inventory.json]',
   '       node longform.mjs join [--inventory inventory.json] [--out-dir joined]',
   '       node longform.mjs normalise [--inventory inventory.json] [--edit edit.json] [--brand B]',
   '       node longform.mjs clean [--edit edit.json] [--brand B]',
   '       node longform.mjs transcribe [--edit edit.json] [--brand B] [--language <code|auto>]',
+  '       node longform.mjs music-level [--edit edit.json]',
+  '       node longform.mjs qa [--file <draft.mp4>] [--edit edit.json] [--brand B] [--language <code|auto>]',
   '       node longform.mjs drift [--edit edit.json] [--cam <name>] [--every 60]',
   '       node longform.mjs match --ref <cam> --box x,y,w,h [--edit edit.json] [--brand B]',
   '       node longform.mjs show [--edit edit.json]',
@@ -173,6 +180,12 @@ export function segmentsFromCutlist(edit, cutlist) {
 }
 
 const relTo = (base, f) => (isAbsolute(f) ? f : resolve(base, f));
+// Music and sound-effect files: a bare sound name comes from the sfx folders, anything else is relative to edit.json.
+// A bare name that sits beside edit.json is used from there first.
+const fileResolver = (base) => (f) => {
+  if (/\.(wav|mp3|m4a|aac|flac|ogg)$/i.test(f) && !/[\\/]/.test(f) && !existsSync(relTo(base, f))) return resolveSfx(f, base);
+  return relTo(base, f);
+};
 
 async function prepare(editPath) {
   const edit = readJson(editPath);
@@ -248,7 +261,7 @@ export async function encode({ edit: editPath = 'edit.json', draft = false, out,
   await run(['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', ...vg.inputs.flat(), '-/filter_complex', vs, '-map', '[voice]', '-c:a', 'pcm_s24le', voice]);
   const norm = await loudness(voice);
   const mixWav = join(work, 'mix.wav');
-  const resolveFile = (f) => (/\.(wav|mp3|m4a|aac|flac|ogg)$/i.test(f) && !/[\\/]/.test(f) ? resolveSfx(f, base) : relTo(base, f));
+  const resolveFile = fileResolver(base);
   const mg = mixGraph(edit, { voice, norm, total, resolveFile });
   const ms = writeFilterScript(work, 'mix.txt', mg.graph);
   await run(['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', ...mg.inputs.flat(), '-/filter_complex', ms, '-map', '[mix]', '-c:a', 'pcm_s24le', mixWav]);
@@ -353,6 +366,125 @@ export async function transcribeMaster({ edit: editPath = 'edit.json', brand, la
   writeFileSync(join(base, 'dropped.json'), JSON.stringify(dropped, null, 1));
   log(`${words.length} words kept, ${dropped.length} invented line(s) removed (see dropped.json).`);
   return { words, dropped, silences };
+}
+
+// RMS level (dB) of 5 s of a track starting `from` seconds in.
+async function trackRms(file, from) {
+  try {
+    const { stderr } = await run(['-hide_banner', '-nostdin', '-ss', String(from), '-t', '5', '-i', file, '-vn', '-af', 'astats=measure_perchannel=none:measure_overall=RMS_level', '-f', 'null', '-']);
+    return parseRms(stderr);
+  } catch (e) {
+    if (/silent|measure/.test(e.message) && !/ffmpeg/.test(e.message)) throw e;
+    throw new Error(`I couldn't read the music file ${file} to measure it. It may be damaged or not an audio file.`);
+  }
+}
+
+// Sets every music bed's db from the track's own loudness (RMS over 5 s from `from`), so each bed sits about -31.5 dBFS
+// under the speech gaps. Beds with lockDb: true keep their number. measureFn is injectable for tests.
+export async function musicLevel({ edit: editPath = 'edit.json', log = console.log, measureFn = trackRms } = {}) {
+  editPath = resolve(editPath);
+  if (!existsSync(editPath)) throw new Error(`I can't find edit.json at ${editPath}.`);
+  const edit = readJson(editPath);
+  const base = dirname(editPath);
+  const resolveFile = fileResolver(base);
+  const beds = edit.music ?? [];
+  const results = [];
+  for (const [k, m] of beds.entries()) {
+    const name = String(m.file);
+    if (m.lockDb) {
+      results.push({ file: name, db: m.db, locked: true });
+      continue;
+    }
+    let file;
+    try { file = resolveFile(name); } catch { file = relTo(base, name); }
+    if (!existsSync(file)) throw new Error(`The music file ${name} isn't there (looked for ${file}).`);
+    const rms = await measureFn(file, Number(m.from ?? 0));
+    const db = bedDb(rms);
+    results.push({ file: name, rms, db, previous: m.db, locked: false });
+  }
+  results.forEach((r) => log(r.locked ? `Music (${r.file}): locked at ${r.db} dB, left alone.` : `Music (${r.file}): track level ${r.rms.toFixed(1)} dB, bed set to ${r.db} dB.`));
+  results.forEach((r, k) => { if (!r.locked) beds[k].db = r.db; });
+  if (results.some((r) => !r.locked)) writeFileSync(editPath, JSON.stringify(edit, null, 1));
+  return results;
+}
+
+async function hasAudioStream(file) {
+  return Boolean((await probeAny(file)).hasAudio);
+}
+
+// Lowest alpha in the centre 80 % of the card's last frame (ffmpeg alphaextract, one grey picture).
+async function lastFrameAlpha(file) {
+  const work = mkdtempSync(join(tmpdir(), 'elmo-alpha-'));
+  try {
+    const out = join(work, 'a.pgm');
+    try {
+      await run(['-y', '-hide_banner', '-loglevel', 'error', '-nostdin', '-sseof', '-0.5', '-i', file, '-vf', 'alphaextract,format=gray', '-update', '1', '-f', 'image2', out]);
+    } catch { throw new Error(`I couldn't read the end screen file ${file} to check it.`); }
+    return alphaCheck(parsePgm(readFileSync(out)));
+  } finally { rmSync(work, { recursive: true, force: true }); }
+}
+
+// Listens to the finished draft with the accurate model: leftover half-words at cuts, end screen solid, and the
+// finished-mix words (edit time) in words.final.json for the subtitles. Everything slow is injectable for tests.
+export async function qa({ edit: editPath = 'edit.json', file, brand, language, log = console.log, transcribeFn, silenceFn, hasAudioFn, alphaFn = lastFrameAlpha, cardInfoFn = probe, exists = existsSync } = {}) {
+  editPath = resolve(editPath);
+  if (!existsSync(editPath)) throw new Error(`I can't find edit.json at ${editPath}.`);
+  const edit = readJson(editPath);
+  const base = dirname(editPath);
+  const { fps } = fpsOf(edit);
+  const laid = layout(edit, fps);
+  const total = laid.at(-1).editEnd;
+  const draft = resolve(file ?? join(base, `${safeTitle(edit.title)} - DRAFT.mp4`));
+  if (!existsSync(draft)) throw new Error(`I can't find the draft video at ${draft}. Make one with: encode --draft`);
+  if (!transcribeFn) {
+    const m = modelPath();
+    if (!m || !exists(m)) throw new ModelMissing();
+  }
+  const audioCheck = hasAudioFn ?? (transcribeFn ? null : hasAudioStream);
+  if (audioCheck) {
+    let has;
+    try { has = await audioCheck(draft); } catch { throw new Error(`I couldn't open the draft at ${draft}. It may be damaged or still being written.`); }
+    if (!has) throw new Error(`The draft at ${draft} has no sound, so there's nothing to listen to.`);
+  }
+  const lang = resolveLanguage({ language, brand });
+  log('Listening to the finished draft (long videos take a while)...');
+  const raw = await (transcribeFn ?? transcribeAccurate)(draft, { brand, language });
+  const silences = await (silenceFn ?? (async (f) => {
+    const { stderr } = await run(['-hide_banner', '-nostdin', '-i', f, '-vn', '-af', 'silencedetect=n=-45dB:d=1.5', '-f', 'null', '-']);
+    return parseSilences(stderr, await audioDuration(f));
+  }))(draft);
+  const { words } = filterHallucinations(raw, silences);
+  const chk = transcriptCheck(raw.length, words.length, lang);
+  if (chk.fatal) throw new Error(chk.fatal);
+  if (chk.warning) log(`WARNING: ${chk.warning}`);
+
+  const joins = joinsFromLaid(laid, edit);
+  const issues = joinLeftovers(words, joins);
+  if (issues.length) issues.forEach((i) => log(issueMessage(i)));
+  else log(`No leftover half-words at the ${joins.length} cut(s) I checked.`);
+
+  let endScreen = { found: false };
+  const latest = (edit.cards ?? []).filter((c) => c?.file && Number.isFinite(c.start)).reduce((a, b) => (!a || b.start > a.start ? b : a), null);
+  if (latest) {
+    const cardFile = relTo(base, latest.file);
+    if (!existsSync(cardFile)) throw new Error(`The end screen file ${cardFile} isn't there, so I can't check it.`);
+    const info = await cardInfoFn(cardFile);
+    const card = endScreenCard([{ ...latest, duration: info.duration }], total);
+    if (card) {
+      const a = await alphaFn(cardFile);
+      endScreen = { found: true, file: latest.file, start: latest.start, ...a };
+      log(a.opaque
+        ? `The end screen is solid (nothing see-through in the middle, lowest value ${a.minAlpha} of 255).`
+        : `The end screen is see-through in the middle (lowest value ${a.minAlpha} of 255), so the video shows through it. Fix the card and re-render.`);
+    }
+  }
+  if (!endScreen.found) log('There is no end screen at the end of this edit, so nothing to check there.');
+
+  writeFileSync(join(base, 'words.final.json'), JSON.stringify(words, null, 1));
+  const report = { draft, joins, issues: issues.map((i) => ({ ...i, message: issueMessage(i), time: mmss(i.at) })), endScreen, words: words.length };
+  writeFileSync(join(base, 'qa.json'), JSON.stringify(report, null, 1));
+  log(`${words.length} words from the finished mix -> words.final.json. The subtitles step can now use it: subs --words words.final.json --final`);
+  return report;
 }
 
 // Cameras of an edit with resolved paths: [{ name, src (steady-rate copy when there is one), offset }].
@@ -504,7 +636,7 @@ export async function main(argv) {
         level: { type: 'string' },
         master: { type: 'string' }, cam: { type: 'string', multiple: true }, title: { type: 'string' }, out: { type: 'string' },
         edit: { type: 'string' }, cutlist: { type: 'string' }, words: { type: 'string' }, draft: { type: 'boolean' }, jobs: { type: 'string' },
-        inventory: { type: 'string' }, offset: { type: 'string', multiple: true }, force: { type: 'boolean' }, every: { type: 'string' }, 'out-dir': { type: 'string' }, brand: { type: 'string' }, language: { type: 'string' }, note: { type: 'string' }, ref: { type: 'string' }, box: { type: 'string' },
+        inventory: { type: 'string' }, offset: { type: 'string', multiple: true }, force: { type: 'boolean' }, every: { type: 'string' }, 'out-dir': { type: 'string' }, brand: { type: 'string' }, language: { type: 'string' }, file: { type: 'string' }, final: { type: 'boolean' }, note: { type: 'string' }, ref: { type: 'string' }, box: { type: 'string' },
         help: { type: 'boolean' },
       },
       allowPositionals: sub === 'prefs' || sub === 'inventory',
@@ -534,7 +666,8 @@ export async function main(argv) {
       const edit = readJson(editPath);
       const { fps } = fpsOf(edit);
       const laid = layout(edit, fps);
-      const words = editWords(readJson(resolve(v.words)), laid, edit);
+      const given = readJson(resolve(v.words));
+      const words = v.final ? given : editWords(given, laid, edit);
       const title = safeTitle(edit.title);
       const base = dirname(editPath);
       writeFileSync(join(base, `${title}.srt`), srt(words));
@@ -571,6 +704,10 @@ export async function main(argv) {
       console.log(`updated ${invFile}${edit ? ` and ${editPath}` : ''}`);
     } else if (sub === 'transcribe') {
       await transcribeMaster({ edit: editPath, brand: loadBrand(v.brand), language: v.language });
+    } else if (sub === 'music-level') {
+      await musicLevel({ edit: editPath });
+    } else if (sub === 'qa') {
+      await qa({ edit: editPath, file: v.file, brand: loadBrand(v.brand), language: v.language });
     } else if (sub === 'clean') {
       await clean({ edit: editPath, prefs: readPrefs(loadBrand(v.brand).dir) });
     } else if (sub === 'proxies') {
