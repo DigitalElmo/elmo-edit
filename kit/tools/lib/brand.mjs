@@ -36,6 +36,7 @@ export const DEFAULT_BRAND = {
   },
   captions: { maxWords: 3, maxChars: 18, gap: 0.4, case: 'upper' },
   endcard: { verb: 'COMMENT', sub: '' },
+  reel: { proofLabel: 'Receipts', clipSound: 'muted' },
 };
 
 const COLOR_KEYS = ['ink', 'primary', 'highlight', 'alert', 'good', 'paper', 'key', 'text'];
@@ -144,6 +145,15 @@ export function validateBrand(b) {
   if (b?.longform != null) {
     if (!isObj(b.longform)) errs.push(`longform must be a set of settings, got ${JSON.stringify(b.longform)}`);
     else if (b.longform.look != null) errs.push(...validateLook(b.longform.look));
+  }
+  // The last answers given while making a reel (saved by `brand set`, offered first next time).
+  if (b?.reel != null) {
+    if (!isObj(b.reel)) errs.push(`reel must be a set of settings, got ${JSON.stringify(b.reel)}`);
+    else {
+      const { proofLabel: pl, clipSound: cs } = b.reel;
+      if (pl != null && (typeof pl !== 'string' || !pl.trim() || pl.length > 24)) errs.push(`reel.proofLabel must be a short word or two (up to 24 letters), got ${JSON.stringify(pl)}`);
+      if (cs != null && cs !== 'muted' && cs !== 'keep') errs.push(`reel.clipSound must be "muted" or "keep", got ${JSON.stringify(cs)}`);
+    }
   }
   return errs;
 }

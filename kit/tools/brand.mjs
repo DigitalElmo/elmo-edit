@@ -6,6 +6,9 @@
 //        including font files that are missing
 //   node elmo.mjs brand use <id>
 //        sets activeBrand in <ELMO_HOME>/config.json (other keys kept) after checking the brand loads
+//   node elmo.mjs brand set <key> <value> [--brand <id|path>]
+//        saves one setting (a dotted key such as reel.proofLabel or reel.clipSound) in the person's own brand.json,
+//        after checking the brand still loads; never writes into the shipped example brand
 //   node elmo.mjs brand face <clip> [--zone 600,1230] [--caption-y 1250] [--brand <id|path>] [--at 2] [--out face-check.jpg]
 //        one frame of the clip scaled to 1080 wide with the face zone shaded and the caption line drawn,
 //        so the creator can confirm where their face sits (zone and caption row in 1080-grid px; default: the brand's)
@@ -13,13 +16,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from '../graphics/engine/args.mjs';
-import { elmoHome } from './lib/paths.mjs';
-import { loadBrand, fontFiles } from './lib/brand.mjs';
+import { elmoHome, REPO_ROOT } from './lib/paths.mjs';
+import { loadBrand, fontFiles, brandFilePath } from './lib/brand.mjs';
 import { run, probe } from './lib/ffmpeg.mjs';
 
 export const USAGE = [
   'Usage: node elmo.mjs brand validate <brand folder | brand.json>',
   '       node elmo.mjs brand use <id>',
+  '       node elmo.mjs brand set <key> <value> [--brand <id|path>]',
   '       node elmo.mjs brand face <clip> [--zone 600,1230] [--caption-y 1250] [--brand <id|path>] [--at 2] [--out face-check.jpg]',
 ].join('\n');
 
@@ -57,6 +61,38 @@ export function useBrand(id, { home = elmoHome() } = {}) {
   mkdirSync(home, { recursive: true });
   writeFileSync(cfg, `${JSON.stringify({ ...data, activeBrand: id }, null, 2)}\n`);
   return cfg;
+}
+
+// Settings the reel skill saves from its questions (the last answer is offered first next time).
+const REPO_BRANDS = join(REPO_ROOT, 'brands');
+const SETTABLE = ['reel.proofLabel', 'reel.clipSound'];
+
+// Writes one setting into the person's own brand.json. `brand` is an id or path; without it the active brand is used.
+export function setBrandValue(key, value, { brand, home = elmoHome() } = {}) {
+  if (!SETTABLE.includes(key)) throw new Error(`I can only save these settings: ${SETTABLE.join(', ')}. Got "${key}".`);
+  let file;
+  if (brand) file = brandFilePath(brand);
+  else {
+    // The brand you chose in setup (not a reel's frozen copy), so the answer is the default for every reel.
+    const cfg = join(home, 'config.json');
+    let active;
+    try { active = JSON.parse(readFileSync(cfg, 'utf8')).activeBrand; } catch { /* no config */ }
+    if (!active) throw new Error('You have no brand of your own yet, so there is nowhere to save this. Run /elmo-edit:brand first, or pass --brand <id|path>.');
+    file = brandFilePath(active);
+  }
+  if (resolve(file).startsWith(join(REPO_BRANDS, ''))) throw new Error('That is the shipped example brand, which I will not change. Make your own with /elmo-edit:brand, then save this again.');
+  const old = readFileSync(file, 'utf8');
+  let raw;
+  try { raw = JSON.parse(old); } catch (e) { throw new Error(`Cannot read ${file}: ${e.message}`); }
+  const [group, name] = key.split('.');
+  raw[group] = { ...(raw[group] ?? {}), [name]: value };
+  writeFileSync(file, `${JSON.stringify(raw, null, 2)}\n`);
+  const errs = validateBrandPath(file);
+  if (errs.length) {
+    writeFileSync(file, old); // put the brand back exactly as it was
+    throw new Error(`Not saved: ${errs.join('; ')}`);
+  }
+  return file;
 }
 
 export function parseZone(s) {
@@ -121,6 +157,11 @@ export async function main(argv) {
     if (sub === 'use' && p.length === 1) {
       const cfg = useBrand(p[0]);
       console.log(`active brand is now ${p[0]} (${cfg})`);
+      return 0;
+    }
+    if (sub === 'set' && p.length === 2) {
+      const file = setBrandValue(p[0], p[1], { brand: v.brand });
+      console.log(`saved ${p[0]} = ${p[1]} in ${file}`);
       return 0;
     }
     if (sub === 'face' && p.length === 1) {

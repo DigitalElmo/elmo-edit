@@ -100,3 +100,35 @@ test('usage on a bad subcommand', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /brand validate/);
 });
+
+test('set: saves the reel answers in the active brand and keeps the rest', () => {
+  const home = tmpdir();
+  const d = join(home, 'brands', 'jane');
+  mkdirSync(d, { recursive: true });
+  writeFileSync(join(d, 'brand.json'), JSON.stringify({ id: 'jane', name: 'Jane', colors: { primary: '#112233' } }));
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ activeBrand: 'jane' }));
+  const env = { ELMO_HOME: home };
+  assert.equal(elmo(['brand', 'set', 'reel.proofLabel', 'Proof'], env).status, 0);
+  assert.equal(elmo(['brand', 'set', 'reel.clipSound', 'keep'], env).status, 0);
+  const saved = JSON.parse(readFileSync(join(d, 'brand.json'), 'utf8'));
+  assert.deepEqual(saved.reel, { proofLabel: 'Proof', clipSound: 'keep' });
+  assert.equal(saved.colors.primary, '#112233');
+});
+
+test('set: refuses a bad value, an unknown key and the shipped example brand', () => {
+  const home = tmpdir();
+  const d = join(home, 'brands', 'jane');
+  mkdirSync(d, { recursive: true });
+  const before = JSON.stringify({ id: 'jane', name: 'Jane' });
+  writeFileSync(join(d, 'brand.json'), before);
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ activeBrand: 'jane' }));
+  const env = { ELMO_HOME: home };
+  const bad = elmo(['brand', 'set', 'reel.clipSound', 'loud'], env);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /muted|keep/);
+  assert.equal(readFileSync(join(d, 'brand.json'), 'utf8'), before);
+  assert.equal(elmo(['brand', 'set', 'colors.ink', '#000000'], env).status, 1);
+  const ex = elmo(['brand', 'set', 'reel.proofLabel', 'Proof', '--brand', 'digital-elmo'], env);
+  assert.equal(ex.status, 1);
+  assert.match(ex.stderr, /example brand/);
+});

@@ -95,8 +95,32 @@ Read the preset (`<reel>/presets/full.json` or `light.json`), then write `graphi
 `width`, `height`, `fps` that `new` wrote):
 - `duration` = the kept seconds from `cut show` (plus `ending.freeze`). `"words": "../cut/words.json"`.
 - Place each card on the words it belongs to (use word start times from `cut/words.json`). Leave 0.2 s or more between cards
-  on the same spot. Receipts, screenshots and other big cards get `"split": true` and no `y`. Build warnings that start with
+  on the same spot. Receipts, proof clips, screenshots and other big cards get `"split": true` and no `y`. Build warnings that start with
   `!` (a card shrunk or running past the panel) need a look.
+- **Proof (receipts, screenshots, clips).** When a line of the script makes a claim that has proof, offer these. Keep it short
+  and give a recommendation:
+  1. **Screenshots from a link.** "Give me the link and I'll screenshot it":
+     `node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" shot "<url>" --out "<reel>/assets/<name>.png"` (add `--what post|comment`,
+     `--author "<name>"` or `--dark` when it helps). Reddit posts and comments, X posts and ordinary web pages work. It never
+     logs in. Instagram and TikTok block that, so for those ask them to screenshot on their phone and drop the file in.
+  2. **Two proofs for one point.** Use one `receipt` with `"images": [{ "image": "a.png" }, { "image": "b.png" }]` (2 to 4,
+     stacked in one card with one title and one source line), not two cards.
+  3. **Proof clips.** A `proofclip` card (always split screen): `"broll"` is the clip, `"brollStart"` the second to start from,
+     `"credit"` is required and says who posted it and when ("@name, 12 Nov"; it shows on screen exactly as written). Add
+     `"fit": "contain"` for an upright phone recording. A proof clip is muted unless they choose to keep its sound
+     (`"sound": true`; their voice drops under it).
+  Never put a download link or the name of a piracy site on screen, in a card or in a caption.
+  **Ask in this edit, not at setup.** When the edit has proof, ask these two questions here, with their saved answer first
+  (they are `reel.proofLabel` and `reel.clipSound` in their brand.json; with nothing saved the answers are "Receipts" and
+  "muted"):
+  - "What word should the proof panel say? Last time you used <saved> (recommended). Or pick another, like Proof or Evidence."
+    Use the answer as the `label` prop on every `receipt` and `proofclip` card.
+  - Only if the edit has a proof clip: "Keep the sound of the clips, or mute them? Last time: <muted|keep> (recommended)."
+    Muted is the default. Keep means `"sound": true` on the clips they name.
+  Then save what they chose, so it is the default next time:
+  `node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" brand set reel.proofLabel "<word>"` and
+  `node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" brand set reel.clipSound muted` (or `keep`). If it says they have no brand
+  of their own yet, carry on without saving and mention `/elmo-edit:brand`.
 - Copy on cards: short, hype-first, true. Facts you cannot support from the transcript or a source: ask, do not invent.
 - B-roll: only files the user gave you or that exist in their folders. Check each clip's length with ffprobe against its slot.
 - Sound: write `sfx_plan.json` in the reel folder (`[{ "t", "file", "db" }]`). `node tools/elmo.mjs sfx list` shows the
@@ -109,7 +133,8 @@ Read the preset (`<reel>/presets/full.json` or `light.json`), then write `graphi
 Show the user, in one message:
 1. The cut list: each cut's time, length and the words either side (from `cut show`), plus any retakes you propose. Say if
    you chose not to cut.
-2. The edit plan as a table: time, component, on-screen text, b-roll and credit, split or not, sound.
+2. The edit plan as a table: time, component, on-screen text, b-roll and credit, split or not, sound (proof clips: credit and
+   muted or kept).
 3. Anything you need: missing b-roll, a fact to confirm, the end-card keyword.
 
 Wait for OK. Apply their changes and show the changed parts again if they were substantial.

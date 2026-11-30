@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+Better proof in reels.
+
+- Receipts can stack 2 to 4 screenshots in one card, with one title and one source line.
+- New `proofclip` card: a credited proof video in the split-screen panel (who posted it and when, shown on screen).
+  Muted by default; keep its sound and your voice drops under it.
+- `elmo shot <link>` takes the screenshot for you: Reddit posts and comments, X posts and ordinary web pages (no login).
+  Instagram and TikTok are refused with a plain message; screenshot those on your phone.
+- The reel skill asks the proof panel word and the clip-sound choice while you make the reel, offers your last answer first
+  and saves it in your brand (`brand set reel.proofLabel` / `reel.clipSound`).
+
 ## 0.2.0 (1 Dec 2026)
 
 Long-form editing.

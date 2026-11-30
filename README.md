@@ -47,11 +47,13 @@ Every reel, carousel and overlay is built from the same set of animated cards, a
 - **Words:** sticker (punchline), quote (pull quote), tag (small credit or source chip), series (series badge)
 - **Numbers and lists:** stat (number that counts up), chart (bar chart), checklist (ticks in line by line), versus (this vs
   that), appgrid (app tiles), step (section label), beat (numbered point with an optional b-roll window)
-- **Proof and media:** receipt (screenshot with its source), igpost (Instagram post card), cutaway (full-screen b-roll),
+- **Proof and media:** receipt (screenshot with its source, or 2 to 4 stacked), proofclip (credited proof video in the split panel), igpost (Instagram post card), cutaway (full-screen b-roll),
   wave (voice clip with a live waveform)
 - **How-tos:** ios (iPhone Settings panel that changes on cue), tap (tap highlight for screen recordings), timer (countdown)
 - **Game style:** wanted (stars that fill), mission (passed or failed banner)
 - **Endings and extras:** endcard (comment-a-keyword call to action), poll (A or B), lowerthird (follow lower third)
+
+`elmo shot <link>` takes the screenshots for you (Reddit, X and web pages; Instagram and TikTok need a phone screenshot).
 
 Nine sound effects ship with it (whoosh, scratch, riser, boom, cash, alarm, shutter, big swoosh, suspense).
 
