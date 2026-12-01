@@ -1,7 +1,7 @@
 // The long-form voice track on real ffmpeg: cold opens from late in a long recording, and edits with hundreds of cuts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -26,8 +26,9 @@ const onsets = (a) => {
   return out;
 };
 
-test('I1: a cold open from 30 minutes into a recording plays the right moment, and ffmpeg stays small', { timeout: 600_000 }, async () => {
+test('I1: a cold open from 30 minutes into a recording plays the right moment, and ffmpeg stays small', { timeout: 600_000 }, async (ctx) => {
   const dir = mkdtempSync(join(tmpdir(), 'elmo cold open '));
+  ctx.after(() => rmSync(dir, { recursive: true, force: true })); // ~850 MB of decoded sound per run
   const SECS = 1800;
   clicks(join(dir, 'rec.wav'), SECS, [5, 1795]);
   ff('-f', 'lavfi', '-i', `color=c=gray:size=64x36:rate=5:duration=${SECS}`, '-f', 'lavfi', '-i', `sine=frequency=300:sample_rate=48000:duration=${SECS}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', join(dir, 'cam.mp4'));
