@@ -177,7 +177,7 @@ test('band split runs in ffmpeg: b-roll video + png bands over the face crop', {
   };
   const tlPath = join(R.gfx, 'band.json');
   writeFileSync(tlPath, JSON.stringify(tl));
-  const out = join(R.dir, 'BAND - FINAL.mp4');
+  const out = join(R.dir, 'BAND - DRAFT.mp4');
   assert.equal(await dispatch(['encode', '--source', R.clip, '--cutlist', R.cutlist, '--audio', R.audio, '--timeline', tlPath, '--no-graphics', '--draft', '--out', out]), 0);
   const { v, duration } = streams(out);
   assert.equal(v.width, 1080);
@@ -269,7 +269,7 @@ test('29.97 fps: the first frame of a split span is included and the frame after
   const tl = join(R.dir, 'ntsc.json');
   writeFileSync(tl, JSON.stringify({ width: 1080, height: 1920, fps: 30, duration: 4, split: { layout: 'full' },
     items: [{ component: 'tag', start: 1.001, end: 2.002, props: { split: true, text: 'x' } }] }));
-  const out = join(R.dir, 'NTSC - FINAL.mp4');
+  const out = join(R.dir, 'NTSC - DRAFT.mp4');
   assert.equal(await dispatch(['encode', '--source', clip, '--cutlist', cutlist, '--audio', audio, '--timeline', tl, '--no-graphics', '--draft', '--out', out]), 0);
   assert.equal(streams(out).v.r_frame_rate, '30000/1001');
   const top = '1080:600:0:100';
@@ -385,9 +385,9 @@ test('kept clip sound: the 1000 Hz clip tone sits only inside the item window, t
   const item = (broll, sound) => ({ component: 'proofclip', start: 1.0, end: 2.0, broll, brollStart: 0.5, credit: '@someone on X · 24 Nov 2026', props: { sound } });
   const enc = async (tl, out) => dispatch(['encode', '--source', R.clip, '--cutlist', R.cutlist, '--audio', R.audio, '--timeline', tl, '--no-graphics', '--draft', '--out', out]);
 
-  const withSound = join(R.dir, 'CLIP SOUND - FINAL.mp4');
+  const withSound = join(R.dir, 'CLIP SOUND - DRAFT.mp4');
   assert.equal(await enc(mk([item('../proof tone.mp4', true)], 'cs.json'), withSound), 0);
-  const base = join(R.dir, 'CLIP MUTED - FINAL.mp4');
+  const base = join(R.dir, 'CLIP MUTED - DRAFT.mp4');
   assert.equal(await enc(mk([item('../proof tone.mp4', false)], 'cm.json'), base), 0);
 
   // Clip tone: present inside [1.0, 2.0), absent before and well after; muted version has none.
@@ -414,9 +414,9 @@ test('kept clip sound: the 1000 Hz clip tone sits only inside the item window, t
   assert.ok(m.TP <= -0.5, `true peak ${m.TP}`);
 
   // A clip with no audio stream is skipped, not a failure; no ducking in its graph.
-  const quiet = join(R.dir, 'CLIP NOAUDIO - FINAL.mp4');
+  const quiet = join(R.dir, 'CLIP NOAUDIO - DRAFT.mp4');
   assert.equal(await enc(mk([item('../proof silent.mp4', true)], 'cn.json'), quiet), 0);
-  const gs = readFileSync(join(R.dir, 'graphics', '.work', 'CLIP NOAUDIO - FINAL_filter.txt'), 'utf8');
+  const gs = readFileSync(join(R.dir, 'graphics', '.work', 'CLIP NOAUDIO - DRAFT_filter.txt'), 'utf8');
   assert.ok(!gs.includes('sidechaincompress'));
 
   // A missing sound clip is a loud failure, not a silent mute.
@@ -424,7 +424,15 @@ test('kept clip sound: the 1000 Hz clip tone sits only inside the item window, t
   const origErr = console.error;
   console.error = (m) => errs.push(String(m));
   let code;
-  try { code = await enc(mk([item('../gone.mp4', true)], 'cg.json'), join(R.dir, 'CLIP GONE - FINAL.mp4')); } finally { console.error = origErr; }
+  try { code = await enc(mk([item('../gone.mp4', true)], 'cg.json'), join(R.dir, 'CLIP GONE - DRAFT.mp4')); } finally { console.error = origErr; }
   assert.equal(code, 1);
   assert.match(errs.join('\n'), /Cannot keep the sound of the proof clip at 1s: "gone\.mp4" was not found/);
+
+  // segments with sound: one clip-sound entry per part, each cut from its own place and laid at its place in the item.
+  const segItem = { component: 'proofclip', start: 1.0, end: 2.0, broll: '../proof tone.mp4', segments: [[0.2, 0.6], [1.0, 1.6]], credit: '@someone, 24 Nov', props: { sound: true } };
+  const segOut = join(R.dir, 'CLIP SEGMENTS - DRAFT.mp4');
+  assert.equal(await enc(mk([segItem], 'cseg.json'), segOut), 0);
+  const gseg = readFileSync(join(R.dir, 'graphics', '.work', 'CLIP SEGMENTS - DRAFT_filter.txt'), 'utf8');
+  assert.match(gseg, /atrim=start=0\.2:end=0\.6,asetpts=PTS-STARTPTS,volume=[^,]+,adelay=1000:all=1/);
+  assert.match(gseg, /atrim=start=1:end=1\.6,asetpts=PTS-STARTPTS,volume=[^,]+,adelay=1400:all=1/);
 });

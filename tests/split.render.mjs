@@ -121,3 +121,48 @@ test('back-to-back split items (receipt, receipt, proof clip): the panel never b
   const [pr, pg, pb] = px(held, 540, 350);
   assert.ok(pr + pg + pb > 150, `held frame is not black (${pr},${pg},${pb})`);
 });
+
+test('proof clip segments: the panel and the window stay up at the join; brollCrop fills the window with the box', { timeout: 300_000 }, async () => {
+  const { build } = await import('../kit/graphics/build.mjs');
+  const { readRgba } = await import('../kit/tools/lib/image.mjs');
+  const { hf } = await import('../kit/tools/lib/hf.mjs');
+  const { run } = await import('../kit/tools/lib/ffmpeg.mjs');
+  const { readdirSync } = await import('node:fs');
+  const dir = reel({
+    title: 'SEG', width: 1080, height: 1920, fps: 30, duration: 5,
+    items: [
+      { component: 'proofclip', start: 0.5, end: 2.5, broll: '../broll/clip.mp4', segments: [[0, 1], [2, 3]], credit: '@someone on X · 24 Nov', props: {} },
+      { component: 'proofclip', start: 2.5, end: 4.5, broll: '../broll/halves.mp4', brollCrop: [640, 0, 640, 720], credit: '@else on X · 24 Nov', props: {} },
+    ],
+  });
+  makeClip(join(dir, 'broll'), { seconds: 4, width: 1280, height: 720, tone: false, name: 'clip.mp4' });
+  // left half red, right half blue: the crop box is the blue half, so the window must be all blue
+  await run(['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=1280x720:d=3:r=30', '-f', 'lavfi', '-i', 'color=c=blue:s=640x720:d=3:r=30',
+    '-filter_complex', '[0][1]overlay=640:0', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, 'broll', 'halves.mp4')]);
+  const out = join(dir, 'graphics', 'snap');
+  mkdirSync(out, { recursive: true });
+  const r = await build({ timeline: join(dir, 'graphics', 'timeline.json'), bg: 'transparent', out: join(out, 'index.html'), noCaptions: true, quiet: true });
+  assert.deepEqual(r.errors, []);
+  const html = readFileSync(join(out, 'index.html'), 'utf8');
+  const win = (idx) => html.match(new RegExp(`<div id="it${idx}"[\\s\\S]*?class="pc-win pc-cover" style="top:(\\d+)px;left:(\\d+)px;width:(\\d+)px;height:(\\d+)px"`)).slice(1).map(Number);
+  const shot = async (t) => {
+    const sd = join(out, `shots-${t}`);
+    await hf(['snapshot', out, '--at', String(t), '--no-end', '--describe', 'false', '-o', sd]);
+    return readRgba(join(sd, readdirSync(sd).find((f) => f.endsWith('.png'))));
+  };
+  const px = (img, x, y) => { const i = (y * img.width + x) * 4; return [img.data[i], img.data[i + 1], img.data[i + 2], img.data[i + 3]]; };
+  const [top, left, w, h] = win(0);
+  for (const t of [1.43, 1.47, 1.5, 1.53, 1.57]) {
+    const img = await shot(t);
+    assert.equal(px(img, 8, 300)[3], 255, `panel opaque at t=${t}`);
+    const [cr, cg, cb, ca] = px(img, left + Math.round(w / 2), top + Math.round(h / 2));
+    assert.equal(ca, 255, `window up at t=${t}`);
+    assert.ok(cr + cg + cb > 60, `clip showing in the window at t=${t} (${cr},${cg},${cb})`);
+  }
+  const [t2, l2, w2, h2] = win(1);
+  const img = await shot(3.5);
+  for (const [fx, fy] of [[0.05, 0.05], [0.5, 0.5], [0.95, 0.95], [0.05, 0.95]]) {
+    const [cr, , cb] = px(img, l2 + Math.round(w2 * fx), t2 + Math.round(h2 * fy));
+    assert.ok(cb > 150 && cr < 80, `crop shows only the blue half at ${fx},${fy} (${cr}, ${cb})`);
+  }
+});
