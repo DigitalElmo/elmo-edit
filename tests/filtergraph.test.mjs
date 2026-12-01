@@ -378,3 +378,16 @@ test('clip sound: two clips share one key bus; no clipSounds leaves the graph ex
   assert.ok(!plain.graph.join('').includes('sidechaincompress'));
   assert.equal(plain.graph.at(-1), '[1:a]alimiter=limit=0.89:level=false:latency=1[a]');
 });
+
+test('encode output names: a draft never takes the FINAL name', async () => {
+  const { outputName, finalName, draftName } = await import('../kit/tools/encode.mjs');
+  assert.equal(finalName('My Reel'), 'My Reel - FINAL.mp4');
+  assert.equal(draftName('My Reel'), 'My Reel - DRAFT.mp4');
+  assert.equal(outputName({ title: 'My Reel' }), 'My Reel - FINAL.mp4');
+  assert.equal(outputName({ title: 'My Reel', draft: true }), 'My Reel - DRAFT.mp4');
+  // an explicit --out is kept, except that a draft swaps a trailing "FINAL" for "DRAFT"
+  assert.equal(outputName({ title: 'My Reel', out: 'x/R - v2 - FINAL.mp4', draft: true }), 'x/R - v2 - DRAFT.mp4');
+  assert.equal(outputName({ title: 'My Reel', out: 'x/R - v2 - FINAL.mp4' }), 'x/R - v2 - FINAL.mp4');
+  assert.equal(outputName({ out: 'preview.mp4', draft: true }), 'preview.mp4');
+  assert.throws(() => outputName({}), /--out is required/);
+});

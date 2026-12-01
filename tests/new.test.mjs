@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { makeClip, tmpdir } from './helpers/fixtures.mjs';
 import { main, shouldCopy, npmCommand, createReel, COMPRESSED_WARNING } from '../kit/tools/new.mjs';
 import { readManifest } from '../kit/tools/lib/manifest.mjs';
+import { exampleBrandNotice, EXAMPLE_BRAND_NOTICE } from '../kit/tools/lib/brand.mjs';
 import { dispatch } from '../kit/tools/elmo.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -119,6 +120,40 @@ test('new refuses an existing folder, --suffix picks the next free name', async 
   assert.match(again.err, /already exists/);
   assert.equal((await capture(() => main([clip, '--skip-install', '--suffix']))).code, 0);
   assert.ok(existsSync(join(dir, 'take-one-edit-2', 'reel.json')));
+});
+
+test('new --out makes the reel folder inside another folder and leaves the clip folder untouched', async () => {
+  const dir = join(tmpdir(), 'read only raw');
+  mkdirSync(dir, { recursive: true });
+  const clip = makeClip(dir, { seconds: 1, name: 'take.mp4' });
+  const work = join(tmpdir(), 'work folder');
+  const { code, out, err } = await capture(() => main([clip, '--out', work, '--title', 'My Reel', '--skip-install']));
+  assert.equal(code, 0, err);
+  assert.ok(existsSync(join(work, 'my-reel-edit', 'reel.json')));
+  assert.equal(existsSync(join(dir, 'my-reel-edit')), false);
+  assert.equal(readManifest(join(work, 'my-reel-edit')).clip, clip);
+  assert.match(out, /my-reel-edit/);
+});
+
+test('a reel made from the default example brand stops showing the notice after brand use digital-elmo', async () => {
+  const home = join(tmpdir(), 'fresh home notice');
+  const prev = process.env.ELMO_HOME;
+  process.env.ELMO_HOME = home;
+  try {
+    const dir = join(tmpdir(), 'clips notice');
+    mkdirSync(dir, { recursive: true });
+    const clip = makeClip(dir, { seconds: 1, name: 'n.mp4' });
+    const made = await capture(() => main([clip, '--skip-install']));
+    assert.equal(made.code, 0, made.err);
+    assert.match(made.err, /example Digital Elmo brand/);
+    const reel = join(dir, 'n-edit');
+    assert.equal(exampleBrandNotice(undefined, { kitRoot: reel, env: {} }), EXAMPLE_BRAND_NOTICE);
+    const used = await capture(() => dispatch(['brand', 'use', 'digital-elmo']));
+    assert.equal(used.code, 0, used.err);
+    assert.equal(exampleBrandNotice(undefined, { kitRoot: reel, env: {} }), null);
+  } finally {
+    process.env.ELMO_HOME = prev;
+  }
 });
 
 test('new snapshots a named brand and fails on a missing clip', async () => {

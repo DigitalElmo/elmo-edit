@@ -224,14 +224,21 @@ export const EXAMPLE_MARKER = '.example-default';
 // Not shown when a brand was named (--brand / "brand" in a carousel file, including digital-elmo),
 // when activeBrand is set in <ELMO_HOME>/config.json (`brand use digital-elmo` is a deliberate choice),
 // or when ELMO_EXAMPLE_BRAND_OK=1. A reel snapshot carries the answer in brand/.example-default,
-// written by `new` when the reel was made from the default example brand.
+// written by `new` when the reel was made from the default example brand. Running `brand use <that brand>`
+// afterwards (activeBrand = the snapshot's id) makes it a deliberate choice and silences the notice in that
+// reel too; choosing a different brand later leaves the notice on, because the reel still shows the example.
 export function exampleBrandNotice(idOrPath, { kitRoot = KIT_ROOT, repoRoot = REPO_ROOT, env = process.env } = {}) {
   if (env.ELMO_EXAMPLE_BRAND_OK === '1' || idOrPath) return null;
-  if (existsSync(join(kitRoot, 'brand', 'brand.json'))) return existsSync(join(kitRoot, 'brand', EXAMPLE_MARKER)) ? EXAMPLE_BRAND_NOTICE : null;
-  const cfg = join(elmoHome(), 'config.json');
-  if (existsSync(cfg)) {
-    try { if (JSON.parse(readFileSync(cfg, 'utf8')).activeBrand) return null; } catch { /* bad config: ignore */ }
+  let active;
+  try { active = JSON.parse(readFileSync(join(elmoHome(), 'config.json'), 'utf8')).activeBrand; } catch { /* no or bad config: ignore */ }
+  const snapFile = join(kitRoot, 'brand', 'brand.json');
+  if (existsSync(snapFile)) {
+    if (!existsSync(join(kitRoot, 'brand', EXAMPLE_MARKER))) return null;
+    let snapId = 'digital-elmo';
+    try { snapId = JSON.parse(readFileSync(snapFile, 'utf8')).id ?? snapId; } catch { /* keep the example id */ }
+    return active && active === snapId ? null : EXAMPLE_BRAND_NOTICE;
   }
+  if (active) return null;
   return existsSync(join(repoRoot, 'brands', 'digital-elmo', 'brand.json')) ? EXAMPLE_BRAND_NOTICE : null;
 }
 

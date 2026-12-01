@@ -11,7 +11,8 @@
 // mirror, blur [{start,end,x,y,w,h}], title. Blur boxes, panelH and faceCropY are timeline canvas pixels.
 // HDR (iPhone HLG, PQ) is tone-mapped by zscale, else VideoToolbox (macOS), else an approximation
 // with a loud warning (PQ refuses the approximation unless --allow-approx-hdr).
-// The camera original is decoded once and encoded once (x264 High CRF 8 slow; --draft = veryfast CRF 20).
+// The camera original is decoded once and encoded once (x264 High CRF 8 slow; --draft = veryfast CRF 20,
+// written as "<TITLE> - DRAFT.mp4" so it never replaces the FINAL).
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -32,6 +33,15 @@ const readJson = (f, what) => {
 };
 
 export const finalName = (title) => `${safeTitle(title)} - FINAL.mp4`;
+export const draftName = (title) => `${safeTitle(title)} - DRAFT.mp4`;
+
+// The file the encode writes. A draft is never written under the FINAL name, so a quick preview cannot
+// replace a finished reel: no --out gives "<TITLE> - DRAFT.mp4", and an --out ending in "FINAL.mp4" becomes "DRAFT.mp4".
+export function outputName({ title, out, draft = false }) {
+  if (out) return draft ? String(out).replace(/FINAL(\.mp4)$/i, 'DRAFT$1') : out;
+  if (!title) throw new Error('--out is required (or set "title" in the timeline)');
+  return draft ? draftName(title) : finalName(title);
+}
 export const keyName = (title) => `${safeTitle(title)} - graphics only (key colour, for CapCut).mp4`;
 
 // What this ffmpeg build can do for HDR, detected once per process.
@@ -108,12 +118,7 @@ export async function encode(o) {
   const alpha = useGfx ? resolve(o.alpha ?? join('graphics', 'renders', 'graphics-alpha.mov')) : null;
   if (alpha && !existsSync(alpha)) throw new Error(`Graphics overlay not found: ${alpha}\nRender it first (node render.mjs alpha) or pass --no-graphics.`);
 
-  let outFile = o.out;
-  if (!outFile) {
-    if (!raw.title) throw new Error('--out is required (or set "title" in the timeline)');
-    outFile = finalName(raw.title);
-  }
-  outFile = resolve(outFile);
+  const outFile = resolve(outputName({ title: raw.title, out: o.out, draft: o.draft }));
 
   const src = await probe(source);
   const alphaInfo = alpha ? await probe(alpha) : null;

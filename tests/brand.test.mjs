@@ -191,4 +191,10 @@ test('example-brand notice: only when the shipped example is reached by default'
   assert.equal(exampleBrandNotice(undefined, { kitRoot: kit, env: {} }), null);
   writeFileSync(join(kit, 'brand', EXAMPLE_MARKER), 'x');
   assert.equal(exampleBrandNotice(undefined, { kitRoot: kit, env: {} }), EXAMPLE_BRAND_NOTICE);
+  // `brand use digital-elmo` after the reel was made: the example is now a deliberate choice, so no notice
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ activeBrand: 'digital-elmo' }));
+  assert.equal(exampleBrandNotice(undefined, { kitRoot: kit, env: {} }), null);
+  // another brand chosen later: this reel still shows the example brand, so the notice stays
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ activeBrand: 'my-brand' }));
+  assert.equal(exampleBrandNotice(undefined, { kitRoot: kit, env: {} }), EXAMPLE_BRAND_NOTICE);
 }));

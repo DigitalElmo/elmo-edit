@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Makes a reel folder next to the clip from a copy of this kit.
 //
-//   node elmo.mjs new <clip> [--title "..."] [--brand <id|path>] [--suffix] [--skip-install]
+//   node elmo.mjs new <clip> [--title "..."] [--brand <id|path>] [--out <folder>] [--suffix] [--skip-install]
 //
-// Creates <clipdir>/<slug>-edit/ (refuses an existing folder unless --suffix, which picks
+// Creates <clipdir>/<slug>-edit/ (or <folder>/<slug>-edit/ with --out, for a clip whose folder must not be
+// written to) (refuses an existing folder unless --suffix, which picks
 // <slug>-edit-2, -3 ...), copies the kit into it (no node_modules, renders, built pages, extras,
 // lock files), writes reel.json, a brand snapshot in brand/ (so the reel re-renders the same even
 // if the brand changes later) and a graphics/timeline.json skeleton sized from the clip, then runs
@@ -19,7 +20,7 @@ import { probe } from './lib/ffmpeg.mjs';
 import { makeManifest, writeManifest, MANIFEST } from './lib/manifest.mjs';
 import { npmCliScript } from './lib/hf.mjs';
 
-export const USAGE = 'Usage: node elmo.mjs new <clip> [--title "..."] [--brand <id|path>] [--suffix] [--skip-install]';
+export const USAGE = 'Usage: node elmo.mjs new <clip> [--title "..."] [--brand <id|path>] [--out <folder>] [--suffix] [--skip-install]\n  --out <folder>  make the reel folder inside <folder> instead of next to the clip (the clip is still only read)';
 export const COMPRESSED_WARNING = 'This looks compressed. Ask for the camera original if you have it.';
 const MIN_BITRATE = 8_000_000;
 
@@ -87,13 +88,14 @@ export function snapshotBrand(brand, reelDir) {
 
 const r3 = (n) => Math.round(n * 1000) / 1000;
 
-export async function createReel(clipArg, { title, brand: brandArg, suffix = false, skipInstall = false, dest, overwrite = false, quiet = false, kitRoot = KIT_ROOT } = {}) {
+// dest = the reel folder itself (the demo); parent = the folder the <slug>-edit folder goes in (--out).
+export async function createReel(clipArg, { title, brand: brandArg, suffix = false, skipInstall = false, dest, parent, overwrite = false, quiet = false, kitRoot = KIT_ROOT } = {}) {
   const clip = resolve(clipArg);
   if (!existsSync(clip) || !statSync(clip).isFile()) throw new Error(`Clip not found: ${clip}`);
   const info = await probe(clip);
   const brand = loadBrand(brandArg);
   const name = title?.trim() || basename(clip, extname(clip));
-  let dir = dest ? resolve(dest) : join(dirname(clip), `${slugify(name)}-edit`);
+  let dir = dest ? resolve(dest) : join(parent ? resolve(parent) : dirname(clip), `${slugify(name)}-edit`);
   if (dest && overwrite && existsSync(dir)) {
     // Only ever replaces an earlier reel folder (the demo's work folder), never anything else.
     if (!existsSync(join(dir, MANIFEST))) throw new Error(`Refusing to replace ${dir}: it is not a reel folder (no ${MANIFEST})`);
@@ -144,7 +146,7 @@ export async function main(argv) {
     parsed = parseArgs({
       args: argv,
       options: {
-        title: { type: 'string' }, brand: { type: 'string' }, suffix: { type: 'boolean' },
+        title: { type: 'string' }, brand: { type: 'string' }, out: { type: 'string' }, suffix: { type: 'boolean' },
         'skip-install': { type: 'boolean' }, help: { type: 'boolean' },
       },
       allowPositionals: true,
@@ -156,7 +158,7 @@ export async function main(argv) {
   if (p.length !== 1) { console.error(USAGE); return 1; }
   try {
     warnIfExampleBrand(v.brand);
-    const r = await createReel(p[0], { title: v.title, brand: v.brand, suffix: v.suffix, skipInstall: v['skip-install'] });
+    const r = await createReel(p[0], { title: v.title, brand: v.brand, parent: v.out, suffix: v.suffix, skipInstall: v['skip-install'] });
     for (const w of r.warnings) console.warn(`WARNING: ${w}`);
     console.log(nextSteps(r));
     return 0;

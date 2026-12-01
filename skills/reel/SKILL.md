@@ -33,7 +33,7 @@ Read before planning: [reference/house-rules.md](reference/house-rules.md) (ever
 Two copies of the CLI exist. Make a reel with the plugin's copy:
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" new "<clip>" --title "<TITLE>"
+node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" new "<clip>" --title "<TITLE>" [--out "<folder>"]
 ```
 
 Every other step uses the reel folder's own copy (`<reel>/tools/elmo.mjs`), run from inside the reel folder so the default
@@ -57,7 +57,9 @@ whether to make their own brand first (`/elmo-edit:brand`) or to carry on with t
 
 - Ask Full or Light now (with the clip path and a working title if you do not have them).
 - Run `new`. It prints the reel folder (`<clip folder>/<slug>-edit/`), the clip size, fps, length and HDR. It never touches
-  the clip. If it prints `This looks compressed`, ask for the camera original before going on.
+  the clip. When the clip's folder should not be written to (a `raw/` or camera-card folder, someone else's project, a
+  read-only drive), add `--out "<folder>"` to make the reel folder inside another folder instead (for example the project's
+  `work/` folder); the clip is still read from where it is. If it prints `This looks compressed`, ask for the camera original before going on.
 - Then write the style into the new folder's `reel.json` (`"style": "full"` or `"light"`).
 - An existing folder for this clip means an earlier edit: do not overwrite it. Use `--suffix` or a new title for a fresh
   edit, or copy the folder for a variant (step 10).
@@ -185,7 +187,8 @@ cd "<reel>" && node tools/elmo.mjs encode key-version --project graphics
 
 The encode reads the camera original once (HDR is tone-mapped), applies the cut, split, ending, mirror and blur from the
 timeline, lays the graphics and sound on top and writes `<TITLE> - FINAL.mp4` at the source resolution. `--draft` makes a
-fast low-quality preview if the user wants to see timing first; never deliver a draft. Read every WARNING it prints.
+fast low-quality preview if the user wants to see timing first: it is written as `<TITLE> - DRAFT.mp4` (never over the
+FINAL); never deliver a draft. Read every WARNING it prints.
 
 ### 9. Check and deliver
 
