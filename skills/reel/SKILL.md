@@ -106,17 +106,23 @@ Read the preset (`<reel>/presets/full.json` or `light.json`), then write `graphi
      logs in. Instagram and TikTok block that, so for those ask them to screenshot on their phone and drop the file in
      (save it in the same `graphics/shots` folder). Image paths in `graphics/timeline.json` are read relative to that file, so
      `graphics/shots/vgc.png` is written as `"image": "shots/vgc.png"`. Do not use `graphics/assets`: the build owns it.
+     **Look at every screenshot before using it as proof:** open the PNG (Read it) and check it shows the claim, not an error,
+     login, cookie or "Just a moment" page. If the command warned about an HTTP error (400 or above), or the picture is not the
+     real content, do not place it: retry with `--what post`, try another link, or ask them to screenshot it on their phone.
+     Page shots are capped at the top 2,000 pixels of a page, which is plenty for a receipt.
   2. **Two proofs for one point.** Use one `receipt` with `"images": [{ "image": "shots/a.png" }, { "image": "shots/b.png" }]` (2 to 4,
      stacked in one card with one title and one source line), not two cards.
   3. **Proof clips.** A `proofclip` card (always split screen): `"broll"` is the clip, `"brollStart"` the second to start from,
      `"credit"` is required and says who posted it and when ("@name, 12 Nov"; it shows on screen exactly as written). Add
      `"fit": "contain"` for an upright phone recording. A proof clip is muted unless they choose to keep its sound
-     (`"sound": true`; their voice drops under it).
+     (`"sound": true`; their voice drops under it). Keep the credit short (under about 48 characters), or the date may be cut
+     off on screen; the build warns. Notes: the key-colour version of the reel bakes proof clips in muted, so kept clip sound is
+     only in the finished reel; and a clip quieter than about -30 dBFS will not duck the voice much.
   Never put a download link or the name of a piracy site on screen, in a card or in a caption.
   **Ask in this edit, not at setup.** When the edit has proof, ask these two questions here, with their saved answer first
-  (read `reel.proofLabel` and `reel.clipSound` from their own brand file, `$ELMO_HOME/brands/<id>/brand.json` where `<id>` is
-  `activeBrand` in `$ELMO_HOME/config.json` (`ELMO_HOME` defaults to `~/.elmo-edit`; use the folder `setup` reported if unsure),
-  not the reel's frozen copy in `<reel>/brand/`; with nothing saved the answers are "Receipts" and "muted"):
+  (read them with `node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" brand get reel.proofLabel` and `... brand get reel.clipSound`;
+  that reads the brand the kit resolves (their own saved brand, else the shipped one), not the reel's frozen copy in
+  `<reel>/brand/`. It prints nothing when unset; then the answers are "Receipts" and "muted"):
   - "What word should the proof panel say? Last time you used <saved> (recommended). Or pick another, like Proof or Evidence."
     On a `proofclip` card use the answer as the `label` prop. A `receipt` has no label chip, so put the word in its
     `sourceLabel` prop (the text shown before the source line, e.g. "Receipts · VGC · 30 Jun 2026" comes from
@@ -125,8 +131,9 @@ Read the preset (`<reel>/presets/full.json` or `light.json`), then write `graphi
     Muted is the default. Keep means `"sound": true` on the clips they name.
   Then save what they chose, so it is the default next time:
   `node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" brand set reel.proofLabel "<word>"` and
-  `node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" brand set reel.clipSound muted` (or `keep`). If it says they have no brand
-  of their own yet, carry on without saving and mention `/elmo-edit:brand`.
+  `node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" brand set reel.clipSound muted` (or `keep`). If their brand is a shipped
+  one, the first save copies it into their own folder and says so in one line; pass that line on to them. If it says they have
+  no brand at all, or refuses for another reason, carry on without saving and mention `/elmo-edit:brand`.
 - Copy on cards: short, hype-first, true. Facts you cannot support from the transcript or a source: ask, do not invent.
 - B-roll: only files the user gave you or that exist in their folders. Check each clip's length with ffprobe against its slot.
 - Sound: write `sfx_plan.json` in the reel folder (`[{ "t", "file", "db" }]`). `node tools/elmo.mjs sfx list` shows the

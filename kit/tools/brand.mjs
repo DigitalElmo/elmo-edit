@@ -8,12 +8,15 @@
 //        sets activeBrand in <ELMO_HOME>/config.json (other keys kept) after checking the brand loads
 //   node elmo.mjs brand set <key> <value> [--brand <id|path>]
 //        saves one setting (a dotted key such as reel.proofLabel or reel.clipSound) in the person's own brand.json,
-//        after checking the brand still loads; never writes into the shipped example brand
+//        after checking the brand still loads; if the brand is a shipped one it is first copied into
+//        <ELMO_HOME>/brands/<id>/ (which then takes over), so the shipped files are never changed
+//   node elmo.mjs brand get <key> [--brand <id|path>]
+//        prints one saved setting (e.g. reel.proofLabel) from the brand the kit resolves, or nothing if unset
 //   node elmo.mjs brand face <clip> [--zone 600,1230] [--caption-y 1250] [--brand <id|path>] [--at 2] [--out face-check.jpg]
 //        one frame of the clip scaled to 1080 wide with the face zone shaded and the caption line drawn,
 //        so the creator can confirm where their face sits (zone and caption row in 1080-grid px; default: the brand's)
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { cpSync, existsSync, rmSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from '../graphics/engine/args.mjs';
 import { elmoHome, REPO_ROOT } from './lib/paths.mjs';
@@ -24,6 +27,7 @@ export const USAGE = [
   'Usage: node elmo.mjs brand validate <brand folder | brand.json>',
   '       node elmo.mjs brand use <id>',
   '       node elmo.mjs brand set <key> <value> [--brand <id|path>]',
+  '       node elmo.mjs brand get <key> [--brand <id|path>]',
   '       node elmo.mjs brand face <clip> [--zone 600,1230] [--caption-y 1250] [--brand <id|path>] [--at 2] [--out face-check.jpg]',
 ].join('\n');
 
@@ -67,20 +71,41 @@ export function useBrand(id, { home = elmoHome() } = {}) {
 const REPO_BRANDS = join(REPO_ROOT, 'brands');
 const SETTABLE = ['reel.proofLabel', 'reel.clipSound'];
 
+const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+const insideShipped = (file) => real(file).startsWith(join(real(REPO_BRANDS), '') );
+
+// The brand.json the kit resolves for `brand` (an id or path) or, without it, the active brand in config.json.
+function resolvedBrandFile({ brand, home }) {
+  if (brand) return brandFilePath(brand);
+  // The brand you chose in setup (not a reel's frozen copy), so the answer is the default for every reel.
+  let active;
+  try { active = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).activeBrand; } catch { /* no config */ }
+  if (!active) throw new Error('You have no brand of your own yet, so there is nowhere to save this. Run /elmo-edit:brand first, or pass --brand <id|path>.');
+  return brandFilePath(active);
+}
+
+// Reads one dotted setting from the resolved brand's brand.json; undefined when it is not set.
+export function getBrandValue(key, { brand, home = elmoHome() } = {}) {
+  const raw = JSON.parse(readFileSync(resolvedBrandFile({ brand, home }), 'utf8'));
+  return key.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), raw);
+}
+
 // Writes one setting into the person's own brand.json. `brand` is an id or path; without it the active brand is used.
-export function setBrandValue(key, value, { brand, home = elmoHome() } = {}) {
+// A shipped brand is copied into <home>/brands/<id>/ first; result.copied tells the caller (so it can say so).
+export function setBrandValue(key, value, { brand, home = elmoHome(), onCopy } = {}) {
   if (!SETTABLE.includes(key)) throw new Error(`I can only save these settings: ${SETTABLE.join(', ')}. Got "${key}".`);
-  let file;
-  if (brand) file = brandFilePath(brand);
-  else {
-    // The brand you chose in setup (not a reel's frozen copy), so the answer is the default for every reel.
-    const cfg = join(home, 'config.json');
-    let active;
-    try { active = JSON.parse(readFileSync(cfg, 'utf8')).activeBrand; } catch { /* no config */ }
-    if (!active) throw new Error('You have no brand of your own yet, so there is nowhere to save this. Run /elmo-edit:brand first, or pass --brand <id|path>.');
-    file = brandFilePath(active);
+  let file = resolvedBrandFile({ brand, home });
+  let copiedTo = null;
+  if (insideShipped(file)) {
+    const srcDir = dirname(real(file));
+    const id = basename(srcDir);
+    const dest = join(home, 'brands', id);
+    if (existsSync(join(dest, 'brand.json'))) throw new Error(`The brand "${id}" in ${dest} looks like the shipped one; I will not change the shipped files.`);
+    mkdirSync(dirname(dest), { recursive: true });
+    cpSync(srcDir, dest, { recursive: true });
+    file = join(dest, 'brand.json');
+    copiedTo = dest;
   }
-  if (resolve(file).startsWith(join(REPO_BRANDS, ''))) throw new Error('That is the shipped example brand, which I will not change. Make your own with /elmo-edit:brand, then save this again.');
   const old = readFileSync(file, 'utf8');
   let raw;
   try { raw = JSON.parse(old); } catch (e) { throw new Error(`Cannot read ${file}: ${e.message}`); }
@@ -92,8 +117,10 @@ export function setBrandValue(key, value, { brand, home = elmoHome() } = {}) {
   const errs = validateBrandPath(file);
   if (errs.length) {
     swap(old); // put the brand back exactly as it was
+    if (copiedTo) rmSync(copiedTo, { recursive: true, force: true }); // and drop a copy this call made
     throw new Error(`Not saved: ${errs.join('; ')}`);
   }
+  if (copiedTo) onCopy?.(copiedTo);
   return file;
 }
 
@@ -162,8 +189,13 @@ export async function main(argv) {
       return 0;
     }
     if (sub === 'set' && p.length === 2) {
-      const file = setBrandValue(p[0], p[1], { brand: v.brand });
+      const file = setBrandValue(p[0], p[1], { brand: v.brand, onCopy: (d) => console.log(`Your brand now lives in your own folder (${d}), so your settings are saved there and the shipped brand stays untouched.`) });
       console.log(`saved ${p[0]} = ${p[1]} in ${file}`);
+      return 0;
+    }
+    if (sub === 'get' && p.length === 1) {
+      const val = getBrandValue(p[0], { brand: v.brand });
+      if (val !== undefined) console.log(typeof val === 'string' ? val : JSON.stringify(val));
       return 0;
     }
     if (sub === 'face' && p.length === 1) {

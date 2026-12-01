@@ -72,7 +72,8 @@ export async function validateMedia(T, COMPONENTS, { baseDir = process.cwd(), pr
   const errs = [];
   const seen = new Map();
   for (const [i, it] of (T.items ?? []).entries()) {
-    if (!it?.broll || !COMPONENTS[it.component]?.broll || COMPONENTS[it.component]?.brollHold || isImage(it.broll)) continue;
+    if (!it?.broll || !COMPONENTS[it.component]?.broll || isImage(it.broll)) continue;
+    const hold = !!COMPONENTS[it.component]?.brollHold; // holds its last frame: only readability is checked, not length
     const label = `item ${i} (${it.component})`;
     const abs = resolve(baseDir, it.broll);
     if (!existsSync(abs)) continue; // validateTimeline already reported it
@@ -82,6 +83,10 @@ export async function validateMedia(T, COMPONENTS, { baseDir = process.cwd(), pr
     const dur = await seen.get(abs);
     if (dur instanceof Error) { errs.push(`${label}: cannot read b-roll ${it.broll}: ${dur.message}`); continue; }
     if (!Number.isFinite(dur)) { errs.push(`${label}: cannot read duration of ${it.broll}`); continue; }
+    if (hold) { // a short clip holds its last frame, but it must have a frame at brollStart
+      if (Number(it.brollStart || 0) >= dur - 1e-3) errs.push(`${label}: brollStart ${Number(it.brollStart)}s is past the end of b-roll ${it.broll} (${dur.toFixed(2)}s long)`);
+      continue;
+    }
     const slot = Number(it.end) - Number(it.start);
     const need = slot + Number(it.brollStart || 0);
     if (dur < need - 1e-3) {

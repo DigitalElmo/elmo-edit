@@ -3,7 +3,7 @@
 // props: label (chip word, default "Receipts"; the reel skill passes the person's saved word),
 // sound (true = the encode keeps the clip's own sound and ducks the voice; default false; the video in this
 // graphics pass is muted either way), fit ("cover" = fill the window, default | "contain" = whole frame,
-// letterboxed in the brand panel colour), y (top of the whole group; default centred in the panel).
+// letterboxed in the brand primary colour, --primary), y (top of the whole group; default centred in the panel).
 // item-level: broll (the clip, required), credit (required: who posted it and when, shown as written),
 // brollStart (s into the clip). A clip shorter than the item holds its last frame; a longer one is trimmed.
 export const PC_GAP = 20; // design px between chip, window and credit
@@ -11,6 +11,7 @@ export const PC_CHIP_H = 54; // label chip height
 export const PC_CREDIT_H = 46; // credit line height
 export const PC_FRAME = 6; // window border (matches proofclip.css)
 export const PC_SHADOW = 14;
+export const PC_CREDIT_MAX = 48; // characters of credit that fit on one line before the date may be cut off
 
 // Pure: the largest 16:9 window (canvas px) that fits `room` px of panel height, with the chip and credit
 // stacked around it, and never wider than safeW. chrome = everything that is not the window.
@@ -66,6 +67,8 @@ export default {
     const html = `<div class="pc-chip" style="top:${y}px;left:${left}px;height:${chipH}px">${esc(p.label)}</div>
 <div class="pc-win pc-${p.fit === 'contain' ? 'contain' : 'cover'}" style="top:${winTop}px;left:${left}px;width:${winW}px;height:${winH}px">${ctx.media()}</div>
 <div class="pc-credit" style="top:${creditTop}px;left:${left}px;width:${winW + u(2 * PC_FRAME)}px">${esc(item.credit)}</div>`;
-    return { html, js: js.join('\n') };
+    const credit = String(item.credit ?? '').trim();
+    const warnings = credit.length > PC_CREDIT_MAX ? [`proof clip credit is ${credit.length} characters long; the date may be cut off on screen (keep it under ${PC_CREDIT_MAX}, e.g. "@name, 12 Nov")`] : [];
+    return { html, js: js.join('\n'), warnings };
   },
 };

@@ -93,3 +93,28 @@ test('a proof clip always counts as split: panel, caption zone, encode span', as
   assert.deepEqual(splitSpans(T.items), [[1, 3]]);
   assert.ok(COMPONENTS.proofclip.defaults.split);
 });
+
+test('a credit longer than 48 characters warns that the date may be cut off; a short one does not', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  await buildItems([pc({}, { credit: '@someone_with_a_very_long_handle on X, posted 24 November 2026' })]);
+  assert.ok(warn.mock.calls.some((c) => /date may be cut off/.test(String(c.arguments[0]))));
+  warn.mock.resetCalls();
+  await buildItems([pc()]);
+  assert.ok(!warn.mock.calls.some((c) => /cut off/.test(String(c.arguments[0]))));
+});
+
+test('validateMedia: a proof clip shorter than its item passes, but a corrupt clip or a brollStart past the end errors', async () => {
+  const { validateMedia } = await import('../kit/graphics/engine/validate.mjs');
+  const { normalizeTimeline } = await import('../kit/graphics/engine/timeline.mjs');
+  const { loadBrand } = await import('../kit/tools/lib/brand.mjs');
+  const dir = tmpdir();
+  makeClip(dir, { seconds: 2, width: 320, height: 180, name: 'p.mp4', tone: false });
+  writeFileSync(join(dir, 'bad.mp4'), 'not a video');
+  const T = (extra) => normalizeTimeline({ duration: 20, items: [{ component: 'proofclip', start: 0, end: 6, credit: '@a, 1 Nov', props: {}, ...extra }] }, loadBrand(BRAND));
+  const opts = { baseDir: dir };
+  assert.deepEqual(await validateMedia(T({ broll: 'p.mp4' }), COMPONENTS, opts), []);
+  const corrupt = await validateMedia(T({ broll: 'bad.mp4' }), COMPONENTS, opts);
+  assert.equal(corrupt.length, 1); assert.match(corrupt[0], /cannot read b-roll/);
+  const past = await validateMedia(T({ broll: 'p.mp4', brollStart: 5 }), COMPONENTS, opts);
+  assert.equal(past.length, 1, 'brollStart past the clip end must error');
+});

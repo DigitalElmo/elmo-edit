@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 export const BLOCKED_MESSAGE = 'Instagram and TikTok block logged-out visitors; screenshot it on your phone and drop the file in';
-export const MAX_PAGE_HEIGHT = 6000;
+// 2000 CSS px x SCALE 3 = 6000 device px: plenty for a receipt. Taller (x3) kills Chrome on busy real pages.
+export const MAX_PAGE_HEIGHT = 2000;
 export const TIMEOUT_MS = 45_000;
 export const SCALE = 3;
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
@@ -219,8 +220,17 @@ export async function takeShot({ url, out, what, author, index = 0, width = 430,
     let domReady; let loaded;
     const domP = new Promise((r) => { domReady = r; });
     const loadP = new Promise((r) => { loaded = r; });
-    page.on((m) => { if (m.method === 'Page.domContentEventFired') domReady(); if (m.method === 'Page.loadEventFired') loaded(); });
+    let mainFrame = null; let status = null;
+    page.on((m) => {
+      if (m.method === 'Page.domContentEventFired') domReady();
+      if (m.method === 'Page.loadEventFired') loaded();
+      if (m.method === 'Network.responseReceived' && m.params?.type === 'Document') {
+        mainFrame ??= m.params.frameId;
+        if (m.params.frameId === mainFrame && status === null) status = m.params.response?.status ?? null;
+      }
+    });
     await page.send('Page.enable');
+    await page.send('Network.enable');
     await page.send('Emulation.setDeviceMetricsOverride', { width, height: 1300, deviceScaleFactor: SCALE, mobile: false });
     await page.send('Emulation.setUserAgentOverride', { userAgent: UA });
     if (dark) await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
@@ -229,8 +239,11 @@ export async function takeShot({ url, out, what, author, index = 0, width = 430,
     // Ad- and stream-heavy pages may never fire "load": DOMContentLoaded is enough, then wait for
     // load only up to loadCapMs.
     await domP;
-    await Promise.race([loadP, sleep(loadCapMs)]);
+    let capTimer;
+    await Promise.race([loadP, new Promise((res) => { capTimer = setTimeout(res, loadCapMs); })]);
+    clearTimeout(capTimer);
     await sleep(settleMs);
+    if (status !== null && status >= 400) warn(`The page answered with an error (HTTP ${status}), so the screenshot may show an error page, not the real content. Check the link.`);
     const ev = async (expression) => {
       const r = await page.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
@@ -241,7 +254,7 @@ export async function takeShot({ url, out, what, author, index = 0, width = 430,
     if (!sel) {
       const h = await ev('(() => { const b = document.body ? Math.ceil(document.body.getBoundingClientRect().bottom + window.scrollY) : 0; return b >= 100 ? b : Math.ceil(document.documentElement.scrollHeight); })()');
       const height = Math.min(h, MAX_PAGE_HEIGHT);
-      if (h > MAX_PAGE_HEIGHT) warn(`The page is ${h} pixels tall, so I only captured the top ${MAX_PAGE_HEIGHT}.`);
+      if (h > MAX_PAGE_HEIGHT) warn(`The page is ${h} pixels tall, so I only captured the top ${MAX_PAGE_HEIGHT} (plenty for a receipt).`);
       clip = { x: 0, y: 0, width, height, scale: 1 };
     } else {
       // Posts and comments render late: look for the element for a few seconds.
@@ -276,6 +289,9 @@ export async function takeShot({ url, out, what, author, index = 0, width = 430,
     return await Promise.race([work, deadlineP]);
   } catch (e) {
     if (e instanceof ShotError) throw e;
+    if (/browser closed|target crashed|session closed|Inspected target/i.test(String(e.message))) {
+      throw new ShotError('The page was too heavy to capture. Try --what post, or screenshot it on your phone.');
+    }
     throw new ShotError(`The screenshot failed: ${e.message}`);
   } finally {
     clearTimeout(timer);

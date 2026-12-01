@@ -129,7 +129,45 @@ test('set: refuses a bad value, an unknown key and the shipped example brand', (
   assert.match(bad.stderr, /muted|keep/);
   assert.equal(readFileSync(join(d, 'brand.json'), 'utf8'), before);
   assert.equal(elmo(['brand', 'set', 'colors.ink', '#000000'], env).status, 1);
-  const ex = elmo(['brand', 'set', 'reel.proofLabel', 'Proof', '--brand', 'digital-elmo'], env);
-  assert.equal(ex.status, 1);
-  assert.match(ex.stderr, /example brand/);
+  // a bad value on a shipped brand leaves no copy behind
+  assert.equal(elmo(['brand', 'set', 'reel.clipSound', 'loud', '--brand', 'digital-elmo'], env).status, 1);
+  assert.equal(existsSync(join(home, 'brands', 'digital-elmo')), false);
+});
+
+test('set: shipped active brand is copied into ELMO_HOME, then saved there; later saves hit the copy; repo untouched', () => {
+  const home = tmpdir(); // temp ELMO_HOME: never the real ~/.elmo-edit
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ activeBrand: 'digital-elmo' }));
+  const env = { ELMO_HOME: home };
+  const repoFile = join(ROOT, 'brands', 'digital-elmo', 'brand.json');
+  const repoBefore = readFileSync(repoFile, 'utf8');
+  const r1 = elmo(['brand', 'set', 'reel.proofLabel', 'Proof'], env);
+  assert.equal(r1.status, 0, r1.stderr);
+  assert.match(r1.stdout, /now lives in your own folder/);
+  const copy = join(home, 'brands', 'digital-elmo');
+  assert.ok(existsSync(join(copy, 'brand.json')));
+  assert.equal(JSON.parse(readFileSync(join(copy, 'brand.json'), 'utf8')).reel.proofLabel, 'Proof');
+  // second save writes the copy and does not announce a copy again
+  const r2 = elmo(['brand', 'set', 'reel.clipSound', 'keep'], env);
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.doesNotMatch(r2.stdout, /now lives/);
+  const saved = JSON.parse(readFileSync(join(copy, 'brand.json'), 'utf8'));
+  assert.deepEqual(saved.reel, { proofLabel: 'Proof', clipSound: 'keep' });
+  assert.equal(readFileSync(repoFile, 'utf8'), repoBefore, 'shipped brand file unchanged');
+  // brand get reads from the brand the kit resolves (the copy now)
+  assert.equal(elmo(['brand', 'get', 'reel.proofLabel'], env).stdout.trim(), 'Proof');
+  assert.equal(elmo(['brand', 'get', 'reel.nothing'], env).stdout.trim(), '');
+});
+
+test('get: reads the shipped brand when nothing is copied yet; refuses to write through a symlink into the repo', async () => {
+  const { symlinkSync } = await import('node:fs');
+  const home = tmpdir();
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ activeBrand: 'digital-elmo' }));
+  const env = { ELMO_HOME: home };
+  assert.equal(elmo(['brand', 'get', 'reel.proofLabel'], env).status, 0);
+  const link = join(home, 'link');
+  symlinkSync(join(ROOT, 'brands', 'digital-elmo'), link);
+  const repoBefore = readFileSync(join(ROOT, 'brands', 'digital-elmo', 'brand.json'), 'utf8');
+  const r = elmo(['brand', 'set', 'reel.proofLabel', 'Sneaky', '--brand', link], env);
+  assert.equal(readFileSync(join(ROOT, 'brands', 'digital-elmo', 'brand.json'), 'utf8'), repoBefore);
+  assert.equal(r.status, 0, r.stderr); // symlinked shipped brand is copied, not written through
 });

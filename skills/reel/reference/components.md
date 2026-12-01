@@ -235,7 +235,7 @@ panel, with a label chip above it and a credit line below it. Always split scree
 props: label (chip word, default "Receipts"; the reel skill passes the person's saved word),
 sound (true = the encode keeps the clip's own sound and ducks the voice; default false; the video in this
 graphics pass is muted either way), fit ("cover" = fill the window, default | "contain" = whole frame,
-letterboxed in the brand panel colour), y (top of the whole group; default centred in the panel).
+letterboxed in the brand primary colour, --primary), y (top of the whole group; default centred in the panel).
 item-level: broll (the clip, required), credit (required: who posted it and when, shown as written),
 brollStart (s into the clip). A clip shorter than the item holds its last frame; a longer one is trimmed.
 ```
