@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir, makeClip } from './helpers/fixtures.mjs';
 import { build } from '../kit/graphics/build.mjs';
 import { COMPONENTS } from '../kit/graphics/components/index.mjs';
-import { proofBox } from '../kit/graphics/components/proofclip.mjs';
+import { proofBox, cropPlacement } from '../kit/graphics/components/proofclip.mjs';
 import { captionY } from '../kit/graphics/engine/captions.mjs';
 import { splitSpans } from '../kit/tools/lib/filtergraph.mjs';
 
@@ -49,23 +49,70 @@ test('proofBox: the largest 16:9 window that fits', () => {
 });
 
 for (const panelH of [840, 500]) {
-  test(`the window, chip and credit fit inside the panel (panelH ${panelH})`, async () => {
+  test(`the label line sits under Instagram's top bar and the window fits below it inside the panel (panelH ${panelH})`, async () => {
     const r = await buildItems([pc()], panelH === 840 ? {} : { split: { panelH } });
     assert.deepEqual(r.errors, []);
-    const num = (re) => Number(r.html.match(re)[1]);
-    const chipTop = num(/class="pc-chip" style="top:(\d+)px/);
+    const line = r.html.match(/class="pc-line" style="top:(\d+)px;left:(\d+)px;height:(\d+)px/);
     const win = r.html.match(/class="pc-win pc-cover" style="top:(\d+)px;left:(\d+)px;width:(\d+)px;height:(\d+)px"/);
-    const credTop = num(/class="pc-credit" style="top:(\d+)px/);
-    assert.ok(win, 'window box');
+    assert.ok(line && win, 'label line and window');
+    const [lineTop, lineLeft, lineH] = line.slice(1).map(Number);
     const [top, left, w, h] = win.slice(1).map(Number);
-    assert.ok(chipTop >= 40 - 1, `chip below the top margin (${chipTop})`);
-    assert.ok(credTop + 46 <= panelH - 40, `credit ends inside the panel margin (${credTop})`);
-    assert.ok(top + h + 12 <= credTop, 'credit under the window');
+    assert.equal(lineTop, 150, 'label line starts at the top-bar line');
+    assert.equal(lineLeft, left, 'label line lines up with the window');
+    assert.ok(top >= lineTop + lineH + 22, 'window under the label line');
+    assert.ok(top + h + 12 + 14 <= panelH - 34 + 1, `window ends above the seam (${top + h})`);
     assert.ok(left >= 0 && left + w + 12 + 14 <= 1080, 'window inside the canvas');
     assert.ok(Math.abs(w / h - 16 / 9) < 0.02, '16:9');
+    if (panelH === 840) assert.ok(w >= 950, `window uses most of the width (${w})`);
     assert.match(r.html, new RegExp(`<div class="sp-panel" style="height:${panelH}px">`));
   });
 }
+
+test('the credit sits in the label line on a solid ink strip (readable on any panel colour)', async () => {
+  const r = await buildItems([pc()]);
+  assert.match(r.html, /class="pc-line"[^>]*><span class="pc-chip">Receipts<\/span><span class="pc-credit">@someone on X · 24 Nov 2026<\/span><\/div>/);
+  assert.match(r.html, /\.pc-line\s*\{[^}]*background:\s*var\(--ink\)/);
+});
+
+test('brollCrop: the window takes the box shape and the video is placed so the box fills it', async () => {
+  const r = await buildItems([pc({}, { brollCrop: [640, 360, 320, 240] })]);
+  assert.deepEqual(r.errors, []);
+  const [w, h] = r.html.match(/class="pc-win pc-cover" style="top:\d+px;left:\d+px;width:(\d+)px;height:(\d+)px"/).slice(1).map(Number);
+  assert.ok(Math.abs(w / h - 320 / 240) < 0.02, `window has the crop's shape (${w}x${h})`);
+  const v = r.html.match(/<video[^>]*id="it0-v"[^>]*style="([^"]*)"/)[1];
+  const n = (k) => Number(v.match(new RegExp(`${k}:(-?[\\d.]+)px`))[1]);
+  // clip is 1280x720; scale = w / 320, so the box's left edge (640 px) lands on the window's left edge
+  const k = w / 320;
+  assert.ok(Math.abs(n('width') - 1280 * k) < 1, 'video scaled by the crop');
+  assert.ok(Math.abs(n('left') + 640 * k) < 1 && Math.abs(n('top') + 360 * k) < 1, 'crop box at the window corner');
+  const bad = await buildItems([pc({}, { brollCrop: [0, 0, 0, 10] })]);
+  assert.match(bad.errors.join(), /"brollCrop"/);
+});
+
+test('cropPlacement keeps the frame covered and centres the box', () => {
+  const c = cropPlacement({ winW: 880, winH: 592, srcW: 1920, srcH: 1080, crop: [1400, 730, 520, 350] });
+  assert.ok(c.left <= 0 && c.left + c.width >= 880 - 1e-6 && c.top <= 0 && c.top + c.height >= 592 - 1e-6);
+  assert.ok(Math.abs(c.left + 1400 * (880 / 520)) < 1);
+});
+
+test('segments: several parts of one clip play back to back in one window that stays up (no exit at the join)', async () => {
+  const r = await buildItems([pc({}, { start: 0.5, end: 3, segments: [[0, 1.5], [2, 3]] })]);
+  assert.deepEqual(r.errors, []);
+  const vids = [...r.html.matchAll(/<video id="(it0-v\d*)"[^>]*data-start="([\d.]+)" data-duration="([\d.]+)"(?: data-media-start="([\d.]+)")? data-track-index="(\d+)"/g)];
+  assert.equal(vids.length, 2);
+  assert.deepEqual(vids.map((m) => [m[1], Number(m[2]), Number(m[3]), Number(m[4] ?? 0), Number(m[5])]), [['it0-v', 0.5, 1.5, 0, 20], ['it0-v1', 2, 1, 2, 20]]);
+  // one window, one entry and one exit for the whole item
+  assert.equal((r.html.match(/class="pc-win/g) ?? []).length, 1);
+  assert.equal((r.html.match(/tl\.exit\("#it0 \.pc-line, #it0 \.pc-win"/g) ?? []).length, 1);
+  assert.match(r.html, /tl\.exit\("#it0 \.pc-line, #it0 \.pc-win", \{[^}]*\}, 2\.8/);
+});
+
+test('segments are checked: pairs, no brollStart with them, and they must add up to the item length', async () => {
+  assert.match((await buildItems([pc({}, { segments: [[2, 1]] })])).errors.join(), /part 1 must start/);
+  assert.match((await buildItems([pc({}, { segments: [[0, 2]], brollStart: 1 })])).errors.join(), /either "brollStart" or "segments"/);
+  assert.match((await buildItems([pc({}, { segments: [[0, 1]] })])).errors.join(), /add up to 1\.00s but the item lasts 2\.00s; set "end" to 2\.00/);
+  assert.match((await buildItems([pc({}, { start: 0, end: 3, segments: [[0, 1], [2.5, 4.5]] })])).errors.join(), /part 2 ends at 4\.5s but b-roll/);
+});
 
 test('label (default and custom), credit text and a muted video appear in the HTML; contain letterboxes', async () => {
   const d = await buildItems([pc()]);

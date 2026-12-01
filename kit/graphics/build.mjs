@@ -23,6 +23,7 @@ import { stageMedia, stageItems, stageAssets } from './engine/media.mjs';
 import { probe } from '../tools/lib/ffmpeg.mjs';
 import { esc, jsLiteral, makeIcons, placeholderBox, mediaHtml, wrapItem, renderPage, instantWrap } from './engine/html.mjs';
 import { colorVar } from './engine/colors.mjs';
+import { keepCaseList, caseHtml } from './engine/keepcase.mjs';
 import { isSplit, panelHeight, panelParts, placeInPanel } from './engine/split.mjs';
 import { COMPONENTS } from './components/index.mjs';
 import { LF_FIT_JS } from './components/landscape/look.mjs';
@@ -78,13 +79,14 @@ async function background(bg, opts, q, duration) {
 // base.css, then each shared style pack a used component names (`pack`, loaded once), the split panel
 // styles (any split item, or igpost), then the per-component stylesheets. `sunset` (a split item with
 // panel "sunset") loads the accent pack for its palette.
-export function componentCss(used, { split = false, sunset = false } = {}) {
+export function componentCss(used, { split = false, sunset = false, splitReceipt = false } = {}) {
   const parts = [readFileSync(join(HERE, 'styles', 'base.css'), 'utf8')];
   // Landscape (lf-*) cards share one stylesheet, authored on the 1920 grid.
   if (used.some((name) => COMPONENTS[name]?.orientation === 'landscape')) parts.push(readFileSync(join(HERE, 'styles', 'landscape.css'), 'utf8'));
   const packs = [...new Set([...used.map((name) => COMPONENTS[name]?.pack), sunset ? 'accent' : null].filter(Boolean))];
   for (const pack of packs) parts.push(readFileSync(join(HERE, 'styles', 'packs', `${pack}.css`), 'utf8'));
   if (split || used.includes('igpost')) parts.push(readFileSync(join(HERE, 'styles', 'split.css'), 'utf8'));
+  if (splitReceipt) parts.push(readFileSync(join(HERE, 'styles', 'split-receipt.css'), 'utf8'));
   for (const name of used) {
     const f = join(HERE, 'styles', 'components', `${name}.css`);
     if (existsSync(f)) parts.push(readFileSync(f, 'utf8'));
@@ -104,7 +106,9 @@ export function engineContext(T, brand) {
   const landscape = T.orientation === 'landscape';
   const { K, u, q } = makeScale({ width: W, fps: T.fps, orientation: T.orientation });
   const titleSafe = landscape ? T.zones.titleSafe : null;
+  const keepCase = keepCaseList(T, brand);
   return {
+    keepCase, kc: (text) => caseHtml(text, keepCase, esc),
     K, u, q, T, brand, W, H,
     SAFE_L: landscape ? titleSafe.x : u(safeLeft(brand)),
     SAFE_W: landscape ? titleSafe.w : u(brand.layout.safeWidth),
@@ -120,7 +124,9 @@ export function engineContext(T, brand) {
 // snapshot each layer on its own and measure it. `instantAll` draws every item fully on frame 0
 // (entry tweens become end-state sets at 0; endless loops are kept): carousel cover slides. `noExit` drops every
 // tl.exit tween so items stay to the last frame (carousel slides). `noPanels` leaves out the engine split panels (proof measures each card on its own).
-export async function build({ timeline, words, brand: brandArg, bg, out, only, captionsOnly, noCaptions, instantAll, noExit, noPanels }) {
+// Build warnings ("  ! item 3 (receipt): ...") are printed unless `quiet`, and always returned as `warnings`, so a
+// tool that builds the same timeline more than once prints them once.
+export async function build({ timeline, words, brand: brandArg, bg, out, only, captionsOnly, noCaptions, instantAll, noExit, noPanels, quiet = false }) {
   const timelinePath = resolve(timeline);
   const tlDir = dirname(timelinePath);
   const raw = readJson(timelinePath, 'timeline');
@@ -155,24 +161,34 @@ export async function build({ timeline, words, brand: brandArg, bg, out, only, c
   for (const src of assets.keys()) {
     try { const { width, height } = await probe(resolve(tlDir, src)); sizes.set(src, { width, height }); } catch { /* size stays unknown */ }
   }
+  // Clip sizes for items that crop their b-roll (proofclip brollCrop): the crop is placed in the clip's own pixels.
+  const brollSizes = new Map();
+  for (const it of drawn) {
+    if (!it.broll || !Array.isArray(it.brollCrop)) continue;
+    try { const { width, height } = await probe(resolve(tlDir, it.broll)); brollSizes.set(it.idx, { width, height }); } catch { /* size stays unknown */ }
+  }
   const bgParts = await background(BG, stageOpts, q, T.duration);
 
   const htmlParts = [];
   const jsParts = [];
+  const warnings = [];
+  const warn = (w) => { warnings.push(w); if (!quiet) console.warn(`  ! ${w}`); };
   const panelH = panelHeight(T, K);
   const panelHtml = []; // every split panel goes before every card, so a later panel never covers an earlier card
   let anySplit = false;
   let anySunset = false;
+  let anySplitReceipt = false;
   for (const it of drawn) {
     const comp = COMPONENTS[it.component];
     const item = { ...it, props: { ...comp.defaults, ...(it.props ?? {}) } };
     if (isSplit(item)) {
       anySplit = true;
+      if (it.component === 'receipt') anySplitReceipt = true;
       if (item.props.panel === 'sunset') anySunset = true;
       if (!comp.ownsSplitPanel) {
-        const placed = placeInPanel(item, comp, { ...base, panelH, asset: (src) => assets.get(src), assetSize: (src) => sizes.get(src) });
+        const placed = placeInPanel(item, comp, { ...base, panelH, asset: (src) => assets.get(src), assetSize: (src) => sizes.get(src), brollSize: brollSizes.get(it.idx) });
         item.props = placed.props;
-        for (const w of placed.warnings) console.warn(`  ! ${w}`);
+        for (const w of placed.warnings) warn(w);
         if (!noPanels) {
           const pp = panelParts(item, { q, u, panelH });
           panelHtml.push(pp.html);
@@ -186,14 +202,15 @@ export async function build({ timeline, words, brand: brandArg, bg, out, only, c
       idx: it.idx,
       id: `it${it.idx}`,
       sel: `#it${it.idx}`,
-      media: () => mediaHtml(item, media, q),
+      media: (opts) => mediaHtml(item, media, q, opts),
+      brollSize: () => brollSizes.get(it.idx),
       credit: () => (item.credit ? `<div class="credit">${esc(item.credit)}</div>` : ''),
       placeholder: placeholderBox,
       asset: (src) => assets.get(src),
       assetSize: (src) => sizes.get(src),
     };
-    const { html, js, warnings } = comp.render(item, ctx);
-    for (const w of warnings ?? []) console.warn(`  ! ${w}`);
+    const { html, js, warnings: itemWarnings } = comp.render(item, ctx);
+    for (const w of itemWarnings ?? []) warn(w);
     // Only a wrapper whose component actually placed the timed <video> gives up its own timing.
     const ownsVideo = media?.kind === 'video' && html.includes(`id="it${it.idx}-v"`);
     htmlParts.push(wrapItem(item, comp.track, html, { ownsVideo, q }));
@@ -205,18 +222,18 @@ export async function build({ timeline, words, brand: brandArg, bg, out, only, c
   if (drawn.some((it) => COMPONENTS[it.component]?.orientation === 'landscape')) jsParts.unshift(LF_FIT_JS);
   const wordList = wordsPath ? wordsFrom(readJson(wordsPath, 'words')) : [];
   const noCaps = only != null || noCaptions;
-  const caps = noCaps ? { html: '', js: '' } : buildCaptions(wordList, T, { q, u, esc });
+  const caps = noCaps ? { html: '', js: '' } : buildCaptions(wordList, T, { q, u, esc, kc: base.kc });
   if (caps.html) htmlParts.push(caps.html);
   if (caps.js) jsParts.push(caps.js);
 
   const used = [...new Set(drawn.map((it) => it.component))];
-  const css = `${brandCss(brand, { K, orientation: T.orientation, titleSafe: base.titleSafe })}${scaleCss(componentCss(used, { split: anySplit, sunset: anySunset }), u)}`;
+  const css = `${brandCss(brand, { K, orientation: T.orientation, titleSafe: base.titleSafe })}${scaleCss(componentCss(used, { split: anySplit, sunset: anySunset, splitReceipt: anySplitReceipt }), u)}`;
   const page = renderPage({
     W, H, fps: T.fps, duration: q(T.duration), css, background: bgParts,
     body: htmlParts.join('\n'), js: jsParts.join('\n'), source: basename(timelinePath), noExit,
   });
   writeFileSync(outPath, page);
-  return { errors: [], outPath, summary: `${W}x${H} (x${K.toFixed(4)}), ${drawn.length} items, ${caps.html ? caps.html.split('\n').length : 0} caption chunks, ${T.duration}s, bg=${BG}` };
+  return { errors: [], warnings, outPath, summary: `${W}x${H} (x${K.toFixed(4)}), ${drawn.length} items, ${caps.html ? caps.html.split('\n').length : 0} caption chunks, ${T.duration}s, bg=${BG}` };
 }
 
 async function main(argv) {

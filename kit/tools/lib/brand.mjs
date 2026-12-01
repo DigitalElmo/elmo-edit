@@ -34,7 +34,7 @@ export const DEFAULT_BRAND = {
     captionY: 1250,
     splitCaptionY: 868,
   },
-  captions: { maxWords: 3, maxChars: 18, gap: 0.4, case: 'upper' },
+  captions: { maxWords: 3, maxChars: 18, gap: 0.4, case: 'upper', keepCase: [] },
   endcard: { verb: 'COMMENT', sub: '' },
   reel: { proofLabel: 'Receipts', clipSound: 'muted' },
 };

@@ -16,6 +16,7 @@ are removed), the same clock as `cut/words.json` after `cut render`. Paths are r
 | `zones` | Optional `{ "top", "lower", "center" }` default card y positions in canvas px (defaults come from the brand). |
 | `captions` | Optional caption settings, see below. |
 | `split` | Optional split-screen settings, see below. Only used while an item has `"split": true` (or for `band` layouts). |
+| `keepCase` | Optional list of words that keep their own casing when the captions and hook are uppercase, e.g. `["TikTok", "OpenAI"]`. A plural `s` after a number (`PS5s`, `90s`) and `iPhone`, `iPad`, `iOS`, `macOS`, `eBay` are kept without listing them; the brand can add its own in `captions.keepCase`. |
 | `ending` | Optional `{ "freeze": s, "grey": true, "at": s }`: hold the last frame for `freeze` seconds; `grey` drains it to grey from `at` (default `duration - freeze`). Add `freeze` to `duration`. |
 | `mirror` | Optional `true`: flip the footage left to right (the graphics are not flipped). |
 | `blur` | Optional privacy blur boxes on the footage: `[{ "start", "end", "x", "y", "w", "h" }]` in canvas px. |
@@ -40,9 +41,11 @@ fills what is missing. `zones` move the captions for a time range (explicit zone
 For `narrow` and `full`, every item with `"split": true` turns the split on for its time range: the kit draws an opaque brand
 panel `panelH` tall across the top under the item (`"panel": "sunset"` in the item's props uses the accent palette instead),
 the encode puts the footage below it, the captions move to `captions.splitY` (the seam) and the face check allows that item.
-Leave `y` out on split items: the card is centred in the panel (receipt and beat know their height; a receipt's
-`imageHeight` is shrunk to fit, with a warning). An explicit `y` that runs past the panel prints a warning. `igpost` draws its
-own panel.
+Leave `y` out on split items. The top 150 px of the panel (1080 grid) stay clear, because Instagram draws its name and
+buttons there. A `receipt` or `proofclip` puts one label line at 150 to 194 (the label word in a chip, then the source or
+credit) and the screenshots or clip below it, from 216 down to 34 px above the seam, up to 1000 px wide. Other cards are
+centred below the top bar (beat knows its height). An explicit `y` that runs past the panel prints a warning, and proof
+warns about any split card that reaches into the top bar. `igpost` draws its own panel.
 
 ## Items
 
@@ -52,6 +55,8 @@ own panel.
 |---|---|
 | `broll` | Clip or image path for components that take b-roll (`beat`: a 16:9 window; `cutaway`: full screen, required). A clip must be at least `end - start + brollStart` long. |
 | `brollStart` | Seconds into the b-roll clip where playback starts. |
+| `brollCrop` | `proofclip`: `[x, y, w, h]` box in the clip's own pixels that fills the window (a webcam in the corner of a screen recording). The window takes the box's shape. |
+| `segments` | `proofclip`: `[[from, to], ...]` parts of the same clip (clip seconds) played back to back in one window that stays up. They must add up to `end - start`; use instead of `brollStart`. |
 | `credit` | Credit chip text shown with the b-roll, e.g. `"CLIP: @someone"`. |
 | `hideCaptions` | `true` hides captions while this item is up (full-screen cutaways). Split items do not need it. |
 

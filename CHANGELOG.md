@@ -11,6 +11,16 @@ Better proof in reels.
   Instagram and TikTok are refused with a plain message; screenshot those on your phone.
 - The reel skill asks the proof panel word and the clip-sound choice while you make the reel, offers your last answer first
   and saves it in your brand (`brand set reel.proofLabel` / `reel.clipSound`).
+- Split-screen receipts and proof clips use the whole panel under Instagram's top bar: one label line (your word in a chip,
+  then the source or credit, on a solid strip) and the proof below it, up to 1000 px wide. Proof warns about any split card
+  that reaches into the top bar. Full-screen receipts look the same as before.
+- Proof clips: `brollCrop` fills the window with one corner of a clip (a webcam in a screen recording) and `segments` plays
+  several parts of one clip back to back in one window, with no blink between them.
+- Captions and hooks keep `PS5s`, `90s` and `iPhone` in their own case; add more words with `keepCase`.
+- `new --out <folder>` makes the reel folder somewhere other than next to the clip.
+- `encode --draft` writes `<TITLE> - DRAFT.mp4`, so a draft can never replace the FINAL.
+- `brand use digital-elmo` now also silences the example-brand notice in reels made before it.
+- `shot --help` works; the long-page note says it kept the top of the page. Build warnings print once, not twice.
 
 ## 0.2.0 (1 Dec 2026)
 

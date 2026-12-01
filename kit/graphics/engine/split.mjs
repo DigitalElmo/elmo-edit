@@ -10,6 +10,24 @@
 // others get a top margin. An explicit y that pushes a card of known height past the panel gives a warning.
 export const PANELS = ['brand', 'sunset'];
 export const PANEL_MARGIN = 40; // design px kept clear above and below a centred card
+// Instagram (and TikTok) draw their header over the top of a reel: keep the top 150 design px of the panel clear.
+// Receipts and proof clips use the whole panel below that like a hand-built receipts panel: a label line at
+// 150-194, then the proof from 216 down to 34 px above the seam, up to 1000 px wide (40 px each side).
+export const TOP_SAFE = 150;
+export const SPLIT_LINE_H = 44;
+export const SPLIT_GAP = 22;
+export const SPLIT_BOTTOM = 34;
+export const SPLIT_SIDE = 40;
+
+// The receipts frame inside a split panel, in canvas px: label line top/height, proof area top/bottom/room, and
+// the widest the proof may be (maxW). u scales design px; W = canvas width.
+export function splitFrame({ u, W, panelH }) {
+  const lineTop = u(TOP_SAFE);
+  const lineH = u(SPLIT_LINE_H);
+  const top = lineTop + lineH + u(SPLIT_GAP);
+  const bottom = panelH - u(SPLIT_BOTTOM);
+  return { lineTop, lineH, gap: u(SPLIT_GAP), top, bottom, room: Math.max(0, bottom - top), maxW: W - 2 * u(SPLIT_SIDE) };
+}
 const PANEL_TRACK = 500; // panel clip tracks: 500 + item index (b-roll videos use 20 + index)
 
 // Components that are always split screen (the timeline item does not have to say props.split). One test
@@ -35,12 +53,16 @@ export function panelParts(item, { q, u, panelH }) {
 }
 
 // Props for a split item after placement, plus warnings. ctx: {u, panelH, ...component ctx}.
+// A component's splitLayout may return `top` (canvas px) to place its group itself (receipts, proof clips: the
+// label line at TOP_SAFE). Other cards are centred below TOP_SAFE when they fit there, else in the whole panel.
 export function placeInPanel(item, comp, ctx) {
   const { u, panelH } = ctx;
   const label = `item ${item.idx} (${item.component})`;
   const margin = u(PANEL_MARGIN);
+  const safeTop = Math.max(margin, u(TOP_SAFE));
   const explicitY = item.props.y != null;
-  const lay = typeof comp.splitLayout === 'function' ? comp.splitLayout(item.props, { ...ctx, item, room: panelH - 2 * margin, explicitY }) : null;
+  const frame = splitFrame({ u, W: ctx.W, panelH });
+  const lay = typeof comp.splitLayout === 'function' ? comp.splitLayout(item.props, { ...ctx, item, room: panelH - 2 * margin, frame, explicitY }) : null;
   const props = { ...item.props, ...(lay?.props ?? {}) };
   const warnings = (lay?.warnings ?? []).map((w) => `${label}: ${w}`);
   const offset = lay?.offset ?? 0;
@@ -48,7 +70,9 @@ export function placeInPanel(item, comp, ctx) {
     warnings.push(`${label}: the card (about ${Math.round(lay.height)} px tall) is taller than the split panel (${Math.round(panelH)} px) allows; shorten its text or raise split.panelH`);
   }
   if (!explicitY) {
-    props.y = (lay?.height != null ? Math.max(margin, Math.round((panelH - lay.height) / 2)) : margin) + offset;
+    if (lay?.top != null) props.y = lay.top + offset;
+    else if (lay?.height != null && lay.height <= panelH - safeTop - margin) props.y = safeTop + Math.round((panelH - safeTop - margin - lay.height) / 2) + offset;
+    else props.y = (lay?.height != null ? Math.max(margin, Math.round((panelH - lay.height) / 2)) : safeTop) + offset;
   } else if (lay?.height != null && Number(props.y) - offset + lay.height > panelH) {
     warnings.push(`${label}: y ${props.y} + card height ${Math.round(lay.height)} runs past the split panel (${Math.round(panelH)} px); remove y to centre it in the panel`);
   }

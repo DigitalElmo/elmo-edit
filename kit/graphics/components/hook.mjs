@@ -29,7 +29,8 @@ export default {
       if (p.tag) js.push(`tl.fromTo("${sel} .hook-tag", {opacity:0, scale:0.6, rotation:-14}, {opacity:1, scale:1, rotation:-4, duration:0.26, ease:"back.out(2.4)"}, ${q(start + 0.2)});`);
     }
     js.push(`tl.exit("${sel} .hook-wrap", {opacity:0, y:${u(-24)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
-    const line = (cls, text) => `<div class="hook-l ${cls}" style="font-size:${size}px">${esc(text)}</div>`;
+    // Hook copy is uppercase (hook.css); kc keeps words like "PS5s" in their own case.
+    const line = (cls, text) => `<div class="hook-l ${cls}" style="font-size:${size}px">${ctx.kc ? ctx.kc(text) : esc(text)}</div>`;
     const tag = p.tag ? `<div class="hook-tag sticker-sm${instant ? ' is-static' : ''}">${esc(p.tag)}</div>` : '';
     const html = `<div class="hook-wrap" style="top:${y}px">
   <div class="hook">

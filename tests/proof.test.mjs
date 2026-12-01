@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from './helpers/fixtures.mjs';
 import { syntheticImage, bbox } from '../kit/tools/lib/image.mjs';
 import {
-  CENTRED, needsSymmetry, checkSymmetry, checkFace, checkCaptionCollision, checkFrame0,
+  CENTRED, needsSymmetry, checkSymmetry, checkFace, checkTopBar, checkCaptionCollision, checkFrame0,
   checkMediaLengths, captionBoxFromSnapshot, cutToSourceTime,
 } from '../kit/tools/lib/checks.mjs';
 import { parseArgs } from '../kit/graphics/engine/args.mjs';
@@ -135,4 +135,17 @@ test('build --only renders one item and no captions; --captions-only renders onl
   const bad = buildTo(join(tmpdir(), 'bad'), tl, ['--only', '7']);
   assert.equal(bad.r.status, 1);
   assert.match(bad.r.stderr, /no item 7/);
+});
+
+test('checkTopBar: a split card reaching into the top 150 px (Instagram header) is a warning, not a failure', () => {
+  const W = 1080;
+  const high = checkTopBar({ x0: 40, y0: 60, x1: 1040, y1: 700 }, W, { split: true });
+  assert.equal(high.ok, false);
+  assert.equal(high.warn, true);
+  assert.match(high.message, /Instagram/);
+  assert.equal(checkTopBar({ x0: 40, y0: 150, x1: 1040, y1: 700 }, W, { split: true }).ok, true);
+  assert.equal(checkTopBar({ x0: 40, y0: 60, x1: 1040, y1: 700 }, W, { split: false }).ok, true);
+  // scales with the canvas: 300 px on a 2160-wide reel
+  assert.equal(checkTopBar({ x0: 0, y0: 200, x1: 10, y1: 900 }, 2160, { split: true }).ok, false);
+  assert.equal(checkTopBar({ x0: 0, y0: 300, x1: 10, y1: 900 }, 2160, { split: true }).ok, true);
 });

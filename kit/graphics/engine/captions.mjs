@@ -52,7 +52,8 @@ export function captionY(t, T) {
 }
 
 // ctx: {q, u, esc, fps}. Returns {html, js}; js uses CAP_ON / CAP_OFF read from brand CSS vars.
-export function buildCaptions(words, T, { q, u, esc }) {
+// kc (optional): text -> escaped HTML with keep-case words wrapped (engine/keepcase.mjs), used when case is upper.
+export function buildCaptions(words, T, { q, u, esc, kc }) {
   const c = T.captions;
   if (!c.enabled || !words.length) return { html: '', js: '' };
   const hide = T.items.filter((it) => it.hideCaptions).map((it) => [it.start, it.end]);
@@ -75,7 +76,8 @@ export function buildCaptions(words, T, { q, u, esc }) {
       js.push(`tl.set("#${id}-w${wi}", {color:CAP_ON}, ${on});`);
       if (off < e) js.push(`tl.set("#${id}-w${wi}", {color:CAP_OFF}, ${off});`);
     });
-    const spans = ch.words.map((w, wi) => `<span id="${id}-w${wi}" class="cw">${esc(w.w)}</span>`).join(' ');
+    const text = (w) => (caseCls && kc ? kc(w) : esc(w));
+    const spans = ch.words.map((w, wi) => `<span id="${id}-w${wi}" class="cw">${text(w.w)}</span>`).join(' ');
     html.push(`<div id="${id}" class="clip cap${caseCls}" data-start="${s}" data-duration="${q(e - s)}" data-track-index="1" style="top:${y}px;font-size:${u(size)}px"><div class="cap-line">${spans}</div></div>`);
   });
   return { html: html.join('\n'), js: js.length > 1 ? js.join('\n') : '' };

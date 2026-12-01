@@ -42,7 +42,7 @@ Each new reel copies the brand into its own folder (`<reel>/brand/`), so changin
 | `layout.splitCaptionY` | Caption row during a split screen (the seam). | `868` |
 | `layout.cardZone` | `{ "top", "lower", "center" }` default card rows (1080 grid). `top` must sit above the face. | `220 / 1450 / 220` |
 | `layout.safeWidth`, `layout.shadow` | Card width and shadow offset (1080 grid); keep the defaults unless cards must be narrower. | `884`, `14` |
-| `captions` | `{ "maxWords": 3, "maxChars": 18, "gap": 0.4, "case": "upper" }`: words per chunk, characters per chunk, pause that starts a new chunk, `upper` or anything else for as-spoken. | as shown |
+| `captions` | `{ "maxWords": 3, "maxChars": 18, "gap": 0.4, "case": "upper", "keepCase": [] }`: words per chunk, characters per chunk, pause that starts a new chunk, `upper` or anything else for as-spoken, and words that keep their own casing in uppercase captions and hooks (e.g. `["TikTok"]`; `PS5s`, `90s`, `iPhone` are kept already). | as shown |
 | `endcard` | `{ "verb": "COMMENT", "sub": "" }`: the end card reads VERB "KEYWORD", then the sub-line. | as shown |
 | `wordFixes` | `{ "misheard words": "Right Words" }` applied to every transcript (brand names, slang). | none |
 

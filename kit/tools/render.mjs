@@ -92,7 +92,7 @@ export async function render(mode, { project = 'graphics', timeline, words, bran
       if (sample) rmSync(sample.file, { force: true });
       // Leave index.html on the key-colour build so Studio preview shows the normal state.
       if (mode !== 'key') {
-        try { await build({ timeline: resolve(timeline ?? join(dir, 'timeline.json')), words, brand, bg: 'key', out: index }); } catch { /* preview only */ }
+        try { await build({ timeline: resolve(timeline ?? join(dir, 'timeline.json')), words, brand, bg: 'key', out: index, quiet: true }); } catch { /* preview only */ }
       }
     }
   });

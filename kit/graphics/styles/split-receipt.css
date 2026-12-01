@@ -1,0 +1,13 @@
+/* Receipt in a split panel (receipt.mjs renderSplit; loaded only when a split receipt is on the page, so other pages are unchanged). */
+/* Label line (chip + source), optional title strip, screenshots as big as the panel allows. */
+.rc-split { position: absolute; transform: translateX(-50%); display: flex; flex-direction: column; align-items: flex-start; }
+.rc-line { display: flex; align-items: center; gap: 16px; padding: 0 18px 0 6px; box-sizing: border-box; background: var(--ink); color: var(--paper);
+  border-radius: 8px; font-family: var(--f-mono); font-weight: 700; font-size: 24px; line-height: 1; letter-spacing: 0.1em; text-transform: uppercase;
+  white-space: nowrap; overflow: hidden; flex: none; }
+.rc-line.rc-plain { padding-left: 18px; }
+.rc-chip { flex: none; background: var(--highlight); color: var(--ink); border-radius: 5px; padding: 7px 12px 6px; letter-spacing: 0.14em; }
+.rc-ltext { overflow: hidden; text-overflow: ellipsis; }
+.rc-title { display: flex; align-items: center; padding: 0 18px; box-sizing: border-box; background: var(--ink); color: var(--paper); border-radius: 8px;
+  font-family: var(--f-display); font-weight: 800; font-size: 34px; line-height: 1; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; flex: none; }
+.rc-stack { display: flex; flex-direction: column; align-items: center; justify-content: center; align-self: center; box-sizing: content-box; flex: none; }

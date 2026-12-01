@@ -144,7 +144,15 @@ export async function encode(o) {
     let info;
     try { info = await probeAny(file); } catch { throw new Error(`Cannot keep the sound of ${when}: "${name}" could not be read as a video. Replace the file, or set sound to false for it.`); }
     if (!info.hasAudio) { clipWarnings.push(`Proof clip "${name}" has no sound, so there is nothing to keep (the voice stays at full level there).`); continue; }
-    clipSounds.push({ file, start: Number(it.start), end: Number(it.end), from: Number(it.brollStart ?? 0) });
+    if (Array.isArray(it.segments) && it.segments.length) {
+      // Several parts of the clip back to back: one sound entry per part, at the part's place in the item.
+      let at = Number(it.start);
+      it.segments.forEach(([a, b], k) => {
+        const end = k === it.segments.length - 1 ? Number(it.end) : at + (b - a);
+        clipSounds.push({ file, start: at, end, from: Number(a) });
+        at = end;
+      });
+    } else clipSounds.push({ file, start: Number(it.start), end: Number(it.end), from: Number(it.brollStart ?? 0) });
   }
 
   const cutLen = cutlist.segments.reduce((t, [a, b]) => t + b - a, 0);

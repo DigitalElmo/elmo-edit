@@ -83,6 +83,14 @@ export async function validateMedia(T, COMPONENTS, { baseDir = process.cwd(), pr
     const dur = await seen.get(abs);
     if (dur instanceof Error) { errs.push(`${label}: cannot read b-roll ${it.broll}: ${dur.message}`); continue; }
     if (!Number.isFinite(dur)) { errs.push(`${label}: cannot read duration of ${it.broll}`); continue; }
+    if (Array.isArray(it.segments)) { // each part must be inside the clip
+      it.segments.forEach((sg, k) => {
+        if (!Array.isArray(sg) || sg.length !== 2) return; // validateTimeline already reported it
+        if (Number(sg[0]) >= dur - 1e-3) errs.push(`${label}: segments part ${k + 1} starts at ${Number(sg[0])}s, past the end of b-roll ${it.broll} (${dur.toFixed(2)}s long)`);
+        else if (Number(sg[1]) > dur + 0.05) errs.push(`${label}: segments part ${k + 1} ends at ${Number(sg[1])}s but b-roll ${it.broll} is only ${dur.toFixed(2)}s long`);
+      });
+      continue;
+    }
     if (hold) { // a short clip holds its last frame, but it must have a frame at brollStart
       if (Number(it.brollStart || 0) >= dur - 1e-3) errs.push(`${label}: brollStart ${Number(it.brollStart)}s is past the end of b-roll ${it.broll} (${dur.toFixed(2)}s long)`);
       continue;

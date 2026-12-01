@@ -30,11 +30,23 @@ export const placeholderBox = (label) => `<div class="ph"><span>${esc(label)}</s
 
 // The b-roll element for an item that has been staged (see media.mjs). A <video> owns its
 // own timing, so its wrapper is left untimed (HyperFrames forbids timed video inside timed div).
-export function mediaHtml(item, staged, q) {
+// opts.style: inline style for the video or image (a proof clip's crop placement).
+// opts.segments: [{from, to, at}] = several parts of the clip played back to back, one timed <video> per part on
+// the item's b-roll track (ids it<N>-v, it<N>-v1, ...); the last part runs to the item's end.
+export function mediaHtml(item, staged, q, opts = {}) {
   if (!staged) return placeholderBox('B-ROLL');
-  if (staged.kind === 'image') return `<img src="${esc(staged.rel)}" alt="" />`;
+  const st = opts.style ? ` style="${esc(opts.style)}"` : '';
+  if (staged.kind === 'image') return `<img src="${esc(staged.rel)}" alt=""${st} />`;
+  const video = (id, start, dur, off) => `<video id="${id}" class="clip" src="${esc(staged.rel)}" muted playsinline data-start="${q(start)}" data-duration="${dur}"${off ? ` data-media-start="${off}"` : ''} data-track-index="${20 + item.idx}"${st}></video>`;
+  if (Array.isArray(opts.segments) && opts.segments.length) {
+    return opts.segments.map((s, i) => {
+      const a = item.start + s.at;
+      const b = i === opts.segments.length - 1 ? item.end : item.start + opts.segments[i + 1].at;
+      return video(`it${item.idx}-v${i ? i : ''}`, a, q(q(b) - q(a)), s.from);
+    }).join('');
+  }
   const off = Number(item.brollStart || 0);
-  return `<video id="it${item.idx}-v" class="clip" src="${esc(staged.rel)}" muted playsinline data-start="${q(item.start)}" data-duration="${q(item.end - item.start)}"${off ? ` data-media-start="${off}"` : ''} data-track-index="${20 + item.idx}"></video>`;
+  return video(`it${item.idx}-v`, item.start, q(item.end - item.start), off);
 }
 
 export function wrapItem(item, track, inner, { ownsVideo, q }) {

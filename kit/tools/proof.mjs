@@ -23,7 +23,7 @@ import { run, writeFilterScript } from './lib/ffmpeg.mjs';
 import { hf } from './lib/hf.mjs';
 import { readRgba, bbox } from './lib/image.mjs';
 import {
-  needsSymmetry, checkSymmetry, checkFace, checkCaptionCollision, checkFrame0, checkMediaLengths, cutToSourceTime,
+  needsSymmetry, checkSymmetry, checkFace, checkTopBar, checkCaptionCollision, checkFrame0, checkMediaLengths, cutToSourceTime,
 } from './lib/checks.mjs';
 
 export const USAGE = 'Usage: node proof.mjs --project <reel>/graphics [--source <raw>] [--cutlist <cut/cutlist.json>] [--brand <id|path>] [--keep]';
@@ -53,9 +53,11 @@ async function snapshots(dir, times, outName) {
   return new Map(times.map((t, i) => [t, join(out, files[i])]));
 }
 
+// Every variant builds quietly; the whole-composition build prints its warnings once (main).
 async function buildVariant(base, dir, extra) {
-  const r = await build({ ...base, bg: 'transparent', out: join(dir, 'index.html'), ...extra });
+  const r = await build({ ...base, bg: 'transparent', out: join(dir, 'index.html'), quiet: true, ...extra });
   if (r.errors.length) throw new Error(`build failed:\n- ${r.errors.join('\n- ')}`);
+  return r;
 }
 
 async function contactSheet({ fps, times, itemShots, capShots, source, segments, outFile, workDir }) {
@@ -144,7 +146,8 @@ export async function main(argv) {
     // Whole composition without captions (contact tiles), and captions alone (collision + tiles).
     const allDir = join(workDir, 'all');
     mkdirSync(allDir, { recursive: true });
-    await buildVariant(base, allDir, { noCaptions: true });
+    const all = await buildVariant(base, allDir, { noCaptions: true });
+    for (const w of all.warnings) console.warn(`  ! ${w}`);
     const itemShots = await snapshots(allDir, times, 'snaps');
     let capShots = null;
     const capBox = new Map();
@@ -157,7 +160,7 @@ export async function main(argv) {
     }
 
     const checks = [];
-    const add = (id, it, t, r) => checks.push({ id, item: it ? it.idx : null, component: it ? it.component : null, t, ok: r.ok, message: r.message });
+    const add = (id, it, t, r) => checks.push({ id, item: it ? it.idx : null, component: it ? it.component : null, t, ok: r.ok, message: r.message, ...(r.warn ? { warn: true } : {}) });
     for (const it of T.items) {
       const comp = COMPONENTS[it.component];
       const props = { ...comp.defaults, ...(it.props ?? {}) };
@@ -166,6 +169,7 @@ export async function main(argv) {
       if (needsSymmetry({ component: it.component, props: it.props })) add('symmetry', it, t, checkSymmetry(box, W));
       // A cutaway is meant to cover the whole frame, so it counts like a split layout.
       add('face', it, t, checkFace(box, faceZone, W, { split: Boolean(props.split || splitItem(it) || comp.brollRequired) }));
+      if (props.split || splitItem(it)) add('topbar', it, t, checkTopBar(box, W, { split: true }));
       if (!it.hideCaptions) add('caption', it, t, checkCaptionCollision(box, capBox.get(t) ?? null));
     }
     const zeroItems = T.items.filter(atZero);
@@ -175,12 +179,14 @@ export async function main(argv) {
     const contactFile = join(proofDir, 'contact.jpg');
     await contactSheet({ fps: T.fps, times, itemShots, capShots, source, segments, outFile: contactFile, workDir });
 
-    const ok = checks.every((c) => c.ok);
+    // Warning checks (the top bar) are reported but do not fail proof.
+    const ok = checks.every((c) => c.ok || c.warn);
     writeFileSync(join(proofDir, 'report.json'), JSON.stringify({ ok, checks, contact: 'proof/contact.jpg' }, null, 2));
-    for (const c of checks.filter((x) => !x.ok)) {
-      console.error(`FAIL ${c.id}${c.item != null ? ` item ${c.item} (${c.component})` : ''}${c.t != null ? ` at ${c.t}s` : ''}: ${c.message}`);
-    }
-    console.log(`proof ${ok ? 'passed' : 'FAILED'}: ${checks.filter((c) => c.ok).length}/${checks.length} checks ok. ${join(proofDir, 'report.json')}, ${contactFile}`);
+    const where = (c) => `${c.id}${c.item != null ? ` item ${c.item} (${c.component})` : ''}${c.t != null ? ` at ${c.t}s` : ''}`;
+    for (const c of checks.filter((x) => !x.ok && !x.warn)) console.error(`FAIL ${where(c)}: ${c.message}`);
+    const warned = checks.filter((x) => !x.ok && x.warn);
+    for (const c of warned) console.warn(`WARNING ${where(c)}: ${c.message}`);
+    console.log(`proof ${ok ? 'passed' : 'FAILED'}: ${checks.filter((c) => c.ok).length}/${checks.length} checks ok${warned.length ? `, ${warned.length} warning(s)` : ''}. ${join(proofDir, 'report.json')}, ${contactFile}`);
     return ok ? 0 : 1;
   } catch (e) {
     console.error(`proof could not run: ${e.message}`);

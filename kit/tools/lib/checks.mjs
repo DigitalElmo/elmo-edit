@@ -41,6 +41,18 @@ export function checkFace(box, faceZone, W, { split = false } = {}) {
   return pass(`${pct} % over the face zone`);
 }
 
+// Instagram (and TikTok) draw their header over the top of the reel. A split-screen card that reaches into the
+// top 150 px (1080 grid; scales with W) is partly hidden there. Only split items are checked; the result is a
+// warning (warn: true), it does not fail proof.
+export const TOP_BAR = 150;
+export function checkTopBar(box, W, { split = false } = {}) {
+  const limit = Math.round((TOP_BAR * W) / 1080);
+  if (!split) return { ...pass('not a split card'), warn: true };
+  if (!box) return { ...pass('nothing visible'), warn: true };
+  if (box.y0 < limit - 1) return { ...fail(`reaches up to ${box.y0} px from the top, inside the top ${limit} px that Instagram covers with its name and buttons; remove the item's "y" (or set it to ${limit} or more) so it sits under the top bar`), warn: true };
+  return { ...pass(`clear of Instagram's top bar (starts ${box.y0} px down)`), warn: true };
+}
+
 export function checkCaptionCollision(box, captionBox) {
   if (!box || !captionBox) return pass(captionBox ? 'nothing visible' : 'no caption showing');
   const px = overlap(box, captionBox);

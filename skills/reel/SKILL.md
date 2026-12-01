@@ -97,7 +97,7 @@ Read the preset (`<reel>/presets/full.json` or `light.json`), then write `graphi
 `width`, `height`, `fps` that `new` wrote):
 - `duration` = the kept seconds from `cut show` (plus `ending.freeze`). `"words": "../cut/words.json"`.
 - Place each card on the words it belongs to (use word start times from `cut/words.json`). Leave 0.2 s or more between cards
-  on the same spot. Receipts, proof clips, screenshots and other big cards get `"split": true` and no `y`. Build warnings that start with
+  on the same spot (receipts and proof clips back to back in the split panel can touch: the panel stays up). Receipts, proof clips, screenshots and other big cards get `"split": true` and no `y`. Build warnings that start with
   `!` (a card shrunk or running past the panel) need a look.
 - **Proof (receipts, screenshots, clips).** When a line of the script makes a claim that has proof, offer these. Keep it short
   and give a recommendation:
@@ -116,8 +116,12 @@ Read the preset (`<reel>/presets/full.json` or `light.json`), then write `graphi
   2. **Two proofs for one point.** Use one `receipt` with `"images": [{ "image": "shots/a.png" }, { "image": "shots/b.png" }]` (2 to 4,
      stacked in one card with one title and one source line), not two cards.
   3. **Proof clips.** A `proofclip` card (always split screen): `"broll"` is the clip, `"brollStart"` the second to start from,
-     `"credit"` is required and says who posted it and when ("@name, 12 Nov"; it shows on screen exactly as written). Add
-     `"fit": "contain"` for an upright phone recording. A proof clip is muted unless they choose to keep its sound
+     `"credit"` is required and says who posted it and when ("@name, 12 Nov"; it shows on screen exactly as written, in the
+     label line above the clip). Add `"fit": "contain"` for an upright phone recording. When the proof is only a corner of
+     the clip (a webcam inside a screen recording or a cartoon frame), add `"brollCrop": [x, y, w, h]` in the clip's own
+     pixels: that box fills the window (find it by pulling a frame with ffmpeg and looking at it). When the point needs two
+     or more parts of the same clip, use ONE item with `"segments": [[from, to], [from, to]]` (clip seconds; they must add
+     up to the item's length) instead of two items, so the window does not blink between them. A proof clip is muted unless they choose to keep its sound
      (`"sound": true`; their voice drops under it). Keep the credit short (under about 48 characters), or the date may be cut
      off on screen; the build warns. Notes: the key-colour version of the reel bakes proof clips in muted, so kept clip sound is
      only in the finished reel; and a clip quieter than about -30 dBFS will not duck the voice much.
@@ -129,7 +133,11 @@ Read the preset (`<reel>/presets/full.json` or `light.json`), then write `graphi
   - "What word should the proof panel say? Last time you used <saved> (recommended). Or pick another, like Proof or Evidence."
     On a `proofclip` card use the answer as the `label` prop. A `receipt` has no label chip, so put the word in its
     `sourceLabel` prop (the text shown before the source line, e.g. "Receipts · VGC · 30 Jun 2026" comes from
-    `"sourceLabel": "Receipts ·"` and `"source": "VGC · 30 Jun 2026"`), and give every receipt a `source`.
+    `"sourceLabel": "Receipts ·"` and `"source": "VGC · 30 Jun 2026"`), and give every receipt a `source`. In the split
+    panel the label word becomes a chip and the source sits beside it on one line under Instagram's top bar, with the
+    screenshots below as big as the panel allows. Leave `title` out of split receipts unless it adds something the voice
+    does not say: it takes a strip of the panel and makes the screenshots smaller (the build warns when they get too small
+    to read).
   - Only if the edit has a proof clip: "Keep the sound of the clips, or mute them? Last time: <muted|keep> (recommended)."
     Muted is the default. Keep means `"sound": true` on the clips they name.
   Then save what they chose, so it is the default next time:
@@ -137,6 +145,8 @@ Read the preset (`<reel>/presets/full.json` or `light.json`), then write `graphi
   `node "${CLAUDE_PLUGIN_ROOT}/kit/tools/elmo.mjs" brand set reel.clipSound muted` (or `keep`). If their brand is a shipped
   one, the first save copies it into their own folder and says so in one line; pass that line on to them. If it says they have
   no brand at all, or refuses for another reason, carry on without saving and mention `/elmo-edit:brand`.
+- Captions and hooks are uppercase. `PS5s`, `90s`, `iPhone` keep their casing on their own; list any other word that
+  must keep its casing (brand names like `TikTok`) in the timeline's `"keepCase": [...]`.
 - Copy on cards: short, hype-first, true. Facts you cannot support from the transcript or a source: ask, do not invent.
 - B-roll: only files the user gave you or that exist in their folders. Check each clip's length with ffprobe against its slot.
 - Sound: write `sfx_plan.json` in the reel folder (`[{ "t", "file", "db" }]`). `node tools/elmo.mjs sfx list` shows the
@@ -172,7 +182,8 @@ again. Never start a second render, proof or encode for the same reel while one 
 cd "<reel>" && node tools/elmo.mjs proof --project graphics --source "<clip>"
 ```
 
-Checks symmetry, face zone, caption collisions, frame 0 and b-roll lengths, and writes `graphics/proof/report.json` and
+Checks symmetry, face zone, caption collisions, frame 0 and b-roll lengths (and warns when a split card reaches into
+Instagram's top bar: remove its `y`), and writes `graphics/proof/report.json` and
 `graphics/proof/contact.jpg` (graphics over real frames). Open the contact sheet and look at it yourself as well. For each
 failure: face -> `"split": true` and remove its `y` (or, for a small card, move it above the head); caption -> move the item
 (cards below the captions at y 1450 or lower), or `hideCaptions` on a full-screen cutaway; symmetry -> remove

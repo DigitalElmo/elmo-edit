@@ -6,9 +6,9 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from './helpers/fixtures.mjs';
 import { build, componentCss } from '../kit/graphics/build.mjs';
-import { placeInPanel, panelHeight, PANEL_MARGIN } from '../kit/graphics/engine/split.mjs';
+import { placeInPanel, panelHeight, PANEL_MARGIN, TOP_SAFE, SPLIT_LINE_H, SPLIT_GAP, SPLIT_BOTTOM } from '../kit/graphics/engine/split.mjs';
 import { COMPONENTS } from '../kit/graphics/components/index.mjs';
-import { receiptHeight, titleLines } from '../kit/graphics/components/receipt.mjs';
+import { titleLines, SPLIT_TITLE_H, SPLIT_TITLE_GAP } from '../kit/graphics/components/receipt.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CARD = join(ROOT, 'kit', 'examples', 'assets', 'test-card.png');
@@ -40,13 +40,33 @@ test('a split receipt gets a brand panel on its own track, before (under) the it
   assert.match(r.html, /tl\.fromTo\("#sp0 \.sp-bg"/, 'panel drifts like the igpost panel');
 });
 
-test('a split receipt with no y is centred vertically in the panel', async () => {
-  const p = { ...COMPONENTS.receipt.defaults, image: 'card.png', title: 'What the report found', source: 'example.com' };
-  const h = receiptHeight(p);
+test('a split receipt with no y starts just under Instagram\'s top bar: label line at 150, screenshot from 216 to the panel bottom', async () => {
   const r = await buildItems([receipt()]);
-  const y = Number(r.html.match(/class="rc-wrap" style="top:(\d+)px"/)[1]);
-  assert.equal(y, Math.round((840 - h) / 2));
-  assert.ok(y + h <= 840, 'the whole card is inside the panel');
+  assert.deepEqual(r.errors, []);
+  const y = Number(r.html.match(/class="rc-split" style="top:(\d+)px/)[1]);
+  assert.equal(y, TOP_SAFE);
+  assert.match(r.html, /class="rc-line" style="height:44px;max-width:1000px"><span class="rc-chip">|class="rc-line rc-plain" style="height:44px/);
+  assert.match(r.html, /<span class="rc-ltext">example\.com<\/span>/);
+  assert.doesNotMatch(r.html, /class="rc-wrap"/, 'no full-screen card in split mode');
+  assert.doesNotMatch(r.html, /class="rc-src"/, 'the source sits in the label line, not a row under the image');
+  // the screenshot area: room from below the title strip to 34 px above the seam (minus the shadow)
+  const stackH = Number(r.html.match(/class="rc-stack" style="margin-top:\d+px;height:(\d+)px/)[1]);
+  assert.equal(stackH, 840 - SPLIT_BOTTOM - 8 - (TOP_SAFE + SPLIT_LINE_H + SPLIT_GAP + SPLIT_TITLE_H + SPLIT_TITLE_GAP));
+});
+
+test('a split receipt uses most of the panel width: a wide screenshot is up to 1000 px wide (minus its shadow)', async () => {
+  const r = await buildItems([receipt({ title: undefined, band: [0, 60] })]);
+  const w = Number(r.html.match(/class="rc-crop" style="[^"]*width:(\d+)px/)[1]);
+  assert.ok(w >= 980 && w <= 1000, `crop width ${w}`);
+  assert.match(componentCss(['receipt'], { split: true, splitReceipt: true }), /\.rc-split/);
+  assert.doesNotMatch(componentCss(['receipt'], { split: true }), /\.rc-split/);
+});
+
+test('the sourceLabel word becomes the chip (trailing separator dropped); with no label the line is plain', async () => {
+  const a = await buildItems([receipt({ sourceLabel: 'Receipts ·', source: 'VGC · 30 Jun 2026' })]);
+  assert.match(a.html, /<span class="rc-chip">Receipts<\/span><span class="rc-ltext">VGC · 30 Jun 2026<\/span>/);
+  const b = await buildItems([receipt({ sourceLabel: '' })]);
+  assert.match(b.html, /class="rc-line rc-plain"/);
 });
 
 test('panel height follows timeline.split.panelH and scales with a 2160-wide canvas', async () => {
@@ -57,12 +77,11 @@ test('panel height follows timeline.split.panelH and scales with a 2160-wide can
   assert.equal(panelHeight({}, 2), 1680);
 });
 
-test('a tall receipt is shrunk to fit the panel, with a warning', async () => {
+test('a long screenshot in a split receipt keeps its top part and never runs past the panel', async () => {
   const r = await buildItems([receipt({ imageHeight: 900 })]);
-  assert.ok(r.warns.some((w) => /item 0 \(receipt\): imageHeight 900 shrunk to \d+/.test(w)), r.warns.join('\n'));
-  const h = Number(r.html.match(/class="rc-img" style="height:(\d+)px"/)[1]);
-  const fixed = receiptHeight({ title: 'What the report found', source: 'x' }, 0);
-  assert.ok(h + fixed <= 840 - 2 * PANEL_MARGIN, `card ${h + fixed} fits the panel room`);
+  const h = Number(r.html.match(/class="rc-crop" style="[^"]*height:(\d+)px/)[1]);
+  const stackH = Number(r.html.match(/class="rc-stack" style="margin-top:\d+px;height:(\d+)px/)[1]);
+  assert.ok(h <= stackH, `crop ${h} fits the screenshot area ${stackH}`);
 });
 
 test('an explicit y that pushes the card past the panel warns; one that fits does not', async () => {
@@ -70,7 +89,7 @@ test('an explicit y that pushes the card past the panel warns; one that fits doe
   assert.ok(low.warns.some((w) => /item 0 \(receipt\): y 400 \+ card height \d+ runs past the split panel/.test(w)), low.warns.join('\n'));
   const ok = await buildItems([receipt({ y: 40 })]);
   assert.ok(!ok.warns.some((w) => /runs past/.test(w)));
-  assert.match(ok.html, /class="rc-wrap" style="top:40px"/);
+  assert.match(ok.html, /class="rc-split" style="top:40px/);
 });
 
 test('components without a known height get the top margin; non-split items are untouched', async () => {
@@ -82,7 +101,7 @@ test('components without a known height get the top margin; non-split items are 
   assert.match(r.html, /id="sp0"/);
   assert.doesNotMatch(r.html, /id="sp1"/);
   const it = placeInPanel({ idx: 0, component: 'stat', props: { value: 1, split: true } }, COMPONENTS.stat, { u: (v) => v, panelH: 840 });
-  assert.equal(it.props.y, PANEL_MARGIN);
+  assert.equal(it.props.y, TOP_SAFE, 'kept under Instagram\'s top bar');
 });
 
 test('igpost keeps its own panel: the engine adds none', async () => {
@@ -103,7 +122,7 @@ test('panel "sunset" uses the accent palette; a bad panel name is a validation e
 test('noPanels leaves the panel out but keeps the placement', async () => {
   const r = await buildItems([receipt()], { opts: { noPanels: true } });
   assert.doesNotMatch(r.html, /id="sp0"/);
-  assert.match(r.html, /class="rc-wrap" style="top:\d+px"/);
+  assert.match(r.html, /class="rc-split" style="top:\d+px/);
 });
 
 test('componentCss loads split styles only when needed', () => {
@@ -142,4 +161,15 @@ test('every split panel comes before every card in the DOM, so a later panel nev
   const lastPanel = Math.max(r.html.indexOf('id="sp0"'), r.html.indexOf('id="sp1"'));
   const firstCard = Math.min(r.html.indexOf('id="it0"'), r.html.indexOf('id="it1"'));
   assert.ok(lastPanel > 0 && lastPanel < firstCard);
+});
+
+test('build warnings come back in the result; quiet builds print none (render and proof build twice but warn once)', async () => {
+  const loud = await buildItems([receipt({ y: 400 })]);
+  assert.ok(loud.warnings.some((w) => /runs past the split panel/.test(w)));
+  assert.equal(loud.warns.filter((w) => /runs past/.test(w)).length, 1, 'printed once');
+  const quiet = await buildItems([receipt({ y: 400 })], { opts: { quiet: true } });
+  assert.ok(quiet.warnings.some((w) => /runs past the split panel/.test(w)));
+  assert.equal(quiet.warns.length, 0);
+  const render = readFileSync(join(ROOT, 'kit', 'tools', 'render.mjs'), 'utf8');
+  assert.match(render, /bg: 'key', out: index, quiet: true/, 'the preview rebuild after a render is quiet');
 });
