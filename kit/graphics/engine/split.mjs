@@ -52,6 +52,18 @@ export function panelParts(item, { q, u, panelH }) {
   return { html, js };
 }
 
+// Receipts and proof clips that touch another split card (one ends on the frame the other starts) cut straight
+// from one to the other, like a hand edit: no fade out before the join, no slide in after it, so the panel is
+// never empty in between. Returns { before, after }: a split card ends at this start / starts at this end.
+export function splitNeighbours(item, T) {
+  const tol = 0.5 / Number(T?.fps || 30);
+  const others = (T?.items ?? []).filter((o) => o.idx !== item.idx && splitItem(o));
+  return {
+    before: others.some((o) => Math.abs(Number(o.end) - Number(item.start)) <= tol),
+    after: others.some((o) => Math.abs(Number(o.start) - Number(item.end)) <= tol),
+  };
+}
+
 // Props for a split item after placement, plus warnings. ctx: {u, panelH, ...component ctx}.
 // A component's splitLayout may return `top` (canvas px) to place its group itself (receipts, proof clips: the
 // label line at TOP_SAFE). Other cards are centred below TOP_SAFE when they fit there, else in the whole panel.

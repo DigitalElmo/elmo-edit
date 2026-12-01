@@ -15,7 +15,8 @@ Better proof in reels.
   then the source or credit, on a solid strip) and the proof below it, up to 1000 px wide. Proof warns about any split card
   that reaches into the top bar. Full-screen receipts look the same as before.
 - Proof clips: `brollCrop` fills the window with one corner of a clip (a webcam in a screen recording) and `segments` plays
-  several parts of one clip back to back in one window, with no blink between them.
+  several parts of one clip back to back in one window, with no blink between them. Receipts and proof clips that touch
+  cut straight from one to the next, so the panel is never empty at the join.
 - Captions and hooks keep `PS5s`, `90s` and `iPhone` in their own case; add more words with `keepCase`.
 - `new --out <folder>` makes the reel folder somewhere other than next to the clip.
 - `encode --draft` writes `<TITLE> - DRAFT.mp4`, so a draft can never replace the FINAL.

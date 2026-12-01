@@ -12,7 +12,7 @@
 //   (the video is scaled and moved inside the window), so the clip is never re-cut.
 // segments: [[from, to], ...] = several parts of the same clip (source seconds), played back to back in one
 //   window that stays up the whole time (no blink between parts). They must add up to the item's length.
-import { splitFrame } from '../engine/split.mjs';
+import { splitFrame, splitNeighbours } from '../engine/split.mjs';
 
 export const PC_FRAME = 6; // window border (matches proofclip.css)
 export const PC_SHADOW = 14;
@@ -124,11 +124,17 @@ export default {
       } else warnings.push('proof clip brollCrop ignored: the clip size could not be read');
     }
     const segments = Array.isArray(item.segments) && !segmentsProblem(item.segments, item) ? segmentPlan(item.segments) : null;
-    const js = [
-      `tl.fromTo("${sel} .pc-line", {opacity:0, x:${u(-40)}}, {opacity:1, x:0, duration:0.2, ease:"power3.out"}, ${q(start)});`,
-      `tl.fromTo("${sel} .pc-win", {opacity:0, y:${u(30)}, scale:0.97}, {opacity:1, y:0, scale:1, duration:0.24, ease:"power3.out"}, ${q(start + 0.05)});`,
-      `tl.exit("${sel} .pc-line, ${sel} .pc-win", {opacity:0, duration:0.16, ease:"power2.in"}, ${q(end - 0.16)});`,
-    ];
+    const nb = splitNeighbours(item, ctx.T);
+    const parts = `${sel} .pc-line, ${sel} .pc-win`;
+    const js = nb.before
+      ? [`tl.fromTo("${parts}", {opacity:0}, {opacity:1, duration:0.001}, ${q(start)});`] // straight cut in from the card before
+      : [
+        `tl.fromTo("${sel} .pc-line", {opacity:0, x:${u(-40)}}, {opacity:1, x:0, duration:0.2, ease:"power3.out"}, ${q(start)});`,
+        `tl.fromTo("${sel} .pc-win", {opacity:0, y:${u(30)}, scale:0.97}, {opacity:1, y:0, scale:1, duration:0.24, ease:"power3.out"}, ${q(start + 0.05)});`,
+      ];
+    js.push(nb.after
+      ? `tl.exit("${parts}", {opacity:0, duration:0.001}, ${q(end)});`
+      : `tl.exit("${parts}", {opacity:0, duration:0.16, ease:"power2.in"}, ${q(end - 0.16)});`);
     const html = `<div class="pc-line" style="top:${y}px;left:${left}px;height:${fr.lineH}px;max-width:${outerW}px"><span class="pc-chip">${esc(p.label)}</span><span class="pc-credit">${esc(item.credit)}</span></div>
 <div class="pc-win pc-${p.fit === 'contain' ? 'contain' : 'cover'}" style="top:${winTop}px;left:${left}px;width:${winW}px;height:${winH}px">${ctx.media({ style, segments })}</div>`;
     const credit = String(item.credit ?? '').trim();

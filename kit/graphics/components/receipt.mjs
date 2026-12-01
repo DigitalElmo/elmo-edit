@@ -13,6 +13,7 @@
 // (imagePosition is ignored). If that scale would make the image wider than the card, it is scaled to the
 // card width instead (more rows show) and a warning says so.
 import { isImage } from '../engine/media.mjs';
+import { splitNeighbours } from '../engine/split.mjs';
 
 const BORDER = 6; // design px, matches styles/components/receipt.css
 
@@ -149,10 +150,13 @@ function renderSplit(item, ctx) {
   const stack = `<div class="rc-stack" style="margin-top:${p.title ? u(SPLIT_TITLE_GAP) : fr.gap}px;height:${Math.round(roomH)}px;padding-right:${shadow}px;gap:${u(SPLIT_GAP_IMG)}px">${crops.join('')}</div>`;
   const html = `<div class="rc-split" style="top:${y}px;left:${Math.round(W / 2)}px">${line}${title}${stack}</div>`;
   const js = [];
-  if (hasLine) js.push(`tl.fromTo("${sel} .rc-line", {opacity:0, x:${u(-40)}}, {opacity:1, x:0, duration:0.2, ease:"power3.out"}, ${q(start)});`);
-  if (p.title) js.push(`tl.fromTo("${sel} .rc-title", {opacity:0, y:${u(16)}}, {opacity:1, y:0, duration:0.2, ease:"power3.out"}, ${q(start + 0.04)});`);
-  js.push(`tl.fromTo("${sel} .rc-crop", {opacity:0, y:${u(40)}, scale:0.97}, {opacity:1, y:0, scale:1, duration:0.24, ease:"power3.out", stagger:0.06}, ${q(start + 0.06)});`);
-  js.push(`tl.exit("${sel} .rc-split", {opacity:0, y:${u(-20)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
+  const nb = splitNeighbours(item, ctx.T); // touching another split card: straight cuts, the panel never empties
+  if (!nb.before) {
+    if (hasLine) js.push(`tl.fromTo("${sel} .rc-line", {opacity:0, x:${u(-40)}}, {opacity:1, x:0, duration:0.2, ease:"power3.out"}, ${q(start)});`);
+    if (p.title) js.push(`tl.fromTo("${sel} .rc-title", {opacity:0, y:${u(16)}}, {opacity:1, y:0, duration:0.2, ease:"power3.out"}, ${q(start + 0.04)});`);
+    js.push(`tl.fromTo("${sel} .rc-crop", {opacity:0, y:${u(40)}, scale:0.97}, {opacity:1, y:0, scale:1, duration:0.24, ease:"power3.out", stagger:0.06}, ${q(start + 0.06)});`);
+  }
+  if (!nb.after) js.push(`tl.exit("${sel} .rc-split", {opacity:0, y:${u(-20)}, duration:0.18, ease:"power2.in"}, ${q(end - 0.18)});`);
   return { html, js: js.join('\n'), warnings };
 }
 
