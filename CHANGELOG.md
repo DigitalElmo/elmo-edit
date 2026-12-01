@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (1 Dec 2026)
 
 Better proof in reels.
 

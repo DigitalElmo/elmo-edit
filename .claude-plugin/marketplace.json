@@ -8,7 +8,7 @@
       "name": "elmo-edit",
       "source": "./",
       "description": "Edit short-form reels and long YouTube videos, write scripts and build carousels in your own look, from Claude Code.",
-      "version": "0.2.0"
+      "version": "0.3.0"
     }
   ],
   "metadata": {
