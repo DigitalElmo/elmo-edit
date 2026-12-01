@@ -9,6 +9,8 @@ import { dirname, join } from 'node:path';
 export const BLOCKED_MESSAGE = 'Instagram and TikTok block logged-out visitors; screenshot it on your phone and drop the file in';
 // 2000 CSS px x SCALE 3 = 6000 device px: plenty for a receipt. Taller (x3) kills Chrome on busy real pages.
 export const MAX_PAGE_HEIGHT = 2000;
+// Said when a page is longer than that (no pixel numbers: the saved file is 3x bigger, which only confuses).
+export const LONG_PAGE_NOTE = 'This page is very long, so the screenshot keeps only the top part of it (the headline and the first few screens, plenty for a receipt). If the part you need is further down the page, screenshot it on your phone instead.';
 export const TIMEOUT_MS = 45_000;
 export const SCALE = 3;
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
@@ -254,7 +256,7 @@ export async function takeShot({ url, out, what, author, index = 0, width = 430,
     if (!sel) {
       const h = await ev('(() => { const b = document.body ? Math.ceil(document.body.getBoundingClientRect().bottom + window.scrollY) : 0; return b >= 100 ? b : Math.ceil(document.documentElement.scrollHeight); })()');
       const height = Math.min(h, MAX_PAGE_HEIGHT);
-      if (h > MAX_PAGE_HEIGHT) warn(`The page is ${h} pixels tall, so I only captured the top ${MAX_PAGE_HEIGHT} (plenty for a receipt).`);
+      if (h > MAX_PAGE_HEIGHT) warn(LONG_PAGE_NOTE);
       clip = { x: 0, y: 0, width, height, scale: 1 };
     } else {
       // Posts and comments render late: look for the element for a few seconds.

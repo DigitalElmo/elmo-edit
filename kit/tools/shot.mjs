@@ -6,13 +6,22 @@ import { resolve } from 'node:path';
 import { isMain } from '../graphics/engine/args.mjs';
 import { takeShot, ShotError } from './lib/shot.mjs';
 
-export const USAGE = 'Usage: node elmo.mjs shot <url> --out <file.png> [--what page|post|comment] [--author <name>] [--index 0] [--width 430] [--dark]';
+export const USAGE = [
+  'Usage: node elmo.mjs shot <url> --out <file.png> [--what page|post|comment] [--author <name>] [--index 0] [--width 430] [--dark]',
+  '  Takes a screenshot of a web page, an X post or a Reddit post/comment for a receipt. It never logs in.',
+  '  --what     page (the top of the page), post or comment (Reddit and X)',
+  '  --author   for a Reddit comment: whose comment to grab',
+  '  --index    which post or comment when the page has several (0 = the first)',
+  '  --width    page width in pixels (430 = a phone); --dark asks for dark mode',
+  '  A very long page keeps only its top part (plenty for a receipt).',
+].join('\n');
 
 export async function main(argv) {
   let v;
   try {
-    v = parseArgs({ args: argv, allowPositionals: true, options: { out: { type: 'string' }, what: { type: 'string' }, author: { type: 'string' }, index: { type: 'string' }, width: { type: 'string' }, dark: { type: 'boolean' } } });
+    v = parseArgs({ args: argv, allowPositionals: true, options: { help: { type: 'boolean', short: 'h' }, out: { type: 'string' }, what: { type: 'string' }, author: { type: 'string' }, index: { type: 'string' }, width: { type: 'string' }, dark: { type: 'boolean' } } });
   } catch (e) { console.error(`${e.message}\n${USAGE}`); return 1; }
+  if (v.values.help) { console.log(USAGE); return 0; }
   const url = v.positionals[0];
   if (!url || !v.values.out) { console.error(USAGE); return 1; }
   const width = v.values.width === undefined ? 430 : Number(v.values.width);

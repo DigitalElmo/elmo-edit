@@ -63,7 +63,8 @@ test('a busy page far taller than the cap is shot at the cap (real PNG size, no 
   assert.equal(img.width, 430 * 3);
   assert.equal(img.height, 6000);
   assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /only captured the top 2000/);
+  assert.match(warnings[0], /keeps only the top part/);
+  assert.ok(!/\d{3,} ?(px|pixels)/.test(warnings[0]), 'no pixel numbers in the long-page note');
 }, { timeout: 60_000 });
 
 test('an HTTP 404 page is shot but warned about, with the status', async () => {

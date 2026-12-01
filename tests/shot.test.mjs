@@ -86,3 +86,19 @@ test('cleanupScript only removes floating things, with word-boundary class match
   assert.match(s, /main,article/);
   assert.doesNotMatch(s, /\|dialog\|modal\|cookie\|consent\|scrim/);
 });
+
+test('shot --help prints the usage and exits 0', async () => {
+  const { main, USAGE } = await import('../kit/tools/shot.mjs');
+  const out = [];
+  const orig = console.log;
+  console.log = (...a) => out.push(a.join(' '));
+  try { assert.equal(await main(['--help']), 0); } finally { console.log = orig; }
+  assert.equal(out.join('\n'), USAGE);
+  assert.match(USAGE, /never logs in/);
+});
+
+test('the long-page note talks about the top of the page, not pixel counts', async () => {
+  const { LONG_PAGE_NOTE } = await import('../kit/tools/lib/shot.mjs');
+  assert.match(LONG_PAGE_NOTE, /top part/);
+  assert.ok(!/\d{3,}/.test(LONG_PAGE_NOTE));
+});

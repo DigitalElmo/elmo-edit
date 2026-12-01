@@ -111,7 +111,8 @@ Read the preset (`<reel>/presets/full.json` or `light.json`), then write `graphi
      **Look at every screenshot before using it as proof:** open the PNG (Read it) and check it shows the claim, not an error,
      login, cookie or "Just a moment" page. If the command warned about an HTTP error (400 or above), or the picture is not the
      real content, do not place it: retry with `--what post`, try another link, or ask them to screenshot it on their phone.
-     Page shots are capped at the top 2,000 pixels of a page, which is plenty for a receipt.
+     A very long page keeps only its top part (the headline and the first few screens), which is plenty for a receipt; if
+     the proof is further down, ask them to screenshot it on their phone.
   2. **Two proofs for one point.** Use one `receipt` with `"images": [{ "image": "shots/a.png" }, { "image": "shots/b.png" }]` (2 to 4,
      stacked in one card with one title and one source line), not two cards.
   3. **Proof clips.** A `proofclip` card (always split screen): `"broll"` is the clip, `"brollStart"` the second to start from,
