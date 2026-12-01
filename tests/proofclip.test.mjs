@@ -170,11 +170,11 @@ test('validateMedia: a proof clip shorter than its item passes, but a corrupt cl
 test('touching split cards cut straight from one to the next (no fade out, no slide in at the join)', async () => {
   const r = await buildItems([pc({}, { start: 0.5, end: 2 }), pc({}, { start: 2, end: 3.5 }), { component: 'receipt', start: 3.5, end: 3.9, props: { split: true, image: CARD_PNG } }], { duration: 4 });
   assert.deepEqual(r.errors, []);
-  assert.match(r.html, /tl\.exit\("#it0 \.pc-line, #it0 \.pc-win", \{opacity:0, duration:0\.001\}, 2\);/, 'first clip hides on the join frame');
+  assert.match(r.html, /tl\.exit\("#it0 \.pc-line, #it0 \.pc-win", \{opacity:0, duration:0\.001\}, 1\.9980\);/, 'first clip is gone by the join frame');
   assert.match(r.html, /tl\.fromTo\("#it0 \.pc-line", \{opacity:0, x:-40\}/, 'first clip still slides in (nothing before it)');
-  assert.match(r.html, /tl\.fromTo\("#it1 \.pc-line, #it1 \.pc-win", \{opacity:0\}, \{opacity:1, duration:0\.001\}, 2\);/, 'second clip appears on the join frame');
+  assert.match(r.html, /tl\.fromTo\("#it1 \.pc-line, #it1 \.pc-win", \{opacity:0\}, \{opacity:1, duration:0\.001\}, 1\.9980\);/, 'second clip is up on the join frame');
   assert.doesNotMatch(r.html, /tl\.fromTo\("#it1 \.pc-line", \{opacity:0, x/);
-  assert.match(r.html, /tl\.exit\("#it1 \.pc-line, #it1 \.pc-win", \{opacity:0, duration:0\.001\}, 3\.5\);/);
+  assert.match(r.html, /tl\.exit\("#it1 \.pc-line, #it1 \.pc-win", \{opacity:0, duration:0\.001\}, 3\.4980\);/);
   assert.doesNotMatch(r.html, /tl\.fromTo\("#it2 \.rc-crop"/, 'the receipt after it cuts in too');
   assert.match(r.html, /tl\.exit\("#it2 \.rc-split"/, 'the last card still fades out');
 });

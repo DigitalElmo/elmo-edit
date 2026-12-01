@@ -127,13 +127,14 @@ export default {
     const nb = splitNeighbours(item, ctx.T);
     const parts = `${sel} .pc-line, ${sel} .pc-win`;
     const js = nb.before
-      ? [`tl.fromTo("${parts}", {opacity:0}, {opacity:1, duration:0.001}, ${q(start)});`] // straight cut in from the card before
+      // Straight cut: 1 ms tweens that finish just before the join, so the join frame already shows the new card.
+      ? [`tl.fromTo("${parts}", {opacity:0}, {opacity:1, duration:0.001}, ${(q(start) - 0.002).toFixed(4)});`]
       : [
         `tl.fromTo("${sel} .pc-line", {opacity:0, x:${u(-40)}}, {opacity:1, x:0, duration:0.2, ease:"power3.out"}, ${q(start)});`,
         `tl.fromTo("${sel} .pc-win", {opacity:0, y:${u(30)}, scale:0.97}, {opacity:1, y:0, scale:1, duration:0.24, ease:"power3.out"}, ${q(start + 0.05)});`,
       ];
     js.push(nb.after
-      ? `tl.exit("${parts}", {opacity:0, duration:0.001}, ${q(end)});`
+      ? `tl.exit("${parts}", {opacity:0, duration:0.001}, ${(q(end) - 0.002).toFixed(4)});`
       : `tl.exit("${parts}", {opacity:0, duration:0.16, ease:"power2.in"}, ${q(end - 0.16)});`);
     const html = `<div class="pc-line" style="top:${y}px;left:${left}px;height:${fr.lineH}px;max-width:${outerW}px"><span class="pc-chip">${esc(p.label)}</span><span class="pc-credit">${esc(item.credit)}</span></div>
 <div class="pc-win pc-${p.fit === 'contain' ? 'contain' : 'cover'}" style="top:${winTop}px;left:${left}px;width:${winW}px;height:${winH}px">${ctx.media({ style, segments })}</div>`;

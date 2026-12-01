@@ -166,3 +166,34 @@ test('proof clip segments: the panel and the window stay up at the join; brollCr
     assert.ok(cb > 150 && cr < 80, `crop shows only the blue half at ${fx},${fy} (${cr}, ${cb})`);
   }
 });
+
+test('touching proof clips and receipts cut straight: the join frame already shows the next card, never an empty panel', { timeout: 300_000 }, async () => {
+  const { build } = await import('../kit/graphics/build.mjs');
+  const { readRgba } = await import('../kit/tools/lib/image.mjs');
+  const { hf } = await import('../kit/tools/lib/hf.mjs');
+  const { run } = await import('../kit/tools/lib/ffmpeg.mjs');
+  const { readdirSync } = await import('node:fs');
+  const dir = reel({
+    title: 'CUT', width: 1080, height: 1920, fps: 30, duration: 4,
+    items: [
+      { component: 'receipt', start: 0, end: 1, props: { split: true, image: '../broll/article.png', source: 'example.com' } },
+      { component: 'proofclip', start: 1, end: 2, broll: '../broll/red.mp4', credit: '@a, 1 Nov', props: {} },
+      { component: 'proofclip', start: 2, end: 3, broll: '../broll/blue.mp4', credit: '@b, 1 Nov', props: {} },
+    ],
+  });
+  for (const c of ['red', 'blue']) await run(['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=${c}:s=1280x720:d=2:r=30`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, 'broll', `${c}.mp4`)]);
+  const out = join(dir, 'graphics', 'snap');
+  mkdirSync(out, { recursive: true });
+  const r = await build({ timeline: join(dir, 'graphics', 'timeline.json'), bg: 'transparent', out: join(out, 'index.html'), noCaptions: true, quiet: true });
+  assert.deepEqual(r.errors, []);
+  const sd = join(out, 'shots');
+  await hf(['snapshot', out, '--at', '1,2', '--no-end', '--describe', 'false', '-o', sd]);
+  const files = readdirSync(sd).filter((f) => f.endsWith('.png')).sort();
+  const px = (img, x, y) => { const i = (y * img.width + x) * 4; return [img.data[i], img.data[i + 1], img.data[i + 2]]; };
+  const at1 = await readRgba(join(sd, files[0]));
+  const at2 = await readRgba(join(sd, files[1]));
+  const [r1, , b1] = px(at1, 540, 500);
+  const [r2, , b2] = px(at2, 540, 500);
+  assert.ok(r1 > 180 && b1 < 80, `t=1: the red clip is already up on the join frame (${r1}, ${b1})`);
+  assert.ok(b2 > 180 && r2 < 80, `t=2: the blue clip is already up on the join frame (${r2}, ${b2})`);
+});
