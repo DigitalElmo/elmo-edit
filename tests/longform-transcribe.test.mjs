@@ -40,7 +40,7 @@ test('dropOverSilence drops words inside a silence, by midpoint', () => {
 
 test('modelPath prefers ELMO_WHISPER_MODEL', () => {
   assert.equal(modelPath({ ELMO_WHISPER_MODEL: '/x/m.bin' }, '/h'), '/x/m.bin');
-  assert.equal(modelPath({}, '/h'), `/h/.cache/whisper-cpp/${ACCURATE_MODEL}`);
+  assert.equal(modelPath({}, '/h'), join('/h', '.cache', 'whisper-cpp', ACCURATE_MODEL));
 });
 
 test('missing accurate model gives the download question, not a crash', async () => {
@@ -105,7 +105,7 @@ fs.copyFileSync(${JSON.stringify(join(dir, 'canned.json'))}, a[a.indexOf('-of') 
 const tok = (text, from, to) => ({ text, offsets: { from, to } });
 const ENGLISH = { transcription: [{ tokens: [tok(' Hi', 0, 200), tok(' there', 200, 500), tok('.', 500, 520)] }] };
 
-test('language comes from brand.locale, --language overrides, auto when neither', async () => {
+test('language comes from brand.locale, --language overrides, auto when neither', { skip: process.platform === 'win32' && 'the stand-in whisper-cli is a shebang script, which Windows cannot run' }, async () => {
   const st = stub(ENGLISH);
   process.env.ELMO_WHISPER_CLI = st.bin;
   try {

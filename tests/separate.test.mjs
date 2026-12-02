@@ -42,6 +42,9 @@ sine(out+'/'+names.Instrumental+'.wav',500);}`;
 install('demucs-mlx', 'demucs-mlx', demucs);
 install('audio-separator', 'audio-separator', asep);
 
+// The stand-in tools are '#!node' scripts; Windows can't run those directly, so the tests that spawn them run on Mac/Linux only.
+const stubs = process.platform === 'win32' ? 'stand-in tools are shebang scripts, which Windows cannot run' : false;
+
 const probe = (f) => JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', f]).stdout).streams[0];
 
 test('separate with no separator chosen says how to choose one', async () => {
@@ -65,7 +68,7 @@ test('presets are well formed', () => {
   }
 });
 
-test('demucs-mlx: stems summed to a 48 kHz 24-bit wav, work folder removed, odd paths ok', async () => {
+test('demucs-mlx: stems summed to a 48 kHz 24-bit wav, work folder removed, odd paths ok', { skip: stubs }, async () => {
   process.env.FAKE_MODE = 'ok';
   const out = join(base, 'out é it\'s');
   const f = await separate(input, { outDir: out, prefs: { separator: 'demucs-mlx' }, env });
@@ -76,7 +79,7 @@ test('demucs-mlx: stems summed to a 48 kHz 24-bit wav, work folder removed, odd 
   assert.deepEqual(readdirSync(out), ["clip é it's-novoice.wav"]);
 });
 
-test('audio-separator: single file result used; --separator overrides prefs', async () => {
+test('audio-separator: single file result used; --separator overrides prefs', { skip: stubs }, async () => {
   process.env.FAKE_MODE = 'ok';
   const f = await separate(input, { outDir: join(base, 'o3'), prefs: { separator: 'demucs-mlx' }, separator: 'audio-separator', env });
   assert.equal(probe(f).sample_rate, '48000');
@@ -84,7 +87,7 @@ test('audio-separator: single file result used; --separator overrides prefs', as
 
 test('not installed: plain message naming the tool', async () => {
   const e2 = { ...env, ELMO_SEPARATORS_HOME: join(base, 'empty') };
-  await assert.rejects(separate(input, { outDir: join(base, 'o4'), prefs: { separator: 'demucs-mlx' }, env: e2 }), /Demucs.*isn't installed.*\/elmo-edit:setup/);
+  await assert.rejects(separate(input, { outDir: join(base, 'o4'), prefs: { separator: 'demucs-mlx' }, env: e2, platform: 'darwin' }), /Demucs.*isn't installed.*\/elmo-edit:setup/);
 });
 
 test('wrong platform and unknown id: plain messages', async () => {
@@ -92,21 +95,21 @@ test('wrong platform and unknown id: plain messages', async () => {
   await assert.rejects(separate(input, { outDir: join(base, 'o5'), separator: 'nope', env }), /isn't a voice-removal tool I know/);
 });
 
-test('tool fails: plain error with last stderr lines, nothing left behind', async () => {
+test('tool fails: plain error with last stderr lines, nothing left behind', { skip: stubs }, async () => {
   process.env.FAKE_MODE = 'fail';
   const out = join(base, 'o6');
   await assert.rejects(separate(input, { outDir: out, separator: 'demucs-mlx', env }), /stopped with a problem.*boom: model not found/);
   assert.deepEqual(readdirSync(out), []);
 });
 
-test('tool times out: killed, plain error, no hang', async () => {
+test('tool times out: killed, plain error, no hang', { skip: stubs }, async () => {
   process.env.FAKE_MODE = 'hang';
   const out = join(base, 'o7');
   await assert.rejects(separate(input, { outDir: out, separator: 'demucs-mlx', env, timeoutMs: 400 }), /took too long/);
   assert.deepEqual(readdirSync(out), []);
 });
 
-test('tool exits fine but output is missing: plain error', async () => {
+test('tool exits fine but output is missing: plain error', { skip: stubs }, async () => {
   process.env.FAKE_MODE = 'none';
   await assert.rejects(separate(input, { outDir: join(base, 'o8'), separator: 'demucs-mlx', env }), /incomplete|couldn't find/);
   await assert.rejects(separate(input, { outDir: join(base, 'o8'), separator: 'audio-separator', env }), /couldn't find the voice-free sound/);
@@ -114,7 +117,7 @@ test('tool exits fine but output is missing: plain error', async () => {
 });
 
 test('missing input file is a plain error', async () => {
-  await assert.rejects(separate(join(base, 'nope.wav'), { outDir: join(base, 'o9'), separator: 'demucs-mlx', env }), /can't find the sound file/);
+  await assert.rejects(separate(join(base, 'nope.wav'), { outDir: join(base, 'o9'), separator: 'demucs-mlx', env, platform: 'darwin' }), /can't find the sound file/);
 });
 
 test('separatorStatus reports known / installed / platform / licence', () => {
@@ -138,7 +141,7 @@ test('real demucs-mlx (only if installed)', { skip: !existsSync(real) }, async (
   assert.equal(probe(f).sample_rate, '48000');
 });
 
-test('demucs-mlx real layout (<outDir>/<stem>/drums.wav, no model folder) works', async () => {
+test('demucs-mlx real layout (<outDir>/<stem>/drums.wav, no model folder) works', { skip: stubs }, async () => {
   process.env.FAKE_MODE = 'ok'; process.env.FAKE_LAYOUT = 'real';
   try {
     const f = await separate(input, { outDir: join(base, 'o10'), separator: 'demucs-mlx', env });
@@ -146,7 +149,7 @@ test('demucs-mlx real layout (<outDir>/<stem>/drums.wav, no model folder) works'
   } finally { delete process.env.FAKE_LAYOUT; }
 });
 
-test('a failed run never deletes an earlier good result', async () => {
+test('a failed run never deletes an earlier good result', { skip: stubs }, async () => {
   process.env.FAKE_MODE = 'ok';
   const out = join(base, 'o11');
   const f = await separate(input, { outDir: out, separator: 'demucs-mlx', env });
@@ -166,11 +169,11 @@ test('findPython picks the first 3.10-3.12 python, else plain error', () => {
 
 test('installSteps gives ready argv with no placeholders and no ~', () => {
   const steps = installSteps('demucs-mlx', { env: { ELMO_SEPARATORS_HOME: '/h o/m e' }, platform: 'darwin', python: 'python3.11' });
-  assert.deepEqual(steps[0].argv, ['python3.11', '-m', 'venv', '/h o/m e/demucs-mlx/venv']);
-  assert.deepEqual(steps[1].argv, ['/h o/m e/demucs-mlx/venv/bin/pip', 'install', 'demucs-mlx']);
+  assert.deepEqual(steps[0].argv, ['python3.11', '-m', 'venv', join('/h o/m e', 'demucs-mlx', 'venv')]);
+  assert.deepEqual(steps[1].argv, [join('/h o/m e', 'demucs-mlx', 'venv', 'bin', 'pip'), 'install', 'demucs-mlx']);
   assert.equal(steps[2].argv, null);
   const win = installSteps('audio-separator', { env: { ELMO_SEPARATORS_HOME: 'C:/s' }, platform: 'win32', python: 'python' });
-  assert.match(win[1].argv[0], /Scripts\/pip\.exe$/);
+  assert.match(win[1].argv[0], /Scripts[\\/]pip\.exe$/);
   assert.ok(!JSON.stringify(steps.map((s) => s.argv)).match(/[{}~]/));
   assert.deepEqual(loadSeparators().find((s) => s.id === 'audio-separator').platforms, ['darwin', 'linux']);
 });
@@ -183,7 +186,7 @@ test('installSeparator runs every step through the runner, says each step, and s
   const ran = [];
   const runner = async (argv) => { ran.push(argv); return { code: 0, stderr: '' }; };
   const ready = () => ({ installed: true });
-  await installSeparator('demucs-mlx', { runner, python: 'python3.11', env, status: ready, log: (m) => said.push(m) });
+  await installSeparator('demucs-mlx', { runner, python: 'python3.11', env, platform: 'darwin', status: ready, log: (m) => said.push(m) });
   assert.equal(ran.length, 2, 'two real commands, the third step is only a note');
   assert.deepEqual(ran[0].slice(0, 3), ['python3.11', '-m', 'venv']);
   assert.match(ran[1][0], /venv.*pip$/);
@@ -191,10 +194,10 @@ test('installSeparator runs every step through the runner, says each step, and s
   assert.ok(said.some((m) => /first run downloads/.test(m)), 'note-only step is shown');
 
   assert.ok(said.some((m) => m.includes('longform prefs set separator demucs-mlx --brand <your brand>')), 'full command printed');
-  await assert.rejects(installSeparator('demucs-mlx', { runner, python: 'python3.11', env, status: () => ({ installed: false }), log: () => {} }),
+  await assert.rejects(installSeparator('demucs-mlx', { runner, python: 'python3.11', env, platform: 'darwin', status: () => ({ installed: false }), log: () => {} }),
     /install finished but I can't find Demucs/);
   const failing = async () => ({ code: 1, stderr: 'ERROR: no matching distribution\nfound for demucs-mlx' });
-  await assert.rejects(installSeparator('demucs-mlx', { runner: failing, python: 'python3.11', env, log: () => {} }),
+  await assert.rejects(installSeparator('demucs-mlx', { runner: failing, python: 'python3.11', env, platform: 'darwin', log: () => {} }),
     (e) => /didn't finish/.test(e.message) && /no matching distribution/.test(e.message));
   await assert.rejects(installSeparator('nope', { runner, python: 'python3.11', env, log: () => {} }), /isn't a voice-removal tool I know/);
 });

@@ -60,7 +60,7 @@ test('360 source refused in plain words', () => {
 });
 
 test('proxy names land in cfr/ and never collide with the original', () => {
-  assert.equal(cfrName('/d/cfr', '/m/IMG_1.MOV'), '/d/cfr/IMG_1-cfr.mov');
+  assert.equal(cfrName('/d/cfr', '/m/IMG_1.MOV'), join('/d/cfr', 'IMG_1-cfr.mov'));
 });
 
 import { proxyArgs, normalise, makeProxy } from '../kit/tools/lib/normalise.mjs';

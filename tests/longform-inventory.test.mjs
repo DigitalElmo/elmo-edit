@@ -155,7 +155,7 @@ test('expandPaths lists media in folders, skipping AppleDouble and hidden files'
   mkdirSync(join(d, 'sub'));
   for (const f of ['C0001.MP4', '._C0001.MP4', '.hidden.mov', 'notes.txt', 'IMG_1.HEIC', 'sub/GX010001.MP4']) writeFileSync(join(d, f), 'x');
   const got = expandPaths([d]).map((p) => p.slice(d.length + 1)).sort();
-  assert.deepEqual(got, ['C0001.MP4', 'IMG_1.HEIC', 'sub/GX010001.MP4']);
+  assert.deepEqual(got, ['C0001.MP4', 'IMG_1.HEIC', join('sub', 'GX010001.MP4')]);
 });
 
 test('a non-Apple make beats an IMG_ filename; a bare QuickTime file is not a screen recording', () => {

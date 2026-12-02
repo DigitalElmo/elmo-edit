@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, basename } from 'node:path';
 import { decodedSounds, decodeFailure } from '../kit/tools/lib/sounds.mjs';
 
 const setup = () => {
@@ -34,5 +34,5 @@ test('the temporary file carries the process id, so two runs on the same camera 
   const runFn = async (args) => { seen.push(args.at(-1)); writeFileSync(args.at(-1), 'wav'); };
   const out = await decodedSounds(edit, ['rec'], join(dir, 'sound'), { runFn });
   assert.match(seen[0], new RegExp(`\\.${process.pid}\\.part\\.wav$`));
-  assert.deepEqual(readdirSync(join(dir, 'sound')), [out.rec.split('/').at(-1)]);
+  assert.deepEqual(readdirSync(join(dir, 'sound')), [basename(out.rec)]);
 });

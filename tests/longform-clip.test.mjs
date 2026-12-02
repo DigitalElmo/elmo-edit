@@ -72,7 +72,7 @@ test('clip refuses an existing folder without --force, and tracking off-Mac says
   const editPath = join(dir, 'edit.json');
   writeFileSync(editPath, JSON.stringify(E));
   mkdirSync(join(dir, 'shorts', 'hook'), { recursive: true });
-  await assert.rejects(clip({ edit: editPath, from: 2, to: 6, name: 'hook', log() {} }), /already a clip called "hook".*--force/);
+  await assert.rejects(clip({ edit: editPath, from: 2, to: 6, name: 'hook', platform: 'darwin', log() {} }), /already a clip called "hook".*--force/);
   await assert.rejects(clip({ edit: editPath, from: 2, to: 6, name: 'x', platform: 'linux', log() {} }), /needs a Mac.*--mode center/);
   assert.ok(!existsSync(join(dir, 'shorts', 'x')));
   await assert.rejects(clip({ edit: editPath, from: 2, to: 6, name: '', log() {} }), /--name/);
