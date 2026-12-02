@@ -159,7 +159,7 @@ function fakeChrome(name, body) {
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const shotDirs = () => readdirSync(tmpdir()).filter((n) => n.startsWith('elmo-shot-')).length;
 
-test('launch that never reports a DevTools address: process killed, profile deleted', async () => {
+test('launch that never reports a DevTools address: process killed, profile deleted', { skip: process.platform === 'win32' && 'the stand-in browsers are shebang scripts, which Windows cannot run' }, async () => {
   const { f, pidFile } = fakeChrome('stuck', 'exec sleep 300');
   const before = shotDirs();
   await assert.rejects(takeShot({ url: 'https://example.com/', out: join(dir, 'l.png'), chrome: f, launchTimeoutMs: 1000 }), /did not start/);
@@ -167,7 +167,7 @@ test('launch that never reports a DevTools address: process killed, profile dele
   assert.equal(shotDirs(), before);
 });
 
-test('overall deadline fires while Chrome is still launching: no orphan, no recreated profile', async () => {
+test('overall deadline fires while Chrome is still launching: no orphan, no recreated profile', { skip: process.platform === 'win32' && 'the stand-in browsers are shebang scripts, which Windows cannot run' }, async () => {
   const { f, pidFile } = fakeChrome('slow', 'exec sleep 300');
   const before = shotDirs();
   await assert.rejects(takeShot({ url: 'https://example.com/', out: join(dir, 'l2.png'), chrome: f, timeoutMs: 1000, launchTimeoutMs: 20_000 }), /gave up/);
@@ -176,7 +176,7 @@ test('overall deadline fires while Chrome is still launching: no orphan, no recr
   assert.equal(shotDirs(), before);
 });
 
-test('Chrome that exits straight away: plain message, nothing left behind', async () => {
+test('Chrome that exits straight away: plain message, nothing left behind', { skip: process.platform === 'win32' && 'the stand-in browsers are shebang scripts, which Windows cannot run' }, async () => {
   const { f } = fakeChrome('dies', 'exit 1');
   const before = shotDirs();
   await assert.rejects(takeShot({ url: 'https://example.com/', out: join(dir, 'l3.png'), chrome: f }), /closed straight away/);

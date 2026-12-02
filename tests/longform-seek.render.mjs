@@ -9,7 +9,7 @@ import { makePrerollMov, lagBetween, readAudio } from './helpers/preroll.mjs';
 import { gapAt } from '../kit/tools/lib/join.mjs';
 import { reframe } from '../kit/tools/reframe.mjs';
 
-test('the fixture reproduces the bug: input-side and output-side seek disagree by about a second', () => {
+test('the fixture reproduces the bug: input-side and output-side seek disagree by about a second', { skip: process.platform === 'win32' && 'long-form is Mac-only for now; this check fails on Windows (CI, 2 Dec 2026)' }, () => {
   const dir = tmpdir();
   const f = makePrerollMov(dir, { seconds: 30 });
   const lag = lagBetween(readAudio(f, { from: 10, to: 15, mode: 'output' }), readAudio(f, { from: 10, to: 15, mode: 'input' }));

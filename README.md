@@ -95,8 +95,8 @@ recorders, one camera or several.
    clip suggestions (each picked one becomes a vertical reel) and, when there is enough quiet handling sound, an ASMR
    reel.
 
-Long-form is Mac-first: following a face in a crop uses Apple's Vision framework and needs a Mac. On Windows everything
-else should work but has not been tested yet.
+Long-form is Mac only for now: following a face in a crop uses Apple's Vision framework, and the first Windows test run
+found problems with cards and ASMR timing there. Reels, scripts, carousels and overlays work on Windows.
 
 ## Using a phone editor (CapCut, Edits)
 
@@ -113,7 +113,7 @@ Desktop editors (Premiere, Final Cut, DaVinci) can use the transparent `.mov` di
 
 - A Mac. macOS is the tested platform. Windows is in testing: it runs in automated tests, and we call it supported once
   those are green. On Windows the transcription engine is a manual step (setup walks you through it, see below).
-  Long-form editing is Mac-first: face tracking needs a Mac, and the rest is untested on Windows.
+  Long-form editing is Mac only for now (Windows has known problems).
 - [Claude Code](https://claude.com/claude-code).
 - About 2 GB of free disk space for the renderer's browser and the transcription model (long-form adds a 1.5 GB
   speech model, downloaded only with your OK, plus room for previews and renders beside your footage).

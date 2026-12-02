@@ -45,5 +45,5 @@ test('qa checks a real end-screen card: solid passes, see-through middle fails, 
   const plain = await run();
   assert.equal(plain.endScreen.opaque, true);
   assert.equal(plain.endScreen.noAlpha, true);
-  await assert.rejects(() => qa({ edit: editPath, file: join(dir, 'mute.mp4'), log: () => {}, hasAudioFn: async (f) => (await import('../kit/tools/lib/ffmpeg.mjs')).probeAny(f).then((i) => i.hasAudio) }), /no sound/);
+  await assert.rejects(() => qa({ edit: editPath, file: join(dir, 'mute.mp4'), log: () => {}, exists: () => true, hasAudioFn: async (f) => (await import('../kit/tools/lib/ffmpeg.mjs')).probeAny(f).then((i) => i.hasAudio) }), /no sound/);
 });

@@ -33,8 +33,9 @@ check and what to say), [reference/settings.md](reference/settings.md) (every sa
    Whenever you point to a file, give the **full path of the folder** it is in and name the file.
 10. **One render at a time per edit.** Long renders run in the background; say how long they take. Paid services:
     never without a yes for that job.
-11. **Mac-first.** Face tracking (following a face in a crop) needs a Mac. On Windows everything else should work but
-    is untested: say so once, and use `--mode center` for short clips there.
+11. **Mac only for now.** Face tracking needs a Mac, and the first Windows test run (Dec 2026) found long-form problems
+    there (cards missing, ASMR sound drifting). On Windows, say plainly that long-form isn't supported yet before starting;
+    reels, scripts, carousels and overlays work on Windows.
 
 ## How to run the kit
 
