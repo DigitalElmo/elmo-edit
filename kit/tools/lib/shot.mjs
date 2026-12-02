@@ -123,10 +123,17 @@ export async function chromePath() {
 }
 
 // Kills the process and waits (briefly) for it to be gone, so the profile folder can be deleted.
+// On Mac/Linux Chrome runs in its own process group, and the whole group is killed: a helper process left
+// behind (they outlive the main process for a while) holds page connections and the stderr pipe, which
+// kept the calling process alive (a CI test run hung for 50 minutes, 2 Dec 2026).
 async function killChild(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return;
-  child.kill('SIGKILL');
-  await new Promise((r) => { child.once('exit', r); setTimeout(r, 2000); });
+  if (!child) return;
+  if (process.platform !== 'win32' && child.pid) { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* group already gone */ } }
+  if (child.exitCode === null && child.signalCode === null) {
+    child.kill('SIGKILL');
+    await new Promise((r) => { child.once('exit', r); setTimeout(r, 2000); });
+  }
+  child.stderr?.destroy();
 }
 
 // state.child is set the moment the process exists, so the caller can kill it on any path.
@@ -136,7 +143,7 @@ function launchChrome(chrome, profile, state) {
     let timer;
     const fail = (msg) => { clearTimeout(timer); killChild(child); reject(new ShotError(msg)); };
     try {
-      child = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--hide-scrollbars', '--mute-audio', '--disable-extensions', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+      child = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--hide-scrollbars', '--mute-audio', '--disable-extensions', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
     } catch (e) { reject(new ShotError(`I couldn't start the screenshot browser (${e.message}). Run /elmo-edit:setup.`)); return; }
     state.child = child;
     let buf = '';

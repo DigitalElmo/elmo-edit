@@ -101,12 +101,14 @@ test('unreachable URL fails fast with a plain message', async () => {
 test('the deadline stops a page that never loads, and Chrome and the profile are cleaned up', async () => {
   const net = await import('node:net');
   // Accept and say nothing. When Chrome is killed, Windows resets the connection: ignore that.
-  const srv = net.createServer((sock) => { sock.on('error', () => {}); });
+  const socks = new Set();
+  const srv = net.createServer((sock) => { socks.add(sock); sock.on('error', () => {}); });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const before = readdirSync(tmpdir()).filter((n) => n.startsWith('elmo-shot-')).length;
   const t0 = Date.now();
   await assert.rejects(takeShot({ url: `http://127.0.0.1:${srv.address().port}/`, out: join(dir, 'h.png'), timeoutMs: 4000 }), /gave up/);
-  srv.closeAllConnections?.(); srv.close();
+  for (const s of socks) s.destroy();
+  srv.close();
   assert.ok(Date.now() - t0 < 12_000);
   assert.equal(readdirSync(tmpdir()).filter((n) => n.startsWith('elmo-shot-')).length, before);
 });
