@@ -90,7 +90,7 @@ const LONG = [
     { x: 140, y: 980, label: 'The crease you can feel at night', value: '1,234,567 g' },
   ] } },
   { component: 'lf-spec', props: { title: 'Everything we measured on the bench ok', rows: Array.from({ length: 6 }, (_, i) => ({ k: `Measured thing number ${i + 1}`, v: 'A very long value text here' })) } },
-  { component: 'lf-name', props: { text: 'Abdul El Mir from Western Sydney Reviews', sub: 'Tech reviewer and long-suffering phone collector in Sydney' } },
+  { component: 'lf-name', props: { text: 'Sam Rivers from Harbour City Reviews', sub: 'Tech reviewer and long-suffering phone collector in Sydney' } },
   { component: 'lf-correction', props: { text: 'It weighs two hundred and thirty nine grams, not two hundred and ninety three', note: 'I misread the number on the side of the box during the first unboxing take' } },
   { component: 'lf-compare', props: {
     left: { title: 'Last year phone with a name', rows: Array.from({ length: 6 }, () => 'A row of comparison text that is long ok') },

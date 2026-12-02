@@ -22,7 +22,7 @@ export function lookBrandFile(look) {
 export const LF_NAMES = ['lf-name', 'lf-callout', 'lf-chapter', 'lf-bignum', 'lf-spec', 'lf-compare', 'lf-correction', 'lf-price', 'lf-skip', 'lf-endscreen'];
 
 export const SAMPLE = {
-  'lf-name': { text: 'Abdul El Mir', sub: 'Tech reviewer' },
+  'lf-name': { text: 'Sam Rivers', sub: 'Tech reviewer' },
   'lf-callout': { points: [{ x: 640, y: 560, label: 'Hinge', value: '0.4 mm' }, { x: 1300, y: 420, label: 'Camera bump' }] },
   'lf-chapter': { index: 2, total: 5, title: 'The fold' },
   'lf-bignum': { items: [{ value: 11.3, unit: 'mm', label: 'Closed' }, { value: 5.2, unit: 'mm', label: 'Open' }] },

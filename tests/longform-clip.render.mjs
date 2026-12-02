@@ -12,7 +12,7 @@ const cam = (file, pattern, freq) => execFileSync('ffmpeg', ['-y', '-v', 'error'
   '-f', 'lavfi', '-i', `sine=frequency=${freq}:sample_rate=48000:duration=12`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', file]);
 
 test('clip across a cut: 1080x1920, exact length, master sound, reel.json valid', async () => {
-  const dir = join(mkdtempSync(join(tmpdir(), 'elmo clip ')), "Abdul's talk");
+  const dir = join(mkdtempSync(join(tmpdir(), 'elmo clip ')), "Sam's talk");
   mkdirSync(dir);
   cam(join(dir, 'face.mp4'), 'testsrc', 440);
   cam(join(dir, 'top.mp4'), 'testsrc2', 880);

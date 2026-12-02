@@ -33,7 +33,7 @@ function setup(extra = {}, name = "my edit's folder") {
     title: 'T', master: 'a', fps: FPS, cams: { a: { file: 'a.mov' } }, segments: [{ start: 0, end: 20, video: 'a' }],
     cardPlan: [
       { type: 'lf-chapter', start: 8, dur: 3, props: { index: 1, total: 2, title: 'The fold' } },
-      { type: 'lf-name', start: 1, dur: 2, props: { text: 'Abdul', sub: 'Host' } },
+      { type: 'lf-name', start: 1, dur: 2, props: { text: 'Sam', sub: 'Host' } },
     ],
     skips: [{ at: 15, label: 'Two hours later' }, { at: 17 }],
     cards: [], ...extra,

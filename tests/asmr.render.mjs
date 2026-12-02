@@ -216,7 +216,7 @@ test('a 14-shot plan renders in 3 parts (6 + 6 + 2) with the right total frames'
 });
 
 test("an edit folder with an apostrophe, a space and an accent still renders a 2-part plan", { timeout: 300_000 }, async () => {
-  const dir = join(mkdtempSync(join(tmpdir(), 'elmo asmr ')), "Abdul's reel – café");
+  const dir = join(mkdtempSync(join(tmpdir(), 'elmo asmr ')), "Sam's reel – café");
   mkdirSync(dir);
   ff('-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=20', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(dir, 'over.mp4'));
   wavWith(join(dir, 'mic.wav'), 20);

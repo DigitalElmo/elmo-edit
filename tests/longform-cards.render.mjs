@@ -79,7 +79,7 @@ test('fps 30000/1001: cards draw (they used to come out one frame long and be re
   writeFileSync(editPath, JSON.stringify({
     title: 'cards2997', fps: '30000/1001', master: 'cam', width: 1920, height: 1080, cams: { cam: { file: 'cam.mp4', offset: 0 } },
     segments: [{ start: 0, end: 6, video: 'cam' }],
-    cardPlan: [{ type: 'lf-chapter', start: 1, dur: 3, props: { index: 1, total: 2, title: 'The fold' } }, { type: 'lf-name', start: 4.5, dur: 1.1, props: { text: 'Abdul', sub: 'Host' } }],
+    cardPlan: [{ type: 'lf-chapter', start: 1, dur: 3, props: { index: 1, total: 2, title: 'The fold' } }, { type: 'lf-name', start: 4.5, dur: 1.1, props: { text: 'Sam', sub: 'Host' } }],
     skips: [{ at: 3.5, label: 'Later that day' }], cards: [],
   }));
   const r = await cards({ edit: editPath, brand: lookBrandFile(LOOKS.a), log: () => {} });

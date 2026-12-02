@@ -8,12 +8,12 @@ const chunk = { start: 0, end: 1, frames: 25, segments: [{ start: 0, end: 1, fra
 const opts = { width: 1920, height: 1080, fps: 25, infos: { a: { range: 'tv' } } };
 
 test('lut goes before grade and is quoted', () => {
-  const lut = "/Users/me/My LUTs/Dad's: S-Log3.cube";
+  const lut = "/Volumes/My Drive/My LUTs/Dad's: S-Log3.cube";
   const { graph } = chunkGraph(edit({ lut, grade: 'eq=contrast=1.1' }), chunk, opts);
   const first = graph[0];
   const i = first.indexOf('lut3d=');
   assert.ok(i > 0 && i < first.indexOf('eq=contrast'), first);
-  assert.ok(first.includes("lut3d=file='/Users/me/My LUTs/Dad\\'\\''s\\: S-Log3.cube':interp=tetrahedral"), first);
+  assert.ok(first.includes("lut3d=file='/Volumes/My Drive/My LUTs/Dad\\'\\''s\\: S-Log3.cube':interp=tetrahedral"), first);
   assert.ok(first.includes('format=gbrpf32le,lut3d='));
   assert.ok(first.includes('interp=tetrahedral,format=yuv420p10le,eq='));
   assert.equal(lutFilter('/a b.cube'), "format=gbrpf32le,lut3d=file='/a b.cube':interp=tetrahedral,format=yuv420p10le");
