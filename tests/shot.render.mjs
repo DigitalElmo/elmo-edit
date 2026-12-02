@@ -100,7 +100,8 @@ test('unreachable URL fails fast with a plain message', async () => {
 
 test('the deadline stops a page that never loads, and Chrome and the profile are cleaned up', async () => {
   const net = await import('node:net');
-  const srv = net.createServer(() => { /* accept and say nothing */ });
+  // Accept and say nothing. When Chrome is killed, Windows resets the connection: ignore that.
+  const srv = net.createServer((sock) => { sock.on('error', () => {}); });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const before = readdirSync(tmpdir()).filter((n) => n.startsWith('elmo-shot-')).length;
   const t0 = Date.now();

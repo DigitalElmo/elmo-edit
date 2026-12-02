@@ -87,7 +87,10 @@ async function shoot(dir, name, tl, t, opts) {
   const p = join(dir, name);
   const r = await build({ timeline: tl, brand: BRAND, bg: 'transparent', out: join(p, 'index.html'), noExit: true, ...opts });
   assert.deepEqual(r.errors, []);
-  await hf(['snapshot', p, '--at', String(t), '--no-end', '--describe', 'false', '-o', join(p, 's')]);
+  const snap = ['snapshot', p, '--at', String(t), '--no-end', '--describe', 'false', '-o', join(p, 's')];
+  // HyperFrames' page load has a fixed 10 s limit; the Windows CI runner (software rendering) sometimes
+  // misses it on a cold start. Retry that one failure once; any other error still fails the test.
+  await hf(snap).catch((e) => { if (/Navigation timeout/.test(e.message)) return hf(snap); throw e; });
   return readRgba(join(p, 's', readdirSync(join(p, 's')).find((x) => x.endsWith('.png'))));
 }
 const mad = (a, b) => { let t = 0; for (let i = 0; i < a.data.length; i++) t += Math.abs(a.data[i] - b.data[i]); return t / a.data.length; };
