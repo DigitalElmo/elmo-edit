@@ -8,6 +8,12 @@ carries over to your scripts, carousels and overlays.
 
 ## Install
 
+**New to Claude Code? Follow the step-by-step [setup guide](INSTALL.md).**
+
+Elmo Edit runs on your own computer, so use Claude Code in the Terminal or in the Claude desktop app's Code tab with a
+**Local** session. It does not work in normal Claude chat, Claude Code on the web or cloud sessions, because those can't
+reach your footage.
+
 In Claude Code, run these two commands:
 
 ```
